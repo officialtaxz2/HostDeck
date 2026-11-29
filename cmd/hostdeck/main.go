@@ -55,10 +55,12 @@ Auf dem Server als Dienst (empfohlen):
                           passiert, und fragt, ob die Daten bleiben sollen
   sudo hostdeck leistungstest  CPU-Leistung messen (benchmark.sh: Sysbench, mpstat);
                           --sekunden N je Sysbench-Test (Standard 120),
-                          --mit-geekbench auch Geekbench 6 (lädt das
-                          Ergebnis öffentlich auf browser.geekbench.com).
-                          Geht auch im Leitstand unter Überwachung >
-                          Leistungstest
+                          --mit-passmark auch PassMark PerformanceTest (CPU
+                          Mark wie auf cpubenchmark.net; lädt nichts hoch),
+                          --mit-geekbench auch Geekbench 7 (lädt das
+                          Ergebnis öffentlich auf browser.geekbench.com;
+                          kostenlos nur privat). Geht auch im Leitstand unter
+                          Überwachung > Leistungstest
   sudo hostdeck tuning status|vorschau|anwenden|prio|zuruecknehmen
                           Server-Tuning mit tune.sh (vps-tune): Presets
                           mixed, throughput, safe; hostdeck tuning hilfe zeigt

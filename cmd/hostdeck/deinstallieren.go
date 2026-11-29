@@ -22,6 +22,9 @@ type uninstaller struct {
 	In       *installer
 	StateDir string // /root/.hostdeck
 	RunDirs  []string
+	// CacheDirs hält nur, was HostDeck neu laden kann (Testprogramme des
+	// Leistungstests); geht mit dem Programm.
+	CacheDirs []string
 	// Domain ist die freigeschaltete Adresse (leer: keine); Unpublish
 	// nimmt sie zurück.
 	Domain    string
@@ -44,8 +47,9 @@ type uninstaller struct {
 
 func systemUninstaller(ctx context.Context, in *installer, out io.Writer) *uninstaller {
 	u := &uninstaller{
-		In:      in,
-		RunDirs: []string{ort.RunDir, ort.WebRunDir, ort.CaddyRunDir},
+		In:        in,
+		RunDirs:   []string{ort.RunDir, ort.WebRunDir, ort.CaddyRunDir},
+		CacheDirs: []string{ort.CacheDir},
 		Shield: &sicherheit.Service{
 			Run:       runCombined,
 			RuleFile:  filepath.Join(in.DataDir, ort.ShieldRules),
@@ -90,7 +94,13 @@ func (u *uninstaller) plan() string {
 		step("Port-Schutz aufheben: " + p + " ist danach wieder von außen erreichbar.")
 	}
 	step("Dienste " + strings.TrimSuffix(ort.UnitDienst, ".service") + " und " + strings.TrimSuffix(ort.UnitWeb, ".service") + " anhalten und entfernen.")
-	step("Programm (" + u.In.ProgDir + "), Befehl hostdeck und Benutzer " + u.In.WebUser + " entfernen.")
+	prog := "Programm (" + u.In.ProgDir + ")"
+	for _, d := range u.CacheDirs {
+		if exists(d) {
+			prog += ", heruntergeladene Testprogramme (" + d + ")"
+		}
+	}
+	step(prog + ", Befehl hostdeck und Benutzer " + u.In.WebUser + " entfernen.")
 	b.WriteString("\nBleibt, wie es ist:\n")
 	b.WriteString("  - deine Projekte, Container, Caddy und alle anderen Einstellungen des Servers\n")
 	for _, r := range u.Remains {
@@ -202,6 +212,11 @@ func (u *uninstaller) run(ctx context.Context) error {
 	}
 	for _, d := range u.RunDirs {
 		_ = os.RemoveAll(d)
+	}
+	for _, d := range u.CacheDirs {
+		if err := os.RemoveAll(d); err != nil {
+			u.printf("  Hinweis: %s ließ sich nicht ganz entfernen: %v\n", d, err)
+		}
 	}
 	if u.DeleteData {
 		u.printf("Lösche die Daten (%s) …\n", u.dataText())

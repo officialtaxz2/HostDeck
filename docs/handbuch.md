@@ -56,16 +56,51 @@ die letzten 2 MB. Passwörter stehen nie darin, auch keine falschen.
 ## Leistungstest
 
 Unter Überwachung > Leistungstest misst HostDeck, was der Prozessor des Servers leistet: Sysbench mit
-einem und mit allen Threads, dazu Steal-Time mit mpstat und vmstat. Geekbench 6 läuft nur, wenn du es
-ausdrücklich dazunimmst: Es lädt das Ergebnis öffentlich auf browser.geekbench.com hoch, geht nur auf
-x86_64 und belegt heruntergeladen rund 480 MB, die du unter Leistungstest wieder entfernen kannst.
+einem und mit allen Threads, dazu Steal-Time mit mpstat und vmstat. Zwei Testprogramme kannst du
+dazunehmen; beide sind aus, bis du sie anhakst:
+
+- **PassMark CPU Mark** (PassMark PerformanceTest 11.0 Build 1004) liefert dieselbe Kennzahl wie
+  cpubenchmark.net, dazu den Wert für einen Kern. Der CPU-Test dauert gut eine Minute und lädt nichts
+  hoch. cpubenchmark.net zeigt den ganzen Prozessor; ein VPS hat nur einen Teil davon, der Wert hier
+  ist deshalb meist kleiner. Beim ersten Mal lädt das Skript PassMark von passmark.com und die zwei
+  Bibliotheken libncurses5 und libtinfo5 aus Debian 12 von debian.org (zusammen rund 6 MB). Die
+  Bibliotheken liegen nur im Ordner von PassMark, am System ändert sich nichts. Geht auf x86_64 und
+  ARM64.
+- **Geekbench 7** (7.1.0) lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Kostenlos ist
+  es nur für private Nutzung; für einen Server einer Firma verlangt Primate Labs eine Lizenz für
+  Geekbench Pro. Geekbench 7 braucht x86_64 und 4 GB Arbeitsspeicher und belegt heruntergeladen gut
+  1 GB (Download 485 MB). Punkte von Geekbench 6 und 7 lassen sich nicht vergleichen; ältere
+  Ergebnisse stehen deshalb mit „GB 6“ in der Liste.
+
+HostDeck lädt beide nur in der geprüften Fassung: Die Prüfsummen stehen im Programm. Hat PassMark oder
+Primate Labs inzwischen eine neue Fassung veröffentlicht, passt die Prüfsumme nicht mehr. Dann startet
+HostDeck das Programm nicht, sagt das beim Ergebnis, und der Test läuft ohne es weiter; die neue Fassung
+kommt mit einem Update von HostDeck. Beide laufen als Benutzer `nobody`, PassMark zusätzlich ohne Netz, wo
+der Server das erlaubt. Die Programme liegen in `/var/cache/hostdeck/leistungstest/`; unter Leistungstest kannst du sie mit
+„Entfernen …“ wieder löschen, der nächste Test lädt sie dann neu. Geekbench 6 aus HostDeck 1.0 räumt
+HostDeck nach dem Update selbst weg (rund 480 MB).
+
 Dahinter steckt ein eingebettetes `benchmark.sh`; fehlende Pakete (sysbench, sysstat, …) installiert
 es mit apt-get. Ergebnisse und ZIP mit allen Rohdaten liegen in `/var/lib/hostdeck/leistungstest/`, bis
 du sie löschst. Im Terminal:
 
 ```bash
-sudo hostdeck leistungstest [--mit-geekbench] [--sekunden 120]
+sudo hostdeck leistungstest [--mit-passmark] [--mit-geekbench] [--sekunden 120]
 ```
+
+**PassMark-Ergebnis selbst hochladen (freiwillig).** HostDeck lädt bei PassMark nie etwas hoch. Wer
+seinen Server bei PassMark eintragen möchte, startet das heruntergeladene PassMark nach einem Test mit
+PassMark von Hand (auf ARM64 heißt die Datei `PerformanceTest_Linux_ARM64`):
+
+```bash
+cd /tmp
+PM=/var/cache/hostdeck/leistungstest/PassMark-PerformanceTest-11.0.1004
+sudo -u nobody env LD_LIBRARY_PATH=$PM/lib $PM/PerformanceTest_Linux_x86-64
+```
+
+Hochladen geht dort erst, wenn alle Tests gelaufen sind: erst `A` (alle Tests, auch Speicher, einige
+Minuten), dann `U`. PassMark nimmt hochgeladene Ergebnisse in seine Sammlung auf, aus der
+cpubenchmark.net seine Werte bildet. Strg+C beendet das Programm.
 
 ## Tuning
 

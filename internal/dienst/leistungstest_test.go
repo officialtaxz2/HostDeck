@@ -31,7 +31,7 @@ type fakeBench struct {
 }
 
 func (f *fakeBench) Info() leistungstest.Info {
-	return leistungstest.Info{Arch: "arm64", GeekbenchWhy: "nur x86_64", Missing: []string{"sysbench"}, Seconds: 120}
+	return leistungstest.Info{Arch: "arm64", GeekbenchWhy: "nur x86_64", PassMarkOK: false, PassMarkWhy: "dpkg-deb fehlt.", Missing: []string{"sysbench"}, Seconds: 120}
 }
 
 func (f *fakeBench) List() ([]leistungstest.Result, error) {
@@ -60,7 +60,7 @@ func (f *fakeBench) Run(ctx context.Context, opt leistungstest.Options, out io.W
 	f.opts = append(f.opts, opt)
 	f.mu.Unlock()
 	fmt.Fprint(out, "START Gesamtmessung\n[ 1s ] thds: 4 eps: 4449.49\r")
-	res := leistungstest.Result{ID: "20261109-120000", State: leistungstest.StateDone, SysbenchSingle: 1000, SysbenchMulti: 4000, Threads: 4}
+	res := leistungstest.Result{ID: "20261109-120000", State: leistungstest.StateDone, SysbenchSingle: 1000, SysbenchMulti: 4000, Threads: 4, PassMarkCPU: 11193.7}
 	select {
 	case st := <-f.finish:
 		res.State = st
@@ -99,7 +99,7 @@ func (f *fakeBench) Delete(id string) error {
 	return nil
 }
 
-func (f *fakeBench) RemoveGeekbench() (int64, error) {
+func (f *fakeBench) RemovePrograms() (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gbGone = true
@@ -159,6 +159,9 @@ func TestLeistungstestImLeitstand(t *testing.T) {
 	if code, b := r.api(t, "POST", "/api/leistungstest/starten", sid, `{"geekbench":true}`); code != http.StatusConflict || !strings.Contains(b, "ohne Geekbench") {
 		t.Fatalf("Geekbench auf arm64: %d %s", code, b)
 	}
+	if code, b := r.api(t, "POST", "/api/leistungstest/starten", sid, `{"passmark":true}`); code != http.StatusConflict || !strings.Contains(b, "dpkg-deb fehlt. Starte den Test ohne PassMark.") {
+		t.Fatalf("PassMark ohne dpkg-deb: %d %s", code, b)
+	}
 	if code, _ := r.api(t, "POST", "/api/leistungstest/starten", sid, `{"sekunden":3}`); code != http.StatusBadRequest {
 		t.Fatalf("Dauer 3 s: %d", code)
 	}
@@ -173,8 +176,8 @@ func TestLeistungstestImLeitstand(t *testing.T) {
 	if code, _ := r.api(t, "POST", "/api/leistungstest/loeschen", sid, `{"id":"20261109-120000"}`); code != http.StatusConflict {
 		t.Fatalf("Löschen während des Tests: %d", code)
 	}
-	if code, _ := r.api(t, "POST", "/api/leistungstest/geekbench-entfernen", sid, ""); code != http.StatusConflict || fb.gbGone {
-		t.Fatalf("Geekbench entfernen während des Tests: %d", code)
+	if code, _ := r.api(t, "POST", "/api/leistungstest/testprogramme-entfernen", sid, ""); code != http.StatusConflict || fb.gbGone {
+		t.Fatalf("Testprogramme entfernen während des Tests: %d", code)
 	}
 	fb.finish <- leistungstest.StateDone
 	rep = waitBench(t, r, sid, func(j *BackupJob) bool { return !j.Running })
@@ -221,12 +224,17 @@ func TestLeistungstestImLeitstand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := r.api(t, "POST", "/api/leistungstest/geekbench-entfernen", sid, ""); code != http.StatusConflict || fb.gbGone {
-		t.Fatalf("Geekbench entfernen während eines Terminal-Tests: %d", code)
+	if code, _ := r.api(t, "POST", "/api/leistungstest/testprogramme-entfernen", sid, ""); code != http.StatusConflict || fb.gbGone {
+		t.Fatalf("Testprogramme entfernen während eines Terminal-Tests: %d", code)
 	}
 	term.Release()
+	if code, _ := r.api(t, "POST", "/api/leistungstest/testprogramme-entfernen", sid, ""); code != 200 || !fb.gbGone {
+		t.Fatalf("Testprogramme entfernen: %d", code)
+	}
+	// Der alte Weg aus HostDeck 1.0 tut dasselbe.
+	fb.gbGone = false
 	if code, _ := r.api(t, "POST", "/api/leistungstest/geekbench-entfernen", sid, ""); code != 200 || !fb.gbGone {
-		t.Fatalf("Geekbench entfernen: %d", code)
+		t.Fatalf("alter Weg: %d", code)
 	}
 	es, _ := r.d.Journal.Last(50)
 	var texts []string
@@ -234,9 +242,25 @@ func TestLeistungstestImLeitstand(t *testing.T) {
 		texts = append(texts, e.Text)
 	}
 	all := strings.Join(texts, "|")
-	for _, want := range []string{"Leistungstest gestartet (ohne Geekbench, Sysbench je 60 s)", "Leistungstest fertig: Sysbench 1000,00 Events/s mit 1 Thread, 4000,00 mit 4 Threads", "Leistungstest abgebrochen", "Leistungstest vom 20261109-120000 gelöscht", "Geekbench vom Server entfernt (477 MB frei)"} {
+	for _, want := range []string{"Leistungstest gestartet (nur Sysbench, je 60 s)", "Leistungstest fertig: Sysbench 1000,00 Events/s mit 1 Thread, 4000,00 mit 4 Threads", "Leistungstest abgebrochen", "Leistungstest vom 20261109-120000 gelöscht", "Testprogramme des Leistungstests vom Server entfernt (477 MB frei)"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("Protokoll ohne %q: %s", want, all)
+		}
+	}
+}
+
+func TestBenchText(t *testing.T) {
+	for _, c := range []struct {
+		opt  leistungstest.Options
+		want string
+	}{
+		{leistungstest.Options{}, "nur Sysbench, je 120 s"},
+		{leistungstest.Options{PassMark: true, Seconds: 30}, "mit PassMark, Sysbench je 30 s"},
+		{leistungstest.Options{Geekbench: true}, "mit Geekbench, Sysbench je 120 s"},
+		{leistungstest.Options{PassMark: true, Geekbench: true}, "mit PassMark und Geekbench, Sysbench je 120 s"},
+	} {
+		if got := benchText(c.opt); got != c.want {
+			t.Errorf("%+v: %q, erwartet %q", c.opt, got, c.want)
 		}
 	}
 }

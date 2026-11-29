@@ -430,7 +430,9 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("GET /api/leistungstest/zip", d.session(false, d.handleBenchZip))
 		mux.HandleFunc("GET /api/leistungstest/claim", d.session(false, d.handleBenchClaim))
 		mux.HandleFunc("POST /api/leistungstest/loeschen", d.session(false, d.handleBenchDelete))
-		mux.HandleFunc("POST /api/leistungstest/geekbench-entfernen", d.session(false, d.handleBenchGeekbench))
+		mux.HandleFunc("POST /api/leistungstest/testprogramme-entfernen", d.session(false, d.handleBenchPrograms))
+		// Alter Name aus HostDeck 1.0, falls ein Browser die alte Seite noch offen hat.
+		mux.HandleFunc("POST /api/leistungstest/geekbench-entfernen", d.session(false, d.handleBenchPrograms))
 	}
 	if d.Tuning != nil {
 		mux.HandleFunc("GET /api/tuning", d.session(false, d.handleTune))

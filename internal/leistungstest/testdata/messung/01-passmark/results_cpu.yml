@@ -1,0 +1,72 @@
+BaselineInfo:
+  WebDBID: -1
+  TimeStamp: 20261129115638
+Version:
+  Major: 11
+  Minor: 0
+  Build: 1004
+  SpecialBuildName: ""
+  ptArchitecture: x86_64_linux
+Results:
+  Results Complete: true
+  NumTestProcesses: 4
+  CPU_INTEGER_MATH: 23967.256999999998
+  CPU_FLOATINGPOINT_MATH: 28131.430999323387
+  CPU_PRIME: 72.181304847689518
+  CPU_SORTING: 14446.654677071781
+  CPU_ENCRYPTION: 5974.9714516200384
+  CPU_COMPRESSION: 110395.99732963326
+  CPU_SINGLETHREAD: 3337.7266162045203
+  CPU_PHYSICS: 1320.0533180805855
+  CPU_MATRIX_MULT_SSE: 9492.1766751279793
+  CPU_mm: 1194.5277835302238
+  CPU_sse: 4722.1590627821452
+  CPU_fma: 11676.860070976261
+  CPU_avx: 8907.8096383878437
+  CPU_avx512: 12661.87792836566
+  m_CPU_enc_SHA: 7664620848.1076193
+  m_CPU_enc_AES: 6401688630.7273159
+  m_CPU_enc_ECDSA: 4729325515.7268629
+  ME_ALLOC_S: 0
+  ME_READ_S: 0
+  ME_READ_L: 0
+  ME_WRITE: 0
+  ME_LARGE: 0
+  ME_LATENCY: 0
+  ME_THREADED: 0
+  SUMM_CPU: 11193.702026289639
+  SUMM_ME: 0
+SystemInformation:
+  OSName: Debian GNU/Linux 13 (trixie)
+  Kernel: 6.18.44-fc-v880
+  Device: ""
+  Processor: Intel(R) Xeon(R) Processor @ 2.30GHz
+  NumSockets: 1
+  Manufacturer: GenuineIntel
+  NumCores: 4
+  NumLogicals: 4
+  CPUFrequency: 0
+  CPUMaxFrequency: 0
+  Memory: 16087
+  CPUInfo:
+    number: 1
+    Family: 6
+    Model: 13
+    stepping: 1
+    features: 529267711
+    manufacture: GenuineIntel
+    typestring: Intel(R) Xeon(R) Processor @ 2.30GHz
+    iCoresPerPackage: 4
+    iThreadsPerPackage: 1
+    featuresEx:
+      - 529267711
+      - 4294586883
+      - 739248128
+    bHybrid: false
+    nPCore: 0
+    nLogicalsPerPCore: 0
+    nECore: 0
+    nLogicalsPerECore: 0
+  MemModuleInfo:
+    iNumMemSticks: 0
+Checksum: F3D458A2509393CF9468B69AEF3A057BC951DD84

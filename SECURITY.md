@@ -54,3 +54,12 @@ außen spricht es nur, wenn du es auslöst: GitHub für den Hinweis auf neue Ver
 eingeschaltet) und für restic (mit geprüfter Prüfsumme), die Paketquellen deines Systems für
 Leistungstest und Umzug, und für Mitteilungen aufs Handy den Push-Dienst deines Browsers (Web Push,
 Inhalt verschlüsselt). Geekbench lädt Ergebnisse nur hoch, wenn du es ausdrücklich dazunimmst.
+
+**Testprogramme im Leistungstest.** PassMark PerformanceTest und Geekbench lädt HostDeck nur auf
+Wunsch und nur in der geprüften Fassung: Die SHA-256 jeder Datei (auch der zwei ncurses-Pakete aus
+Debian 12 für PassMark) steht im Programm, Downloads gehen nur über HTTPS, und eine Datei mit anderer
+Prüfsumme wird nicht gestartet. Archive prüft das Skript vor dem Entpacken auf Pfade außerhalb des
+Programmordners und auf Verweise. Gestartet werden beide nie als root, sondern als `nobody` ohne
+Gruppen, Capabilities und neue Rechte, mit leerer Umgebung; PassMark zusätzlich in einem eigenen
+Netz-Namensraum ohne Netz (wo der Server das nicht erlaubt, steht das beim Ergebnis). Die
+Programme liegen in `/var/cache/hostdeck/leistungstest/`, lesbar, aber nur für root beschreibbar.
