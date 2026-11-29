@@ -5819,9 +5819,9 @@ window.hostdeckLeitstand = function (core) {
       steps: [
         miss.length ? 'Fehlende Pakete mit apt-get installieren: ' + miss.join(', ') + '.' : null,
         pm ? 'PassMark PerformanceTest ' + info.passmark_version + ' laufen lassen (CPU-Test, gut 1 min), als Benutzer nobody und, wo der Server es erlaubt, ohne Netz' + (info.passmark_da ? '.'
-          : '; das Skript lädt es vorher von passmark.com und zwei Bibliotheken aus Debian 12 von debian.org (zusammen ' + size(info.passmark_download) + ') und prüft die Prüfsummen.') : null,
+          : '; das Skript lädt es vorher von passmark.com und zwei Bibliotheken aus Debian 12 von debian.org (zusammen ' + size(info.passmark_download) + ') und prüft die Prüfsummen. Passt eine nicht, läuft der Test ohne PassMark weiter.') : null,
         gb ? 'Geekbench ' + info.geekbench_version + ' laufen lassen, als Benutzer nobody' + (info.geekbench_da ? '.'
-          : '; das Skript lädt es vorher von Primate Labs herunter (' + size(info.geekbench_download) + ', entpackt ' + size(info.geekbench_entpackt) + ') und prüft die Prüfsumme.') : null,
+          : '; das Skript lädt es vorher von Primate Labs herunter (' + size(info.geekbench_download) + ', entpackt ' + size(info.geekbench_entpackt) + ') und prüft die Prüfsumme. Passt sie nicht, läuft der Test ohne Geekbench weiter.') : null,
         'Sysbench mit 1 Thread, ' + secs + ' s.',
         'Sysbench mit allen ' + info.threads + ' Threads, ' + secs + ' s; dabei misst mpstat die Steal-Time und vmstat den Rest.',
         'Messübersicht schreiben und alles als ZIP packen.',
@@ -5829,9 +5829,7 @@ window.hostdeckLeitstand = function (core) {
       effect: 'Der Prozessor läuft ' + ltMinutes(secs, gb, pm) + ' unter Volllast. Deine Projekte laufen weiter, nur langsamer. Die Warnungen zu Prozessor und Steal ruhen so lange; alles andere überwacht HostDeck weiter.',
       back: 'Abbrechen geht jederzeit; was bis dahin gemessen ist, bleibt als ZIP. Installierte Pakete bleiben auf dem Server.',
       notes: [
-        gb ? 'Geekbench lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Wer den Link kennt, sieht Prozessor, Speicher und Werte des Servers, aber nicht seine Adresse.' : null,
-        gb ? 'Geekbench ist kostenlos nur für private Nutzung. Für einen Server einer Firma verlangt Primate Labs eine Lizenz für Geekbench Pro.' : null,
-        pm || gb ? 'Hat PassMark oder Primate Labs inzwischen eine neue Fassung veröffentlicht, passt die Prüfsumme nicht mehr. Dann startet HostDeck das Programm nicht, sagt das im Ergebnis, und der Test läuft ohne es weiter.' : null,
+        gb ? 'Geekbench lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Wer den Link kennt, sieht Prozessor, Speicher und Werte des Servers, aber nicht seine Adresse. Kostenlos ist Geekbench nur für private Nutzung; für einen Server einer Firma verlangt Primate Labs eine Lizenz für Geekbench Pro.' : null,
       ].filter(Boolean),
       ok: 'Test starten', icon: 'play',
     });
@@ -5983,8 +5981,8 @@ window.hostdeckLeitstand = function (core) {
     // Platz), und was der PassMark-Wert bedeutet.
     const why = [['PassMark', x.passmark_grund], ['Geekbench', x.geekbench_grund]].filter(([, g]) => g).map(([n, g]) =>
       el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, el('b', {}, n + ' lief nicht: '), g + '.')));
-    const pmNote = x.passmark_cpu ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'PassMark CPU Mark ' + ltInt(x.passmark_cpu) + ', Einzelkern ' + ltInt(x.passmark_1 || 0) + '. ',
-      'cpubenchmark.net zeigt den ganzen Prozessor, ein VPS hat nur einen Teil davon; der Wert hier ist meist kleiner.')) : null;
+    const pmNote = x.passmark_cpu ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {},
+      'CPU Mark und Einzelkern sind dieselben Kennzahlen wie auf cpubenchmark.net. Dort steht der ganze Prozessor, ein VPS hat nur einen Teil davon; der Wert hier ist meist kleiner.')) : null;
     const tail = x.ausgabe && x.ausgabe.length && x.stand !== 'fertig' ? el('details', { class: 'bk-out', open: !x.sysbench_1 },
       el('summary', {}, 'Letzte Zeilen der Ausgabe'), el('pre', { class: 'bk-log', tabindex: '0', 'aria-label': 'Letzte Zeilen der Ausgabe' }, x.ausgabe.join('\n'))) : null;
     const sum = !s ? el('span', { class: 'skel skel-t skel-w' })

@@ -48,7 +48,7 @@ var Script []byte
 
 // ScriptSHA256 ist der Fingerabdruck von benchmark.sh. Ändert sich das
 // Skript, muss er bewusst mitgeändert werden (Test).
-const ScriptSHA256 = "dd4efa410f1d39ebe0844ed01bfc686c2f564726d76e7809ff6a2f6818fa1cc6"
+const ScriptSHA256 = "025731a976379d399d7b2d0fb58493d71c7950f1d2f8f52c01b0b56bbf1d3298"
 
 // Die Fassungen der Testprogramme, die das Skript festpinnt (mit Prüfsumme).
 // Eine neue Fassung kommt mit einem Update von HostDeck.
@@ -864,7 +864,7 @@ var (
 		"Pruefsumme", "Prüfsumme", "Ungepruefte", "Ungeprüfte", "gepruefte", "geprüfte",
 		"ausfuehrbare", "ausführbare", "enthaelt", "enthält", "laesst", "lässt", "liess", "ließ",
 		"naechsten", "nächsten", "pruefen", "prüfen", "unvollstaendig", "unvollständig",
-		"noetig", "nötig", "moeglich", "möglich", "faellt", "fällt",
+		"noetig", "nötig", "moeglich", "möglich", "faellt", "fällt", "spaeter", "später",
 	)
 	decimalRe = regexp.MustCompile(`([0-9])\.([0-9]) GB`)
 )

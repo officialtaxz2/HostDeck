@@ -227,18 +227,23 @@ tools_dir() {
 # fetch_verified ZIEL BYTES SHA-256 URL [URL ...]: laedt die Datei von der ersten
 # Adresse, die sie liefert, und behaelt sie nur mit passender Pruefsumme.
 # FETCH_CHANGED=1: Die Quelle liefert eine andere Datei als die gepruefte.
+# FETCH_HTTP: HTTP-Fehler (4xx/5xx) der letzten Adresse, die einen meldete.
+# Ein stehender Download (unter 1 kB/s fuer 60 s) bricht ab, statt den Test
+# stundenlang aufzuhalten.
 fetch_verified() {
-    local dest="$1" bytes="$2" sha="$3" url got code
+    local dest="$1" bytes="$2" sha="$3" url got code status
     local -a show=(--silent --show-error)
     shift 3
     if (( bytes > 50000000 )); then show=(--progress-bar); fi
     FETCH_CHANGED=0
+    FETCH_HTTP=''
     for url in "$@"; do
         rm -f -- "$dest"
         code=0
-        curl --fail --location "${show[@]}" --retry 3 --connect-timeout 30 \
+        status="$(curl --fail --location "${show[@]}" --retry 3 --connect-timeout 30 \
+            --speed-limit 1024 --speed-time 60 \
             --proto '=https' --proto-redir '=https' --tlsv1.2 --max-filesize "$bytes" \
-            --user-agent "$BENCH_USER_AGENT" -o "$dest" "$url" || code=$?
+            --write-out '%{http_code}' --user-agent "$BENCH_USER_AGENT" -o "$dest" "$url")" || code=$?
         if (( code == 0 )); then
             got="$(sha256sum -- "$dest" | awk '{ print $1 }')"
             if [[ $got == "$sha" ]]; then return 0; fi
@@ -248,6 +253,7 @@ fetch_verified() {
             printf 'Datei groesser als die gepruefte Fassung (%s)\n' "$url" >&2
             FETCH_CHANGED=1
         else
+            if (( code == 22 )) && [[ $status =~ ^[45][0-9][0-9]$ ]]; then FETCH_HTTP="$status"; fi
             printf 'Download fehlgeschlagen (%s), curl-Code %s\n' "$url" "$code" >&2
         fi
     done
@@ -258,6 +264,10 @@ fetch_verified() {
 fetch_reason() {
     if (( FETCH_CHANGED )); then
         SETUP_REASON="$1 liefert nicht mehr die gepruefte Fassung (Pruefsumme passt nicht, vermutlich eine neue Version). Ungepruefte Programme startet das Skript nicht; die neue Fassung kommt mit dem naechsten Update"
+    elif [[ $FETCH_HTTP == 404 || $FETCH_HTTP == 410 ]]; then
+        SETUP_REASON="$1 hat die gepruefte Fassung nicht mehr (HTTP $FETCH_HTTP), vermutlich gibt es eine neue Version. Die neue Fassung kommt mit dem naechsten Update"
+    elif [[ -n $FETCH_HTTP ]]; then
+        SETUP_REASON="$1 lehnt den Download ab (HTTP $FETCH_HTTP); spaeter noch einmal versuchen"
     else
         SETUP_REASON="Download von $1 fehlgeschlagen; Netzwerk und TLS-Zertifikate pruefen"
     fi
@@ -471,7 +481,7 @@ if [[ -e "$LOGDIR" || -e "$ARCHIVE" ]]; then
     echo 'Fehler: Bereits eine Messung mit diesem Zeitstempel vorhanden; bitte erneut starten.' >&2
     exit 1
 fi
-mkdir -p "$LOGDIR"/{01-passmark,02-geekbench,03-sysbench}
+mkdir -p "$LOGDIR/03-sysbench"
 MONITOR_PID=''
 VMSTAT_PID=''
 RAW_GEEK=''
@@ -649,32 +659,35 @@ finish() {
                 echo 'PassMark CPU Mark: Keine Ergebniszeile vorhanden'
             fi
         fi
-        echo 'Geekbench-Ergebnis (oeffentliche URL, sofern vorhanden):'
-        grep -m 1 -Eo 'https://browser\.geekbench\.com/v[0-9]+/cpu/[0-9]+' "$LOGDIR/02-geekbench/geekbench.log" 2>/dev/null || true
+        if (( GEEKBENCH )); then
+            echo 'Geekbench-Ergebnis (oeffentliche URL, sofern vorhanden):'
+            grep -m 1 -Eo 'https://browser\.geekbench\.com/v[0-9]+/cpu/[0-9]+' "$LOGDIR/02-geekbench/geekbench.log" 2>/dev/null || true
+        fi
         echo
         echo '4. CPU-Steal-Time (mpstat)'
         echo 'Mittelwerte ueber gesamte Monitorlaufzeit einschliesslich kurzer Vor-/Nachmessungen.'
         echo 'Die jeweils angegebenen Lastintervalle basieren auf usr+sys-Schwellenwerten.'
         echo
-        analyze_mpstat "$LOGDIR/01-passmark/mpstat-1s.log" 'PassMark'
-        echo
-        analyze_mpstat "$LOGDIR/02-geekbench/mpstat-1s.log" "Geekbench $GEEKBENCH_MAJOR"
-        echo
+        if (( PASSMARK )); then analyze_mpstat "$LOGDIR/01-passmark/mpstat-1s.log" 'PassMark'; echo; fi
+        if (( GEEKBENCH )); then analyze_mpstat "$LOGDIR/02-geekbench/mpstat-1s.log" "Geekbench $GEEKBENCH_MAJOR"; echo; fi
         analyze_mpstat "$LOGDIR/03-sysbench/single-core-mpstat-1s.log" 'Sysbench 1 Thread' 5
         echo
         analyze_mpstat "$LOGDIR/03-sysbench/multi-core-mpstat-1s.log" "Sysbench $SYSBENCH_THREADS Threads"
         echo
         echo '5. Messprotokolle'
-        echo '01-passmark/: PassMark-Ergebnis (results_cpu.yml), Ausgabe und mpstat pro vCPU'
-        echo '02-geekbench/: Geekbench-Ausgabe und mpstat pro vCPU'
+        if [[ -d $LOGDIR/01-passmark ]]; then echo '01-passmark/: PassMark-Ergebnis (results_cpu.yml), Ausgabe und mpstat pro vCPU'; fi
+        if [[ -d $LOGDIR/02-geekbench ]]; then echo '02-geekbench/: Geekbench-Ausgabe und mpstat pro vCPU'; fi
         echo '03-sysbench/: beide CPU-Tests mit Sysbench- und mpstat-Protokollen'
         echo '03-sysbench/multi-core-vmstat-1s.log: angeforderte vmstat-Messung unter Multi-Core-Last'
         echo 'system.txt: CPU-/Systeminformationen und cgroup-CPU-Status vor/nach der Messung'
         echo
         echo 'Interpretation: %steal zeigt Wartezeit auf Rechenzeit des Hypervisors.'
         echo 'Die Werte allein belegen keine bestimmte Ursache (z. B. kein Overselling-Nachweis).'
-        if (( EUID == 0 )); then echo 'PassMark und Geekbench liefen als Benutzer nobody, nicht als root.'; fi
-        echo 'Ein privater Geekbench-Claim-Link wird nicht mitgeliefert.'
+        if (( EUID == 0 && PASSMARK && GEEKBENCH )); then echo 'PassMark und Geekbench liefen als Benutzer nobody, nicht als root.'
+        elif (( EUID == 0 && PASSMARK )); then echo 'PassMark lief als Benutzer nobody, nicht als root.'
+        elif (( EUID == 0 && GEEKBENCH )); then echo 'Geekbench lief als Benutzer nobody, nicht als root.'
+        fi
+        if (( GEEKBENCH )); then echo 'Ein privater Geekbench-Claim-Link wird nicht mitgeliefert.'; fi
     } > "$LOGDIR/00-Messuebersicht.txt"
     rm -f -- "$LOGDIR/.timeline.tmp"
     if ! ( cd "$(dirname "$LOGDIR")" && zip -q -r "$ARCHIVE" "$(basename "$LOGDIR")" ); then
@@ -732,6 +745,7 @@ foreign_ready() {
 
 run_passmark_phase() {
     local dir="$LOGDIR/01-passmark"
+    mkdir -p "$dir"
     stamp 'START Monitor PassMark'
     start_monitor "$dir/mpstat-1s.log"
     sleep "$BASELINE_SECONDS"
@@ -761,6 +775,7 @@ run_passmark_phase() {
 
 run_geekbench_phase() {
     local dir="$LOGDIR/02-geekbench" f
+    mkdir -p "$dir"
     stamp 'START Monitor Geekbench'
     start_monitor "$dir/mpstat-1s.log"
     sleep "$BASELINE_SECONDS"

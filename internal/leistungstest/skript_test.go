@@ -67,7 +67,9 @@ case $1 in
   https://gut.test/*) printf hallo > "$out" ;;
   https://anders.test/*) printf anders > "$out" ;;
   https://gross.test/*) exit 63 ;;
-  *) exit 22 ;;
+  https://weg.test/*) printf 404; exit 22 ;;
+  https://zu.test/*) printf 403; exit 22 ;;
+  *) printf 000; exit 7 ;;
 esac
 `)
 	os.Chmod(filepath.Join(bin, "curl"), 0o755)
@@ -85,6 +87,8 @@ run https://kaputt.test/a
 run https://anders.test/a https://gut.test/b
 fetch_verified "$D/f" 5 ` + sha + ` https://anders.test/a 2>/dev/null || { fetch_reason passmark.com; echo "$SETUP_REASON"; }
 fetch_verified "$D/f" 5 ` + sha + ` https://kaputt.test/a 2>/dev/null || { fetch_reason passmark.com; echo "$SETUP_REASON"; }
+fetch_verified "$D/f" 5 ` + sha + ` https://weg.test/a https://kaputt.test/b 2>/dev/null || { fetch_reason passmark.com; echo "$SETUP_REASON"; }
+fetch_verified "$D/f" 5 ` + sha + ` https://zu.test/a 2>/dev/null || { fetch_reason passmark.com; echo "$SETUP_REASON"; }
 `
 	out := bash(t, prog, "PATH="+bin+":"+os.Getenv("PATH"), "D="+dir, "CURL_LOG="+log)
 	want := []string{
@@ -98,13 +102,16 @@ fetch_verified "$D/f" 5 ` + sha + ` https://kaputt.test/a 2>/dev/null || { fetch
 		"rc=0 changed=1 datei=hallo",
 		"passmark.com liefert nicht mehr die gepruefte Fassung (Pruefsumme passt nicht, vermutlich eine neue Version). Ungepruefte Programme startet das Skript nicht; die neue Fassung kommt mit dem naechsten Update",
 		"Download von passmark.com fehlgeschlagen; Netzwerk und TLS-Zertifikate pruefen",
+		// HTTP-Fehler zählen nur mit curl-Code 22 (--fail), dann mit Status.
+		"passmark.com hat die gepruefte Fassung nicht mehr (HTTP 404), vermutlich gibt es eine neue Version. Die neue Fassung kommt mit dem naechsten Update",
+		"passmark.com lehnt den Download ab (HTTP 403); spaeter noch einmal versuchen",
 	}
 	if got := strings.Split(strings.TrimSpace(out), "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("Ausgabe:\n%s\nerwartet:\n%s", out, strings.Join(want, "\n"))
 	}
 	b, _ := os.ReadFile(log)
 	first := strings.SplitN(string(b), "\n", 2)[0]
-	for _, w := range []string{"--fail", "--proto =https", "--proto-redir =https", "--tlsv1.2", "--max-filesize 5", "--user-agent HostDeck/test"} {
+	for _, w := range []string{"--fail", "--proto =https", "--proto-redir =https", "--tlsv1.2", "--max-filesize 5", "--speed-limit 1024 --speed-time 60", "--user-agent HostDeck/test"} {
 		if !strings.Contains(first, w) {
 			t.Errorf("curl ohne %q: %s", w, first)
 		}

@@ -64,8 +64,8 @@ dazunehmen; beide sind aus, bis du sie anhakst:
   hoch. cpubenchmark.net zeigt den ganzen Prozessor; ein VPS hat nur einen Teil davon, der Wert hier
   ist deshalb meist kleiner. Beim ersten Mal lädt das Skript PassMark von passmark.com und die zwei
   Bibliotheken libncurses5 und libtinfo5 aus Debian 12 von debian.org (zusammen rund 6 MB). Die
-  Bibliotheken liegen nur im Ordner von PassMark, am System ändert sich nichts. Geht auf x86_64 und
-  ARM64.
+  Bibliotheken liegen nur im Ordner von PassMark, am System ändert sich nichts. Läuft auf x86_64 und
+  ARM64; ARM64 ist bisher nur unter Emulation geprüft, nicht auf echter Hardware.
 - **Geekbench 7** (7.1.0) lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Kostenlos ist
   es nur für private Nutzung; für einen Server einer Firma verlangt Primate Labs eine Lizenz für
   Geekbench Pro. Geekbench 7 braucht x86_64 und 4 GB Arbeitsspeicher und belegt heruntergeladen gut
