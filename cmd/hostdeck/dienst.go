@@ -235,7 +235,8 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		Old:    func() *altserver.Info { return altserver.Load(*data) },
 	}
 	d.Performance = perf
-	d.Benchmarks = &leistungstest.Service{Dir: filepath.Join(*data, ort.BenchDir), Host: host}
+	bench := benchService(*data, host)
+	d.Benchmarks = bench
 	d.Tuning = tuning.FromEnv(d.RunDir)
 	d.OldTuning = func() (string, *tuning.Applied, []tuning.PrioSet) {
 		if old := altserver.Load(*data); old != nil {
@@ -330,6 +331,7 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		d.Access = p
 		recoverCaddy(ctx, p, d, stdout)
 	}
+	go tidyBench(ctx, bench, d, stdout)
 	watchMove(ctx, d, *data, log)
 	fmt.Fprintf(stdout, "hostdeck dienst %s läuft (%s, Daten in %s)\n", version, *socket, *result)
 	if err := d.Serve(ctx, ln); err != nil {
@@ -358,6 +360,46 @@ func recoverCaddy(ctx context.Context, p *publisher, d *dienst.Dienst, out io.Wr
 	fmt.Fprintln(out, msg)
 	if d.Journal != nil {
 		_ = d.Journal.Add(protokoll.Entry{Kind: protokoll.Zugang, Text: msg, Addr: dienst.AdminAddr})
+	}
+}
+
+// tidyBench entfernt beim Start alte Testprogramme, etwa Geekbench 6 nach
+// dem Update auf HostDeck 1.1 (rund 480 MB). Nach einem Update hält das
+// Einspielen noch kurz die Laufsperre; deshalb versucht es tidyBench bis zu
+// zehn Minuten lang. Läuft so lange ein Test aus dem Terminal, räumt der
+// nächste Test selbst auf.
+func tidyBench(ctx context.Context, s *leistungstest.Service, d *dienst.Dienst, out io.Writer) {
+	var l *lauf.Lock
+	for i := 0; ; i++ {
+		var err error
+		if l, err = lauf.TakeIn(d.RunDir, lauf.Leistungstest); err == nil {
+			break
+		}
+		if i == 40 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+		}
+	}
+	defer l.Release()
+	gone, n, err := s.Tidy()
+	var msg string
+	switch {
+	case len(gone) > 0 && err == nil:
+		msg = fmt.Sprintf("Leistungstest: alte Testprogramme entfernt (%s, %s frei)", strings.Join(gone, ", "), leistungstest.SizeText(n))
+	case len(gone) > 0:
+		msg = fmt.Sprintf("Leistungstest: alte Testprogramme teilweise entfernt (%s, %s frei): %v", strings.Join(gone, ", "), leistungstest.SizeText(n), err)
+	case err != nil:
+		msg = "Leistungstest: alte Testprogramme ließen sich nicht entfernen: " + err.Error()
+	default:
+		return
+	}
+	fmt.Fprintln(out, msg)
+	if d.Journal != nil {
+		_ = d.Journal.Add(protokoll.Entry{Kind: protokoll.Leistung, Text: msg, Addr: dienst.AdminAddr})
 	}
 }
 

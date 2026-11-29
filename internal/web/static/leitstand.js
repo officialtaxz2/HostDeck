@@ -5749,7 +5749,7 @@ window.hostdeckLeitstand = function (core) {
   // benchmark.sh als Lauf des Dienstes: starten, verfolgen, abbrechen;
   // darunter die Ergebnisse mit Übersicht, ZIP und Geekbench-Link.
   const lt = jobState('/api/leistungstest', 'lt', job => ltDone(job));
-  Object.assign(lt, { gb: null, secs: 0, row: '', sum: {}, claim: {}, del: '', result: null });
+  Object.assign(lt, { gb: null, pm: null, secs: 0, row: '', sum: {}, claim: {}, del: '', result: null });
   const LT_SECS = [[30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min']];
   const LT_STATE = { fertig: ['fertig', 't-ok'], unvollstaendig: ['unvollständig', 't-open'], abgebrochen: ['abgebrochen', 't-mut'], gescheitert: ['gescheitert', 't-err'] };
   const LT_TEXT = {
@@ -5763,6 +5763,9 @@ window.hostdeckLeitstand = function (core) {
     stopping: 'Wird abgebrochen; das Skript schreibt noch die Messübersicht.',
   };
   const ltNum = v => v ? v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–';
+  const ltInt = v => Math.round(v).toLocaleString('de-DE');
+  // Punkte von Geekbench 6 und 7 sind nicht vergleichbar: immer mit Fassung.
+  const ltGb = x => x.geekbench_version ? 'GB ' + x.geekbench_version.split('.')[0] : '';
   function ltDone(job) {
     jr.stale = true;
     core.refreshLauf();
@@ -5797,10 +5800,10 @@ window.hostdeckLeitstand = function (core) {
     return out;
   }
   // Grob: Sysbench zweimal die Dauer plus zwei Pausen à 10 s und viermal
-  // 5 s Vor- und Nachlauf der Messung;
-  // Geekbench braucht je nach Server einige Minuten.
-  function ltMinutes(secs, gb) {
-    const m = Math.max(1, Math.round((2 * secs + 40) / 60));
+  // 5 s Vor- und Nachlauf der Messung; PassMark gut eine Minute plus Vor-,
+  // Nachlauf und Pause. Geekbench braucht je nach Server einige Minuten.
+  function ltMinutes(secs, gb, pm) {
+    const m = Math.max(1, Math.round((2 * secs + 40 + (pm ? 90 : 0)) / 60));
     return gb ? 'etwa ' + m + ' min plus Geekbench (meist 3 bis 6 min)' : 'etwa ' + m + ' min';
   }
   // Die Steal-Werte der Phase mit allen Threads, sonst der letzten mit Daten.
@@ -5809,61 +5812,75 @@ window.hostdeckLeitstand = function (core) {
     return ph.find(p => /Threads$/.test(p.phase)) || ph[ph.length - 1] || null;
   }
   function ltStart(info) {
-    const gb = lt.gb, secs = lt.secs;
+    const gb = lt.gb, pm = lt.pm, secs = lt.secs;
     const miss = info.pakete_fehlen || [];
     return livePreview({
       title: 'Leistungstest starten?',
       steps: [
         miss.length ? 'Fehlende Pakete mit apt-get installieren: ' + miss.join(', ') + '.' : null,
-        gb ? 'Geekbench ' + info.geekbench_version + ' laufen lassen' + (info.geekbench_da ? '.' : '; das Skript lädt es vorher von Primate Labs herunter (gut 230 MB, entpackt rund 480 MB) und prüft die Dateinamen im Archiv.') : null,
+        pm ? 'PassMark PerformanceTest ' + info.passmark_version + ' laufen lassen (CPU-Test, gut 1 min), als Benutzer nobody und, wo der Server es erlaubt, ohne Netz' + (info.passmark_da ? '.'
+          : '; das Skript lädt es vorher von passmark.com und zwei Bibliotheken aus Debian 12 von debian.org (zusammen ' + size(info.passmark_download) + ') und prüft die Prüfsummen. Passt eine nicht, läuft der Test ohne PassMark weiter.') : null,
+        gb ? 'Geekbench ' + info.geekbench_version + ' laufen lassen, als Benutzer nobody' + (info.geekbench_da ? '.'
+          : '; das Skript lädt es vorher von Primate Labs herunter (' + size(info.geekbench_download) + ', entpackt ' + size(info.geekbench_entpackt) + ') und prüft die Prüfsumme. Passt sie nicht, läuft der Test ohne Geekbench weiter.') : null,
         'Sysbench mit 1 Thread, ' + secs + ' s.',
         'Sysbench mit allen ' + info.threads + ' Threads, ' + secs + ' s; dabei misst mpstat die Steal-Time und vmstat den Rest.',
         'Messübersicht schreiben und alles als ZIP packen.',
       ].filter(Boolean),
-      effect: 'Der Prozessor läuft ' + ltMinutes(secs, gb) + ' unter Volllast. Deine Projekte laufen weiter, nur langsamer. Die Warnungen zu Prozessor und Steal ruhen so lange; alles andere überwacht HostDeck weiter.',
+      effect: 'Der Prozessor läuft ' + ltMinutes(secs, gb, pm) + ' unter Volllast. Deine Projekte laufen weiter, nur langsamer. Die Warnungen zu Prozessor und Steal ruhen so lange; alles andere überwacht HostDeck weiter.',
       back: 'Abbrechen geht jederzeit; was bis dahin gemessen ist, bleibt als ZIP. Installierte Pakete bleiben auf dem Server.',
-      notes: gb ? ['Geekbench lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Wer den Link kennt, sieht Prozessor, Speicher und Werte des Servers, aber nicht seine Adresse.'] : [],
+      notes: [
+        gb ? 'Geekbench lädt das Ergebnis öffentlich auf browser.geekbench.com hoch. Wer den Link kennt, sieht Prozessor, Speicher und Werte des Servers, aber nicht seine Adresse. Kostenlos ist Geekbench nur für private Nutzung; für einen Server einer Firma verlangt Primate Labs eine Lizenz für Geekbench Pro.' : null,
+      ].filter(Boolean),
       ok: 'Test starten', icon: 'play',
     });
   }
   async function ltGo(info) {
     if (!await ltStart(info)) { core.rerender(); return; }
     lt.result = null;
-    await startJob(lt, false, { geekbench: lt.gb, sekunden: lt.secs }, 'Leistungstest');
+    await startJob(lt, false, { passmark: lt.pm, geekbench: lt.gb, sekunden: lt.secs }, 'Leistungstest');
+  }
+  // Ein Testprogramm zum Abhaken: an, aus oder hier nicht möglich (mit Grund).
+  function ltOpt(on, ok, fid, title, text, why, set) {
+    return el('label', { class: 'cl-it lt-opt' + (on ? ' is-on' : '') + (ok ? '' : ' is-off') },
+      el('input', { type: 'checkbox', checked: on, disabled: !ok || lt.watching, 'data-fid': fid, 'aria-describedby': fid + '-d',
+        onchange: e => { set(e.target.checked); core.rerender(); } }),
+      el('span', { class: 'cl-t' }, el('b', {}, title),
+        el('span', { class: 'ls-mut blk', id: fid + '-d' }, ok ? text : why || 'Geht auf diesem Server nicht.')),
+      el('span'));
   }
   function ltForm(r) {
     const info = r.vorab;
-    // Geekbench lädt öffentlich hoch und läuft deshalb nur, wenn man es
-    // ausdrücklich einschaltet.
+    // Geekbench lädt öffentlich hoch, PassMark lädt beim ersten Mal herunter:
+    // beide laufen nur, wenn man sie ausdrücklich einschaltet.
     if (lt.gb === null) lt.gb = false;
+    if (lt.pm === null) lt.pm = false;
     if (!lt.secs) lt.secs = info.sekunden || 120;
     if (!info.geekbench_moeglich) lt.gb = false;
+    if (!info.passmark_moeglich) lt.pm = false;
     const sv = core.svc() || {};
     const busy = sv.lauf && !lt.watching ? 'Geht erst, wenn „' + sv.lauf.was + '“ fertig ist.' : '';
     const miss = info.pakete_fehlen || [];
     const noApt = info.ohne_apt && miss.length;
-    const gbBox = el('label', { class: 'cl-it lt-opt' + (lt.gb ? ' is-on' : '') + (info.geekbench_moeglich ? '' : ' is-off') },
-      el('input', { type: 'checkbox', checked: lt.gb, disabled: !info.geekbench_moeglich || lt.watching, 'data-fid': 'lt-gb', 'aria-describedby': 'lt-gb-d',
-        onchange: e => { lt.gb = e.target.checked; core.rerender(); } }),
-      el('span', { class: 'cl-t' }, el('b', {}, 'Geekbench ' + info.geekbench_version + ' dazu'),
-        el('span', { class: 'ls-mut blk', id: 'lt-gb-d' }, info.geekbench_moeglich
-          ? 'Vergleichbar mit anderen Servern. Lädt das Ergebnis öffentlich auf browser.geekbench.com hoch.' + (info.geekbench_da ? '' : ' Beim ersten Mal lädt das Skript Geekbench herunter (gut 230 MB, entpackt rund 480 MB).')
-          : info.geekbench_grund || 'Geht auf diesem Server nicht.')),
-      el('span'));
+    const pmBox = ltOpt(lt.pm, info.passmark_moeglich, 'lt-pm', 'PassMark CPU Mark dazu',
+      'Die Kennzahl von cpubenchmark.net, gut 1 min. Lädt nichts hoch.' + (info.passmark_da ? '' : ' Beim ersten Mal lädt das Skript PassMark ' + info.passmark_version + ' herunter (' + size(info.passmark_download) + ').'),
+      info.passmark_grund, v => { lt.pm = v; });
+    const gbBox = ltOpt(lt.gb, info.geekbench_moeglich, 'lt-gb', 'Geekbench ' + info.geekbench_version + ' dazu',
+      'Vergleichbar mit anderen Servern bei Geekbench 7. Lädt das Ergebnis öffentlich auf browser.geekbench.com hoch; kostenlos nur für private Nutzung.' + (info.geekbench_da ? '' : ' Beim ersten Mal lädt das Skript Geekbench herunter (' + size(info.geekbench_download) + ', entpackt ' + size(info.geekbench_entpackt) + ').'),
+      info.geekbench_grund, v => { lt.gb = v; });
     const seg = el('div', { class: 'ls-seg', role: 'group', 'aria-labelledby': 'lt-dur' }, LT_SECS.map(([s, t]) =>
       el('button', { type: 'button', 'data-fid': 'lt-s-' + s, 'aria-pressed': String(lt.secs === s), disabled: lt.watching, onclick: () => { lt.secs = s; core.rerender(); } }, t)));
-    const gbUse = info.geekbench_belegt > 0 ? el('div', { class: 'lt-gbuse' },
-      el('span', { class: 'ls-mut' }, 'Geekbench liegt auf dem Server und belegt ' + size(info.geekbench_belegt) + '. Der nächste Test mit Geekbench lädt es sonst neu.'),
-      el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'lt-gb-rm', disabled: lt.watching || lt.del === 'gb', onclick: () => ltRemoveGb(info) }, ic('trash', 16), lt.del === 'gb' ? 'Entfernt …' : 'Entfernen …')) : null;
+    const tpUse = info.testprogramme_belegt > 0 ? el('div', { class: 'lt-gbuse' },
+      el('span', { class: 'ls-mut' }, 'Heruntergeladene Testprogramme belegen ' + size(info.testprogramme_belegt) + '. Entfernst du sie, lädt der nächste Test mit PassMark oder Geekbench sie neu.'),
+      el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'lt-tp-rm', disabled: lt.watching || lt.del === 'tp', onclick: () => ltRemovePrograms(info) }, ic('trash', 16), lt.del === 'tp' ? 'Entfernt …' : 'Entfernen …')) : null;
     return el('div', { class: 'ls-stack sm' },
-      gbBox, gbUse,
+      pmBox, gbBox, tpUse,
       el('div', { class: 'lt-dur' }, el('span', { id: 'lt-dur' }, el('b', {}, 'Sysbench je Phase')), seg),
       miss.length ? el('p', { class: 'ls-note' + (noApt ? ' op-warn' : '') }, ic(noApt ? 'warn' : 'info', 16), el('span', {}, noApt
         ? 'Es fehlen ' + miss.join(', ') + ', und apt-get gibt es hier nicht. Installiere sie selbst, dann geht der Test.'
         : 'Fehlt noch: ' + miss.join(', ') + '. Das Skript installiert es mit apt-get und lässt es danach drauf.')) : null,
       lt.error ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, lt.error)) : null,
       el('div', { class: 'ls-row-end' },
-        el('span', { class: 'ls-mut' }, busy || (lt.watching ? 'Ein Test läuft gerade.' : 'Dauer ' + ltMinutes(lt.secs, lt.gb) + '.')),
+        el('span', { class: 'ls-mut' }, busy || (lt.watching ? 'Ein Test läuft gerade.' : 'Dauer ' + ltMinutes(lt.secs, lt.gb, lt.pm) + '.')),
         el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'lt-run', disabled: !!busy || lt.watching || !!lt.busy || !!noApt, onclick: () => ltGo(info) },
           ic('play', 18), lt.busy ? 'Startet …' : 'Test starten …')));
   }
@@ -5872,29 +5889,31 @@ window.hostdeckLeitstand = function (core) {
   function ltPhase() {
     let ph = '', single = null;
     for (const l of lt.lines) {
-      const m = /^(\S+) \| (START|Pause vor) (Geekbench|Sysbench [A-Za-z-]+|Gesamtmessung)(?:, threads=\d+, time=(\d+)s)?/.exec(l);
+      const m = /^(\S+) \| (START|Pause vor) (PassMark|Geekbench|Sysbench [A-Za-z-]+|Gesamtmessung)(?:, threads=\d+, time=(\d+)s)?/.exec(l);
       if (!m || m[3] === 'Gesamtmessung') continue;
       ph = m[3].replace('Single-Core', 'mit 1 Thread').replace('Multi-Core', 'mit allen Threads');
       if (m[2] === 'START' && m[3] === 'Sysbench Single-Core' && m[4]) single = { at: Date.parse(m[1]), secs: Number(m[4]) };
     }
     if (!ph) return 'bereitet vor (Pakete, Download)';
+    if (ph === 'PassMark') return 'gerade: PassMark, gut 1 min';
     if (/^Geekbench/.test(ph)) return 'gerade: Geekbench, meist 3 bis 6 min';
     if (!single || !(single.at > 0)) return 'gerade: ' + ph;
     const left = Math.round((single.at + (2 * single.secs + 25) * 1000 - Date.now()) / 60000);
     return 'gerade: ' + ph + (left >= 1 ? ', noch etwa ' + left + ' min' : ', gleich fertig');
   }
-  async function ltRemoveGb(info) {
+  async function ltRemovePrograms(info) {
+    const n = info.testprogramme_belegt;
     const ok = await clDialog(done => [
-      el('h2', { id: 'cl-h' }, 'Geekbench vom Server entfernen?'),
-      el('p', { id: 'cl-d', class: 'gt-lead' }, 'HostDeck löscht das heruntergeladene Geekbench ' + info.geekbench_version + ' samt Archiv (' + size(info.geekbench_belegt) + '). Deine Ergebnisse bleiben. Der nächste Test mit Geekbench lädt es neu herunter.'),
+      el('h2', { id: 'cl-h' }, 'Testprogramme vom Server entfernen?'),
+      el('p', { id: 'cl-d', class: 'gt-lead' }, 'HostDeck löscht die heruntergeladenen Testprogramme PassMark und Geekbench, auch ältere Fassungen (zusammen ' + size(n) + '). Deine Ergebnisse bleiben. Der nächste Test mit PassMark oder Geekbench lädt sie neu herunter.'),
       el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
         el('button', { type: 'button', class: 'btn btn-err', onclick: () => done(true) }, ic('trash', 16), 'Entfernen'))]);
     if (!ok) { core.rerender(); return; }
-    lt.del = 'gb';
+    lt.del = 'tp';
     core.rerender();
-    const r = await core.call('/api/leistungstest/geekbench-entfernen', {});
+    const r = await core.call('/api/leistungstest/testprogramme-entfernen', {});
     lt.del = '';
-    if (r.ok) { lt.rep = Object.assign({}, lt.rep, { vorab: r.data.vorab }); lt.result = { ok: true, text: 'Geekbench entfernt, ' + size(info.geekbench_belegt) + ' frei.' }; core.announce(lt.result.text); }
+    if (r.ok) { lt.rep = Object.assign({}, lt.rep, { vorab: r.data.vorab }); lt.result = { ok: true, text: 'Testprogramme entfernt, ' + size(n) + ' frei.' }; core.announce(lt.result.text); }
     else if (!(r.data && r.data.abgebrochen)) lt.result = { ok: false, text: errText(r, 'Entfernen') };
     core.rerender();
   }
@@ -5958,14 +5977,22 @@ window.hostdeckLeitstand = function (core) {
       el('thead', {}, el('tr', {}, ['Phase', 'Sekunden', 'Steal Ø', 'Spitze', 'Spitze 1 vCPU', '≥ 10 % / ≥ 20 %'].map((t, i) => el('th', { scope: 'col', class: i ? 'r' : null }, t)))),
       el('tbody', {}, steal.map(p => el('tr', {}, el('td', {}, p.phase), el('td', { class: 'r' }, String(p.sekunden)), el('td', { class: 'r' }, pctText(p.mittel, 1)),
         el('td', { class: 'r' }, pctText(p.spitze, 1)), el('td', { class: 'r' }, pctText(p.spitze_vcpu, 1)), el('td', { class: 'r' }, p.ueber10 + ' / ' + p.ueber20)))))) : null;
+    // Warum ein gewähltes Testprogramm nicht lief (etwa neue Fassung, zu wenig
+    // Platz), und was der PassMark-Wert bedeutet.
+    const why = [['PassMark', x.passmark_grund], ['Geekbench', x.geekbench_grund]].filter(([, g]) => g).map(([n, g]) =>
+      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, el('b', {}, n + ' lief nicht: '), g + '.')));
+    const pmNote = x.passmark_cpu ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {},
+      'CPU Mark und Einzelkern sind dieselben Kennzahlen wie auf cpubenchmark.net. Dort steht der ganze Prozessor, ein VPS hat nur einen Teil davon; der Wert hier ist meist kleiner.')) : null;
     const tail = x.ausgabe && x.ausgabe.length && x.stand !== 'fertig' ? el('details', { class: 'bk-out', open: !x.sysbench_1 },
       el('summary', {}, 'Letzte Zeilen der Ausgabe'), el('pre', { class: 'bk-log', tabindex: '0', 'aria-label': 'Letzte Zeilen der Ausgabe' }, x.ausgabe.join('\n'))) : null;
     const sum = !s ? el('span', { class: 'skel skel-t skel-w' })
       : s.fehler ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, s.fehler))
         : s.uebersicht ? el('details', { class: 'bk-out' }, el('summary', {}, 'Messübersicht des Skripts'), el('pre', { class: 'bk-log', tabindex: '0', 'aria-label': 'Messübersicht' }, s.uebersicht)) : null;
     return el('div', { class: 'ls-stack sm lt-det', id: 'lt-det-' + x.id },
-      el('p', { class: 'ls-mut' }, [x.server, x.prozessor, x.vcpus ? x.vcpus + ' vCPU' : '', x.geekbench ? 'mit Geekbench' : 'ohne Geekbench', 'Sysbench je ' + x.sekunden + ' s', x.von_hostdeck_gepackt ? 'ZIP von HostDeck gepackt' : ''].filter(Boolean).join(' · ')),
-      acts, claim, stealT, tail, sum);
+      el('p', { class: 'ls-mut' }, [x.server, x.prozessor, x.vcpus ? x.vcpus + ' vCPU' : '', x.passmark ? 'mit PassMark' + (x.passmark_version ? ' ' + x.passmark_version : '') : '',
+        x.geekbench ? 'mit Geekbench' + (x.geekbench_version ? ' ' + x.geekbench_version : '') : '', !x.passmark && !x.geekbench ? 'nur Sysbench' : '',
+        'Sysbench je ' + x.sekunden + ' s', x.von_sbm_gepackt ? 'ZIP von HostDeck gepackt' : ''].filter(Boolean).join(' · ')),
+      why, pmNote, acts, claim, stealT, tail, sum);
   }
   function ltTable(r) {
     const list = r.tests || [];
@@ -5980,25 +6007,29 @@ window.hostdeckLeitstand = function (core) {
       bar.firstChild.style.width = (best && x.sysbench_n ? x.sysbench_n / best * 100 : 0).toFixed(1) + '%';
       rows.push(el('tr', { class: open ? 'is-open' : null },
         el('td', {}, el('b', {}, when(x.start)), el('span', { class: 'sub' }, [x.server, x.vcpus ? x.vcpus + ' vCPU' : ''].filter(Boolean).join(' · ')),
-          x.sysbench_n ? el('span', { class: 'sub lt-mob' }, ltNum(x.sysbench_n) + ' Events/s mit ' + plural(x.threads || 0, 'Thread', 'Threads') + (sl ? ' · Steal Ø ' + pctText(sl.mittel, 1) : '')) : null),
-        el('td', {}, el('span', { class: 'tag ' + st0[1] }, st0[0])),
-        el('td', { class: 'r lt-wide' }, ltNum(x.sysbench_1)),
-        el('td', { class: 'r lt-n lt-wide' }, ltNum(x.sysbench_n), x.threads ? el('span', { class: 'sub' }, x.threads + ' Threads') : null, x.sysbench_n ? bar : null),
-        el('td', { class: 'r lt-wide' }, x.geekbench_1 ? [String(x.geekbench_1), el('span', { class: 'ls-mut' }, ' / '), String(x.geekbench_n || '–')]
-          : x.geekbench_link ? el('a', { href: x.geekbench_link, target: '_blank', rel: 'noopener noreferrer', title: 'Geekbench gibt in der freien Version keine Punkte aus; sie stehen auf der Ergebnisseite.' }, 'Ergebnis ↗')
-            : el('span', { class: 'ls-mut' }, x.geekbench ? '–' : 'aus')),
+          x.sysbench_n ? el('span', { class: 'sub lt-mob' }, ltNum(x.sysbench_n) + ' Events/s mit ' + plural(x.threads || 0, 'Thread', 'Threads') + (x.passmark_cpu ? ' · PassMark ' + ltInt(x.passmark_cpu) : '') + (sl ? ' · Steal Ø ' + pctText(sl.mittel, 1) : '')) : null,
+          el('span', { class: 'tag lt-mid ' + st0[1] }, st0[0])),
+        el('td', { class: 'lt-full' }, el('span', { class: 'tag ' + st0[1] }, st0[0])),
+        el('td', { class: 'r lt-wide lt-full' }, ltNum(x.sysbench_1)),
+        el('td', { class: 'r lt-n lt-wide' }, ltNum(x.sysbench_n), x.threads ? el('span', { class: 'sub' }, x.threads + ' Threads') : null,
+          x.sysbench_1 ? el('span', { class: 'sub lt-mid' }, '1 Thread ' + ltNum(x.sysbench_1)) : null, x.sysbench_n ? bar : null),
+        el('td', { class: 'r lt-wide' }, x.passmark_cpu ? [ltInt(x.passmark_cpu), el('span', { class: 'sub' }, 'Einzelkern ' + ltInt(x.passmark_1 || 0))]
+          : el('span', { class: 'ls-mut' }, !x.passmark ? 'aus' : x.passmark_grund ? 'lief nicht' : '–')),
+        el('td', { class: 'r lt-wide' }, x.geekbench_1 ? [String(x.geekbench_1), el('span', { class: 'ls-mut' }, ' / '), String(x.geekbench_n || '–'), ltGb(x) ? el('span', { class: 'sub' }, ltGb(x)) : null]
+          : x.geekbench_link ? [el('a', { href: x.geekbench_link, target: '_blank', rel: 'noopener noreferrer', title: 'Geekbench gibt in der freien Version keine Punkte aus; sie stehen auf der Ergebnisseite.' }, 'Ergebnis ↗'), ltGb(x) ? el('span', { class: 'sub' }, ltGb(x)) : null]
+            : el('span', { class: 'ls-mut' }, !x.geekbench ? 'aus' : x.geekbench_grund ? 'lief nicht' : '–')),
         el('td', { class: 'r lt-wide' }, sl ? [pctText(sl.mittel, 1), el('span', { class: 'sub' }, 'Spitze ' + pctText(sl.spitze, 1))] : el('span', { class: 'ls-mut' }, '–')),
         el('td', { class: 'r' }, el('button', { type: 'button', class: 'btn btn-sm btn-g', 'aria-expanded': String(open), 'aria-controls': open ? 'lt-det-' + x.id : null, 'data-fid': 'lt-open-' + x.id, onclick: () => ltToggle(x) },
           ic('down', 16), 'Details'))));
-      if (open) rows.push(el('tr', { class: 'lt-row-det' }, el('td', { colspan: '7' }, ltDetail(x))));
+      if (open) rows.push(el('tr', { class: 'lt-row-det' }, el('td', { colspan: '8' }, ltDetail(x))));
     }
     return el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t lt-t' }, el('caption', { class: 'sr' }, 'Ergebnisse der Leistungstests'),
-      el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Gemessen'), el('th', { scope: 'col' }, 'Stand'), el('th', { scope: 'col', class: 'r lt-wide' }, 'Sysbench 1 Thread'),
-        el('th', { scope: 'col', class: 'r lt-wide' }, 'Alle Threads'), el('th', { scope: 'col', class: 'r lt-wide' }, 'Geekbench'), el('th', { scope: 'col', class: 'r lt-wide' }, 'Steal Ø'), el('th', { scope: 'col', class: 'r' }, el('span', { class: 'sr' }, 'Mehr')))),
+      el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Gemessen'), el('th', { scope: 'col', class: 'lt-full' }, 'Stand'), el('th', { scope: 'col', class: 'r lt-wide lt-full' }, 'Sysbench 1 Thread'),
+        el('th', { scope: 'col', class: 'r lt-wide' }, el('span', { class: 'lt-full' }, 'Alle Threads'), el('span', { class: 'lt-mid' }, 'Sysbench')), el('th', { scope: 'col', class: 'r lt-wide' }, 'PassMark'), el('th', { scope: 'col', class: 'r lt-wide' }, 'Geekbench'), el('th', { scope: 'col', class: 'r lt-wide' }, 'Steal Ø'), el('th', { scope: 'col', class: 'r' }, el('span', { class: 'sr' }, 'Mehr')))),
       el('tbody', {}, rows)));
   }
   function pageLeistungstest() {
-    const help = 'Dein benchmark.sh, unverändert bis auf einen Schalter für Geekbench: Sysbench mit einem und mit allen Threads, auf Wunsch Geekbench 6, dazu Steal-Time (mpstat) und vmstat. Die Werte sind Events pro Sekunde; mehr ist besser. Ergebnisse und ZIP bleiben auf dem Server, bis du sie löschst, und ziehen beim Umzug mit. Im Terminal: sudo hostdeck leistungstest.';
+    const help = 'Dein benchmark.sh: Sysbench mit einem und mit allen Threads, auf Wunsch PassMark CPU Mark (wie auf cpubenchmark.net) und Geekbench 7, dazu Steal-Time (mpstat) und vmstat. PassMark und Geekbench lädt HostDeck nur in der geprüften Fassung und startet sie als Benutzer nobody. Sysbench zählt Events pro Sekunde, bei allen Werten ist mehr besser. Ergebnisse und ZIP bleiben auf dem Server, bis du sie löschst, und ziehen beim Umzug mit. Im Terminal: sudo hostdeck leistungstest.';
     if (!core.svc()) return [head({ i: 'leistung', k: 'Leistungstest', h: 'Gibt es nur im Dienst.', p: 'Den Leistungstest startet HostDeck, wenn es als Dienst auf dem Server läuft (sudo ./hostdeck einrichten). Im Terminal geht er mit sudo hostdeck leistungstest.' })];
     if (!lt.loading && !lt.watching && (!lt.at || Date.now() - lt.at > 30000)) setTimeout(() => loadJob(lt), 0);
     const r = lt.rep;
@@ -6009,7 +6040,7 @@ window.hostdeckLeitstand = function (core) {
     const last = list.find(x => x.sysbench_n);
     const h = lt.watching ? ['Ein Test ', em('warn', 'läuft'), '. Der Prozessor ist gerade voll belegt.']
       : last ? ['Zuletzt ', em('ok', ltNum(last.sysbench_n) + ' Events/s'), ' mit ' + plural(last.threads, 'Thread', 'Threads'),
-        ltSteal(last) ? ', Steal Ø ' + pctText(ltSteal(last).mittel, 1) : '', ', ' + when(last.start),
+        ltSteal(last) ? ', Steal Ø ' + pctText(ltSteal(last).mittel, 1) : '', last.passmark_cpu ? ', PassMark ' + ltInt(last.passmark_cpu) : '', ', ' + when(last.start),
         last.geekbench_link ? [', ', el('a', { href: last.geekbench_link, target: '_blank', rel: 'noopener noreferrer' }, 'Geekbench-Ergebnis ↗')] : '', '.']
         : 'Noch kein Test auf diesem Server.';
     return [head({ i: 'leistung', k: 'Leistungstest' + (list.length ? ' · ' + plural(list.length, 'Ergebnis', 'Ergebnisse') : ''), h, p: help }),

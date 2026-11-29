@@ -33,7 +33,7 @@ const (
 	ShieldFile    = "schutz.json"          // welche Ports HostDeck geschlossen hat
 	PerfDir       = "leistung"             // Vorher-Stände von daemon.json und fstab
 	MonitorDir    = "ueberwachung"         // Verlauf der Messwerte
-	BenchDir      = "leistungstest"        // Ergebnisse von benchmark.sh; arbeit/ hält Geekbench
+	BenchDir      = "leistungstest"        // Ergebnisse von benchmark.sh; arbeit/ ist sein HOME
 	CopyFile      = "probe-kopie.json"     // Leitstand ist eine Probe-Kopie
 	OldServerFile = "alter-server.json"    // was HostDeck auf dem alten Server eingestellt hatte
 	ReleaseFile   = "versionshinweis.json" // Hinweis auf neue Versionen: an/aus und letzte Antwort von GitHub
@@ -43,6 +43,13 @@ const (
 	ShieldUnit = "hostdeck-schutz.service"
 
 	GateNotausgang = "Notausgang" // Name des Eingangs über SSH
+
+	// CacheDir hält, was HostDeck jederzeit neu laden kann. Darin liegen die
+	// Testprogramme des Leistungstests (PassMark, Geekbench): außerhalb von
+	// DataDir, weil sie als Benutzer nobody laufen und DataDir nur root
+	// offensteht.
+	CacheDir      = "/var/cache/hostdeck"
+	BenchToolsDir = CacheDir + "/leistungstest"
 
 	RunDir       = "/run/hostdeck" // gehört dem Dienst (root)
 	DienstSocket = RunDir + "/dienst.sock"

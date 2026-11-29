@@ -29,7 +29,7 @@ type Benchmarks interface {
 	ZipPath(id string) (string, error)
 	Claim(id string) (string, error)
 	Delete(id string) error
-	RemoveGeekbench() (int64, error)
+	RemovePrograms() (int64, error)
 }
 
 // BenchTimeout begrenzt einen Test samt Paketinstallation und Download.
@@ -98,8 +98,13 @@ func (d *Dienst) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
 		return
 	}
-	if opt.Geekbench {
-		if in := d.Benchmarks.Info(); !in.GeekbenchOK {
+	if opt.Geekbench || opt.PassMark {
+		in := d.Benchmarks.Info()
+		if opt.PassMark && !in.PassMarkOK {
+			writeJSON(w, http.StatusConflict, apiError{Error: in.PassMarkWhy + " Starte den Test ohne PassMark."})
+			return
+		}
+		if opt.Geekbench && !in.GeekbenchOK {
 			writeJSON(w, http.StatusConflict, apiError{Error: in.GeekbenchWhy + " Starte den Test ohne Geekbench."})
 			return
 		}
@@ -170,11 +175,17 @@ func benchText(opt leistungstest.Options) string {
 	if s == 0 {
 		s = leistungstest.DefaultSeconds
 	}
-	gb := "ohne Geekbench"
-	if opt.Geekbench {
-		gb = "mit Geekbench"
+	var with []string
+	if opt.PassMark {
+		with = append(with, "PassMark")
 	}
-	return fmt.Sprintf("%s, Sysbench je %d s", gb, s)
+	if opt.Geekbench {
+		with = append(with, "Geekbench")
+	}
+	if len(with) == 0 {
+		return fmt.Sprintf("nur Sysbench, je %d s", s)
+	}
+	return fmt.Sprintf("mit %s, Sysbench je %d s", strings.Join(with, " und "), s)
 }
 
 func benchResultText(res leistungstest.Result, err error, cancelled bool) string {
@@ -245,29 +256,33 @@ func (d *Dienst) handleBenchClaim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"link": link})
 }
 
-// handleBenchGeekbench löscht den heruntergeladenen Geekbench (rund
-// 480 MB). Der nächste Test mit Geekbench lädt ihn neu.
-func (d *Dienst) handleBenchGeekbench(w http.ResponseWriter, r *http.Request) {
+// handleBenchPrograms löscht die heruntergeladenen Testprogramme
+// (Geekbench gut 1 GB, PassMark wenige MB, auch alte Fassungen). Der nächste
+// Test mit PassMark oder Geekbench lädt sie neu.
+func (d *Dienst) handleBenchPrograms(w http.ResponseWriter, r *http.Request) {
 	// Die Laufsperre, nicht nur der eigene Lauf: Ein Test aus dem Terminal
-	// (hostdeck leistungstest) braucht Geekbench auch (Nachprüfung 6a NP2).
+	// (hostdeck leistungstest) braucht die Programme auch (Nachprüfung 6a NP2).
 	l, err := lauf.TakeIn(d.RunDir, lauf.Leistungstest)
 	var busy *lauf.BusyError
 	switch {
 	case errors.As(err, &busy):
-		writeJSON(w, http.StatusConflict, apiError{Error: "Geekbench bleibt, solange etwas läuft: " + err.Error()})
+		writeJSON(w, http.StatusConflict, apiError{Error: "Die Testprogramme bleiben, solange etwas läuft: " + err.Error()})
 		return
 	case err != nil:
 		writeJSON(w, http.StatusInternalServerError, apiError{Error: err.Error()})
 		return
 	}
-	n, err := d.Benchmarks.RemoveGeekbench()
+	n, err := d.Benchmarks.RemovePrograms()
 	l.Release()
+	gate, addr := visitor(r)
 	if err != nil {
+		if n > 0 {
+			d.note(protokoll.Entry{Kind: protokoll.Leistung, Text: fmt.Sprintf("Testprogramme des Leistungstests teilweise entfernt (%s frei): %v", sizeText(n), err), Addr: addr, Gate: gate})
+		}
 		writeJSON(w, http.StatusInternalServerError, apiError{Error: err.Error()})
 		return
 	}
-	gate, addr := visitor(r)
-	d.note(protokoll.Entry{Kind: protokoll.Leistung, Text: fmt.Sprintf("Geekbench vom Server entfernt (%s frei)", sizeText(n)), Addr: addr, Gate: gate})
+	d.note(protokoll.Entry{Kind: protokoll.Leistung, Text: fmt.Sprintf("Testprogramme des Leistungstests vom Server entfernt (%s frei)", sizeText(n)), Addr: addr, Gate: gate})
 	writeJSON(w, http.StatusOK, d.benchReply(0))
 }
 

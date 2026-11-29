@@ -37,10 +37,11 @@ func testUninstaller(t *testing.T) (*uninstaller, *fakeSystem, *[]string) {
 	log := &[]string{}
 	fs.calls = nil
 	u := &uninstaller{
-		In:       in,
-		StateDir: state,
-		RunDirs:  []string{filepath.Join(t.TempDir(), "run")},
-		Domain:   "leitstand.example.test",
+		In:        in,
+		StateDir:  state,
+		RunDirs:   []string{filepath.Join(t.TempDir(), "run")},
+		CacheDirs: []string{filepath.Join(t.TempDir(), "cache")},
+		Domain:    "leitstand.example.test",
 		Unpublish: func(context.Context) error {
 			*log = append(*log, "caddy")
 			return nil
@@ -56,6 +57,7 @@ func testUninstaller(t *testing.T) (*uninstaller, *fakeSystem, *[]string) {
 		Out:     out,
 	}
 	os.MkdirAll(u.RunDirs[0], 0o755)
+	os.MkdirAll(filepath.Join(u.CacheDirs[0], "leistungstest", "PassMark-PerformanceTest-11.0.1004"), 0o755)
 	return u, fs, log
 }
 
@@ -75,6 +77,7 @@ func TestDeinstallierenReihenfolge(t *testing.T) {
 		"25565 (TCP) ist danach wieder von außen erreichbar",
 		"Swap-Datei /swapfile",
 		"Daten von HostDeck: " + u.In.DataDir + " (3 MB) und " + u.StateDir,
+		"heruntergeladene Testprogramme (" + u.CacheDirs[0] + ")",
 	} {
 		if !strings.Contains(plan, want) {
 			t.Errorf("Plan ohne %q:\n%s", want, plan)
@@ -92,7 +95,7 @@ func TestDeinstallierenReihenfolge(t *testing.T) {
 	if len(fs.calls) == 0 || !strings.HasPrefix(fs.calls[0], "systemctl disable --now") {
 		t.Errorf("Aufrufe: %q", fs.calls)
 	}
-	for _, gone := range []string{u.In.ProgDir, u.In.BinLink, u.RunDirs[0], filepath.Join(u.In.UnitDir, "hostdeck-dienst.service")} {
+	for _, gone := range []string{u.In.ProgDir, u.In.BinLink, u.RunDirs[0], u.CacheDirs[0], filepath.Join(u.In.UnitDir, "hostdeck-dienst.service")} {
 		if _, err := os.Lstat(gone); err == nil {
 			t.Errorf("%s ist noch da", gone)
 		}

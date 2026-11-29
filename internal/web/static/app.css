@@ -2009,7 +2009,18 @@ label.ls-sel:hover { background: var(--hov); }
 .uw-mk { font-weight: 700; color: var(--opi); }
 @media (forced-colors: active) { .uw-mark { fill: GrayText; opacity: .25; } .uw-grob { fill: GrayText; opacity: .12; } }
 .lt-gbuse { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; font-size: 13.5px; }
-.lt-t td .lt-mob { display: none; }
+.lt-t td .lt-mob, .lt-t td .lt-mid, .lt-t th .lt-mid { display: none; }
+.lt-t td .tag.lt-mid { margin-top: 6px; width: fit-content; }
+.lt-row-det .lt-det { max-width: min(60rem, calc(100cqw - 2 * var(--pad))); }
+/* Mittlere Breite: Stand unter das Datum, Sysbench 1 Thread unter alle Threads */
+@media (min-width: 641px) {
+  @container (max-width: 899px) {
+    .lt-t .lt-full { display: none; }
+    .lt-t td:first-child { min-width: 8rem; }
+    .lt-t td .lt-mid { display: block; }
+    .lt-t th .lt-mid { display: inline; }
+  }
+}
 @media (max-width: 640px) {
   .lt-t .lt-wide { display: none; }
   .lt-t td .lt-mob { display: block; color: var(--ink2); font-weight: 600; }

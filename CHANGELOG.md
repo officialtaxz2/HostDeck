@@ -2,8 +2,22 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
-## Unveröffentlicht
+## 1.1.0
 
+- **Leistungstest mit PassMark:** Auf Wunsch misst der Test auch den PassMark CPU Mark (PassMark
+  PerformanceTest 11.0 Build 1004), dieselbe Zahl wie auf cpubenchmark.net, samt Einzelkern-Wert.
+  Lädt nichts hoch; im Terminal `--mit-passmark`.
+- **Geekbench 7 statt 6:** Geekbench 7.1.0 ersetzt 6.7.1. Ältere Ergebnisse stehen als „GB 6“ in der
+  Liste, weil sich die Punkte nicht vergleichen lassen. Geekbench 6 räumt HostDeck nach dem Update
+  selbst weg (rund 480 MB). Hinweis: Geekbench ist kostenlos nur für private Nutzung.
+- **Testprogramme geprüft und ohne root:** PassMark und Geekbench lädt das Skript nur mit passender
+  SHA-256; eine neue Fassung startet es nicht, sondern sagt das beim Ergebnis. Beide laufen als
+  `nobody`, PassMark ohne Netz, wo der Server das erlaubt. Vorab prüft HostDeck Prozessor,
+  Arbeitsspeicher und Platz.
+- **Testprogramme entfernen:** Ein Knopf unter Leistungstest löscht alle heruntergeladenen
+  Testprogramme, auch ältere Fassungen; `hostdeck deinstallieren` entfernt sie mit.
+- **Ubuntu 22.04:** Der Leistungstest endete dort immer „unvollständig“, weil vmstat die Option `-y`
+  nicht kennt; jetzt misst er ohne sie.
 - **Installationsskript:** prüft vor dem Plan, ob genug Platz frei ist (100 MB unter
   `/usr/local/lib`, 200 MB unter `/var/lib`), und `--help` funktioniert auch über
   `curl … | bash -s -- --help`.

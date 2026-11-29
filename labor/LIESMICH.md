@@ -130,7 +130,9 @@ räumt ihn mit weg.
 ## Sicherheitsregeln
 
 - Nie eine Verbindung zu echten Servern des Nutzers, nie echte DNS-Änderungen.
-- Geekbench nie starten (`GEEKBENCH=0`); den Leistungstest höchstens einmal kurz.
+- Geekbench nie starten (`GEEKBENCH=0`; es lädt öffentlich hoch). Wer das Einrichten von Geekbench
+  prüfen will, ersetzt den Start durch einen Stub. PassMark darf laufen (lädt nichts hoch); den
+  Leistungstest höchstens einmal kurz.
 - Tuning nur Vorschau oder mit `VT_PREFIX` und `VT_BIN`, nie gegen den echten Kernel (die Container sind
   privilegiert und teilen den Kernel des Hosts).
 - Auf `alt` keine globalen `vm.*`- oder `kernel.*`-Werte: Der Umzug wendet sie per `sysctl -p` auf `neu` an,

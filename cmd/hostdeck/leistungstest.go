@@ -14,6 +14,17 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 )
 
+// benchService ist der Leistungstest, wie Dienst und Terminal ihn nutzen:
+// Ergebnisse im Datenordner, Testprogramme in ort.BenchToolsDir.
+func benchService(data, host string) *leistungstest.Service {
+	return &leistungstest.Service{
+		Dir:   filepath.Join(data, ort.BenchDir),
+		Tools: ort.BenchToolsDir,
+		Host:  host,
+		Agent: "HostDeck/" + version + " (+https://github.com/officialtaxz2/HostDeck)",
+	}
+}
+
 // leistungstestCmd führt benchmark.sh im Terminal aus, etwa gleich nach
 // einer Neuinstallation. Die Ergebnisse landen dort, wo auch der Leitstand
 // sie zeigt (Überwachung > Leistungstest).
@@ -21,6 +32,7 @@ func leistungstestCmd(ctx context.Context, args []string, stdout, stderr io.Writ
 	fl := flag.NewFlagSet("leistungstest", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	withGB := fl.Bool("mit-geekbench", false, "")
+	withPM := fl.Bool("mit-passmark", false, "")
 	// Früher Standard war Geekbench an; der alte Schalter bleibt erlaubt.
 	_ = fl.Bool("ohne-geekbench", false, "")
 	secs := fl.Int("sekunden", leistungstest.DefaultSeconds, "")
@@ -32,18 +44,19 @@ func leistungstestCmd(ctx context.Context, args []string, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "Der Leistungstest braucht root (er installiert fehlende Pakete): sudo hostdeck leistungstest")
 		return 2
 	}
-	opt := leistungstest.Options{Geekbench: *withGB, Seconds: *secs}
+	opt := leistungstest.Options{Geekbench: *withGB, PassMark: *withPM, Seconds: *secs}
 	if err := opt.Check(); err != nil {
 		fmt.Fprintf(stderr, "Fehler: %v\n", err)
 		return 2
 	}
 	host, _ := os.Hostname()
-	s := &leistungstest.Service{Dir: filepath.Join(*data, ort.BenchDir), Host: host}
-	if opt.Geekbench {
-		if in := s.Info(); !in.GeekbenchOK {
-			fmt.Fprintf(stderr, "%s Ohne Geekbench: sudo hostdeck leistungstest\n", in.GeekbenchWhy)
-			return 2
-		}
+	s := benchService(*data, host)
+	if in := s.Info(); opt.PassMark && !in.PassMarkOK {
+		fmt.Fprintf(stderr, "%s Ohne PassMark: sudo hostdeck leistungstest\n", in.PassMarkWhy)
+		return 2
+	} else if opt.Geekbench && !in.GeekbenchOK {
+		fmt.Fprintf(stderr, "%s Ohne Geekbench: sudo hostdeck leistungstest\n", in.GeekbenchWhy)
+		return 2
 	}
 	l, err := lauf.Take(lauf.Leistungstest)
 	var busy *lauf.BusyError
@@ -65,6 +78,9 @@ func leistungstestCmd(ctx context.Context, args []string, stdout, stderr io.Writ
 	switch res.State {
 	case leistungstest.StateDone:
 		fmt.Fprintf(stdout, "Leistungstest fertig: Sysbench %.2f Events/s mit 1 Thread, %.2f mit %d Threads.\n", res.SysbenchSingle, res.SysbenchMulti, res.Threads)
+		if res.PassMarkCPU > 0 {
+			fmt.Fprintf(stdout, "PassMark CPU Mark %.0f, Einzelkern %.0f (PassMark %s; cpubenchmark.net zeigt den ganzen Prozessor, ein VPS hat nur einen Teil davon).\n", res.PassMarkCPU, res.PassMarkSingle, res.PassMarkVersion)
+		}
 	case leistungstest.StateCancelled:
 		fmt.Fprintln(stdout, "Leistungstest abgebrochen.")
 	case leistungstest.StateFailed:

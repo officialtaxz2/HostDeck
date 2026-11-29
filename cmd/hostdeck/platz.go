@@ -45,6 +45,7 @@ func ownPlaces(data string) []platz.Own {
 		{Path: filepath.Join(data, ort.TrashDir), What: "Papierkorb", Page: "#/platz"},
 		{Path: filepath.Join(data, ort.MonitorDir), What: "Verlauf der Überwachung", Page: "#/ueberwachung"},
 		{Path: filepath.Join(data, ort.BenchDir), What: "Ergebnisse des Leistungstests", Page: "#/leistungstest"},
+		{Path: ort.BenchToolsDir, What: "Testprogramme des Leistungstests", Page: "#/leistungstest"},
 		{Path: ort.ProgDir, What: "Programm HostDeck"},
 		{Path: ort.BinLink, What: "Programm HostDeck"},
 	}
