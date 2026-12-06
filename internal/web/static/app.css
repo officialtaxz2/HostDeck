@@ -554,10 +554,6 @@ body[data-net="err"] { --state: var(--err); }
 .ls-srv > span:last-child { min-width: 0; }
 .ls-srv b { display: block; font-size: 16px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-srv small { display: block; font-size: 12.5px; color: var(--mut2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ls-sq { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px 0 14px; margin-bottom: 12px; border-radius: var(--r-b); border: 1px solid var(--glb2); background-color: var(--gl2); color: var(--mut2); font-size: 14px; cursor: pointer; text-align: left; }
-.ls-sq span { flex: 1; min-width: 0; }
-.ls-sq:hover { color: var(--ink); }
-.ls-sq kbd { flex: none; }
 .ls-nav { display: flex; flex-direction: column; gap: 2px; }
 .ls-nav-grp { display: flex; flex-direction: column; gap: 2px; }
 .ls-nav-g { margin: 0; padding: 16px 14px 6px; font-size: 12.5px; font-weight: 500; color: var(--mut2); }
@@ -594,8 +590,7 @@ body[data-net="err"] { --state: var(--err); }
   :root[data-leiste="schmal"] .ls-srv { flex-direction: column; padding: 2px 0 12px; gap: 6px; text-align: center; }
   :root[data-leiste="schmal"] .ls-srv > span:last-child { width: 100%; }
   :root[data-leiste="schmal"] .ls-srv b { font-size: 11.5px; }
-  :root[data-leiste="schmal"] .ls-srv small, :root[data-leiste="schmal"] .ls-sq span, :root[data-leiste="schmal"] .ls-sq kbd, :root[data-leiste="schmal"] .ls-nav-g, :root[data-leiste="schmal"] .ls-nav .kids { display: none; }
-  :root[data-leiste="schmal"] .ls-sq { justify-content: center; padding: 0; }
+  :root[data-leiste="schmal"] .ls-srv small, :root[data-leiste="schmal"] .ls-nav-g, :root[data-leiste="schmal"] .ls-nav .kids { display: none; }
   :root[data-leiste="schmal"] .ls-nav a, :root[data-leiste="schmal"] .ls-set a { flex-direction: column; justify-content: center; gap: 3px; min-height: 58px; padding: 6px 2px; border-radius: 16px; font-size: 11px; text-align: center; }
   :root[data-leiste="schmal"] .ls-nav a > span:not(.ls-cnt), :root[data-leiste="schmal"] .ls-set a > span { max-width: 100%; white-space: normal; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
   :root[data-leiste="schmal"] .ls-nav a .ls-cnt { position: absolute; top: 4px; right: 6px; margin: 0; padding: 2px 6px; font-size: 10.5px; }
@@ -2813,13 +2808,33 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .bp-focus { outline: 2px solid color-mix(in srgb, var(--ac) 45%, transparent); outline-offset: 8px; border-radius: var(--r-s); }
 
 /* Mehrere Server, Etappe 2: Server-Wahl und die anderen Server auf den gemeinsamen Seiten */
-.ls-srv { flex-wrap: wrap; }
-.ls-srvpick { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--sf); font-size: 12.5px; font-weight: 600; color: var(--mut2); }
-.ls-srvpick select { flex: 1; min-width: 0; min-height: 32px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.ls-srvpick:focus-within { outline: 3px solid var(--ac); outline-offset: 2px; }
-.ls-srvpick select:focus { outline: none; }
-:root[data-leiste="schmal"] .ls-srvpick > span { display: none; }
-:root[data-leiste="schmal"] .ls-srvpick { padding: 0 2px; }
+/* Server-Wahl im Kopf der Leiste: Gibt es mehrere Server, ist der Kopf
+   selbst der Knopf (Name, Rolle, System); die Liste hängt am Fenster. */
+.ls-srv-t { flex: 1; min-width: 0; }
+.ls-srvbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: -6px -6px 0; padding: 6px 8px 6px 6px; border: 1px solid transparent; border-radius: 18px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ls-srvbtn:hover, .ls-srvbtn[aria-expanded="true"] { background-color: var(--gl2); border-color: var(--glb2); }
+.ls-srvbtn:focus-visible { outline: 3px solid var(--ac); outline-offset: 2px; }
+/* Bedient der Leitstand einen Nebenserver, sieht der Kopf anders aus als beim Hauptserver. */
+.ls-srvbtn.is-other { background: color-mix(in srgb, var(--ac) 12%, transparent); border-color: color-mix(in srgb, var(--ac) 32%, transparent); }
+.ls-srvbtn.is-other small { color: var(--ac); }
+.ls-srvbtn > svg { flex: none; color: var(--mut2); }
+.ls-srvbtn:hover > svg, .ls-srvbtn[aria-expanded="true"] > svg { color: var(--ink2); }
+.ls-srvm { position: fixed; z-index: 72; right: auto; max-width: calc(100vw - 16px); }
+.ls-srvm .mh { margin: 0; }
+.ls-srvm .mi { grid-template-columns: 18px minmax(0, 1fr); font-size: 14.5px; }
+.ls-srvm-t { min-width: 0; }
+.ls-srvm-t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ls-srvm-t .note { display: flex; align-items: center; margin-top: 1px; font-size: 12.5px; color: var(--mut2); }
+.ls-srvm-t .ls-dot { width: 7px; height: 7px; margin-right: 6px; }
+.ls-srvm .mi[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.ls-srvm-sep { height: 1px; margin: 4px 10px; background: var(--ln); }
+.ls-srvm-all { text-decoration: none; }
+.ls-srvm-all svg { visibility: visible; color: var(--mut2); }
+@media (min-width: 981px) {
+  :root[data-leiste="schmal"] .ls-srvbtn { flex-direction: column; gap: 6px; margin: -6px -4px 0; padding: 6px 2px; text-align: center; }
+  :root[data-leiste="schmal"] .ls-srvbtn > svg { display: none; }
+  :root[data-leiste="schmal"] .ls-srv-t { width: 100%; }
+}
 .ls-tband > p { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ls-tband > p > svg { flex: none; }
 .vb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
@@ -2842,6 +2857,10 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .vb-at { margin: 0; font-size: 12.5px; }
 .vb-here { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .vb-pt td .sub { display: block; font-size: 12.5px; color: var(--mut2); }
+.vb-nodk { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.vb-nodk p { margin: 0; }
+.dk-dlg { width: min(560px, calc(100vw - 32px)); }
+.dk-log { max-height: min(46vh, 22rem); }
 .vb-pt td.vb-acts { width: 1%; white-space: nowrap; }
 .vb-acts-in { display: flex; justify-content: flex-end; gap: 4px; }
 .vb-res { margin: 0; }

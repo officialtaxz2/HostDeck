@@ -3,6 +3,7 @@ package dienst
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -216,5 +217,30 @@ func TestKurzGruppenRelevant(t *testing.T) {
 	b, _ := json.Marshal(KurzGruppe{})
 	if !strings.Contains(string(b), `"relevant":0`) {
 		t.Errorf("relevant fehlt bei 0: %s", b)
+	}
+}
+
+type fakeNoGroups struct {
+	fakeContainers
+	err error
+}
+
+func (f *fakeNoGroups) List(context.Context) (betrieb.Snapshot, error) {
+	return betrieb.Snapshot{}, f.err
+}
+
+// Läuft Docker ohne Projekte, steht im Kurzstand eine leere Liste, sonst
+// null: Die Übersicht des Hauptservers zeigt danach „Keine Projekte.“ oder
+// „Docker antwortet dort nicht.“ mit dem Knopf „Docker einrichten“.
+func TestKurzstandGruppenLeerOderOhneDocker(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{nil, `"gruppen":[]`}, {errors.New("docker antwortet nicht"), `"gruppen":null`}} {
+		d := &Dienst{Containers: &fakeNoGroups{err: c.err}}
+		b, _ := json.Marshal(d.kurzstand())
+		if !strings.Contains(string(b), c.want) {
+			t.Errorf("mit Fehler %v: %s, erwartet %s", c.err, b, c.want)
+		}
 	}
 }

@@ -209,8 +209,9 @@ type Kurzstand struct {
 	MeasuredAt *time.Time `json:"stand_von,omitempty"`
 	// Groups sind die Projekte und Container dieses Servers mit Zustand
 	// und Verbrauch, für Übersicht und Projekte des Hauptservers (Spalte
-	// und Gruppe je Server). nil: Docker antwortet nicht.
-	Groups []KurzGruppe `json:"gruppen,omitempty"`
+	// und Gruppe je Server). null: Docker antwortet nicht; [] heißt
+	// Docker läuft, aber ohne Projekte (deshalb ohne omitempty).
+	Groups []KurzGruppe `json:"gruppen"`
 }
 
 // KurzGruppe ist ein Projekt, ein Container allein oder die Server eines
