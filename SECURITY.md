@@ -110,7 +110,10 @@ ssh-keygen -Y verify -f allowed_signers -I hostdeck -n hostdeck-release -s SHA25
 **Keine fremden Dienste.** HostDeck braucht kein Konto und schickt keine Daten an Dritte. Nach
 außen spricht es nur, wenn du es auslöst: GitHub für den Hinweis auf neue Versionen (wenn
 eingeschaltet) und für restic (mit geprüfter Prüfsumme), die Paketquellen deines Systems für
-Leistungstest und Umzug, und für Mitteilungen aufs Handy den Push-Dienst deines Browsers (Web Push,
+Leistungstest und Umzug, get.docker.com, wenn Docker fehlt (beim Probe-Umzug, beim Koppeln eines
+Nebenservers und mit „Docker einrichten“; das offizielle Skript läuft dort als root und richtet die
+Paketquelle von Docker ein, auf Debian testing und unstable nimmt HostDeck stattdessen Debians eigene
+Pakete), und für Mitteilungen aufs Handy den Push-Dienst deines Browsers (Web Push,
 Inhalt verschlüsselt). Geekbench lädt Ergebnisse nur hoch, wenn du es ausdrücklich dazunimmst.
 
 **Testprogramme im Leistungstest.** PassMark PerformanceTest und Geekbench lädt HostDeck nur auf

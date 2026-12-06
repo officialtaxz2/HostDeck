@@ -209,8 +209,13 @@ type Kurzstand struct {
 	MeasuredAt *time.Time `json:"stand_von,omitempty"`
 	// Groups sind die Projekte und Container dieses Servers mit Zustand
 	// und Verbrauch, für Übersicht und Projekte des Hauptservers (Spalte
-	// und Gruppe je Server). nil: Docker antwortet nicht.
-	Groups []KurzGruppe `json:"gruppen,omitempty"`
+	// und Gruppe je Server). null: Docker antwortet nicht; [] heißt
+	// Docker läuft, aber ohne Projekte (deshalb ohne omitempty).
+	Groups []KurzGruppe `json:"gruppen"`
+	// DockerMissing sagt, warum Docker mit Compose nicht bereit ist (auch
+	// wenn nur Compose fehlt und gruppen deshalb da ist); leer: bereit
+	// oder unbekannt. Die Übersicht zeigt dann „Docker einrichten“.
+	DockerMissing string `json:"docker_fehlt,omitempty"`
 }
 
 // KurzGruppe ist ein Projekt, ein Container allein oder die Server eines
@@ -286,7 +291,7 @@ type KurzAlert struct {
 }
 
 func (d *Dienst) kurzstand() Kurzstand {
-	k := Kurzstand{Version: d.Version, Alerts: []KurzAlert{}, Groups: d.kurzGruppen()}
+	k := Kurzstand{Version: d.Version, Alerts: []KurzAlert{}, Groups: d.kurzGruppen(), DockerMissing: d.dockerMissing()}
 	if d.Machine != nil {
 		m := d.Machine()
 		k.Arch, k.Host, k.System = m.Arch, m.Host, m.System

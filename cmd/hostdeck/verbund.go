@@ -142,8 +142,13 @@ type nebenSetup struct {
 	// keine gibt: Ohne sie lässt sich der Server im Leitstand nicht
 	// bedienen. nil: keine.
 	Discover func(ctx context.Context) error
-	Now      func() time.Time
-	Out      io.Writer
+	// Docker richtet Docker samt Compose ein, wenn es fehlt: Ohne Docker
+	// lässt sich auf dem Nebenserver nichts bedienen oder hinverschieben.
+	// nil: nicht prüfen.
+	Docker     *dockerSetup
+	needDocker string // was fehlt; leer: Docker läuft schon
+	Now        func() time.Time
+	Out        io.Writer
 }
 
 func (s *nebenSetup) printf(format string, args ...any) { fmt.Fprintf(s.Out, format, args...) }
@@ -240,6 +245,9 @@ func (s *nebenSetup) plan() []string {
 	if _, err := os.Stat(backupPasswordFile(s.StateDir)); errors.Is(err, fs.ErrNotExist) {
 		p = append(p, "Backup-Passwort anlegen (du siehst es danach im Leitstand)")
 	}
+	if s.needDocker != "" {
+		p = append(p, dockerPlan(s.needDocker))
+	}
 	p = append(p, "Schlüssel von "+s.Haupt+" in "+s.Keys+" eintragen, mit restrict und festem Befehl „"+verbund.GespraechCommand+"“: keine Shell, keine Weiterleitung, kein Agent")
 	return p
 }
@@ -266,6 +274,14 @@ func (s *nebenSetup) apply(ctx context.Context) error {
 			return fmt.Errorf("HostDeck einrichten: %v", err)
 		}
 		s.printf("  ✓ HostDeck %s läuft als Dienst (Weboberfläche nur für den Notausgang)\n", version)
+	}
+	if s.needDocker != "" && s.Docker != nil {
+		s.printf("  Docker einrichten …\n")
+		// Scheitert es, bleibt die Kopplung: Docker lässt sich später im
+		// Leitstand nachholen.
+		if err := s.Docker.setup(ctx, s.Out); err != nil {
+			s.printf("  ! Docker: %v. Nachholen im Leitstand des Hauptservers: Übersicht, Spalte %s, „Docker einrichten“\n", err, s.Name)
+		}
 	}
 	created, err := ensureBackupPassword(s.StateDir, filepath.Join(s.DataDir, ort.BackupRepo))
 	switch {
@@ -356,6 +372,7 @@ func systemNebenSetup(w io.Writer) (*nebenSetup, error) {
 	return &nebenSetup{
 		DataDir: ort.DataDir, Keys: verbund.RootKeys, StateDir: dir, Out: w,
 		Install: in.install,
+		Docker:  &dockerSetup{},
 		Discover: func(ctx context.Context) error {
 			// Der Dienst startet nach dem Einrichten gerade neu.
 			c := dienst.NewClient(ort.DienstSocket)
@@ -409,6 +426,11 @@ func runNebenSetup(ctx context.Context, s *nebenSetup, in backup.Input, w io.Wri
 	if err := s.check(ctx); err != nil {
 		fmt.Fprintf(w, "  ✗ %v\n", err)
 		return restore.ExitBlocked
+	}
+	if s.Docker != nil {
+		if _, err := s.Docker.Ready(ctx); err != nil {
+			s.needDocker = err.Error()
+		}
 	}
 	fmt.Fprintf(w, "\nVorschau: Das passiert auf diesem Server\n")
 	for _, p := range s.plan() {

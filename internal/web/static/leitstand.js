@@ -385,7 +385,7 @@ window.hostdeckLeitstand = function (core) {
   function kidBadge(id, att) {
     return id === 'leistungstest' ? ltBadge() : id === 'tuning' ? tnBadge() : id === 'leistung' ? att('leistung') : id === 'auswahl' ? att('auswahl') : null;
   }
-  const shell = { r: null, at: '', bell: false, lauf: null };
+  const shell = { r: null, at: '', bell: false, lauf: null, srv: false };
   function renderShell(r) {
     // Neue Seite: offene Menüs oben rechts schließen.
     const at = r.view + '/' + (r.page || '');
@@ -396,10 +396,7 @@ window.hostdeckLeitstand = function (core) {
     const cur = r.view === 'ls' ? r.page : 'auswahl';
     const navCur = PARENT[cur] || cur;
     const att = attBadges(m);
-    document.getElementById('srv').replaceChildren(
-      el('span', { class: 'ls-mark', 'aria-hidden': 'true' }, 'HD'),
-      el('span', {}, el('b', {}, core.hostName()), el('small', {}, [m.s.host.os, m.s.host.docker ? 'Docker ' + m.s.host.docker : ''].filter(Boolean).join(' · ') || 'Leitstand')),
-      srvPick());
+    document.getElementById('srv').replaceChildren(...srvHead(m));
     document.getElementById('nav').replaceChildren(...navItems(m).map(([g, items]) =>
       el('div', { class: 'ls-nav-grp', role: g ? 'group' : null, 'aria-label': g }, g ? el('p', { class: 'ls-nav-g', 'aria-hidden': 'true' }, g) : null, items.map(([id, label, icon, badge, own]) => {
         // Eigene Unterpunkte (Projekt-Gruppen) stehen immer da; die
@@ -421,7 +418,7 @@ window.hostdeckLeitstand = function (core) {
     const mb = document.getElementById('menu-btn');
     if (!mb.firstChild) mb.append(ic('menu', 20));
     const sb = document.getElementById('search-btn');
-    if (!sb.firstChild) sb.append(ic('search', 17), el('span', {}, 'Suchen'), el('kbd', {}, 'Strg K'));
+    if (!sb.firstChild) sb.append(ic('search', 19));
     const tb = document.getElementById('tabbar');
     tb.replaceChildren(
       ...[['lage', 'Übersicht', 'lage'], ['projekte', 'Projekte', 'projekte'], ['domains', 'Domains', 'domains'],
@@ -436,7 +433,7 @@ window.hostdeckLeitstand = function (core) {
   // Oben: was gerade läuft, als Hinweis mit Weg zur passenden Seite. Endet
   // ein Lauf, meldet ein Hinweis unten das Ergebnis aus dem Protokoll.
   const RUN_PAGE = [[/^Leistungstest/, 'leistungstest'], [/^Tuning|^Neustart des Servers/, 'tuning'], [/^Backup|^Probelauf$/, 'backup'], [/Umzug|Probe-Kopie|Rückweg|Generalprobe/, 'umzug'], [/Update/, 'updates'], [/Aufräumen|Papierkorb/, 'platz'],
-    [/Caddy|Domain/, 'domains'], [/Firewall|Port|Sicherheit/, 'sicherheit'], [/Bestandsaufnahme/, 'lage']];
+    [/Caddy|Domain/, 'domains'], [/^Docker/, 'projekte'], [/Firewall|Port|Sicherheit/, 'sicherheit'], [/Bestandsaufnahme/, 'lage']];
   function runPage(was) { const x = RUN_PAGE.find(([re]) => re.test(was)); return x ? x[1] : 'protokoll'; }
   function renderRun() {
     const top = document.querySelector('.ls-top');
@@ -517,7 +514,7 @@ window.hostdeckLeitstand = function (core) {
   function refreshChrome() {
     if (!shell.r || !core.work()) return;
     const a = document.activeElement;
-    if (a && a.closest && a.closest('#srv, #nav, #set, #bell')) return;
+    if (shell.srv || (a && a.closest && a.closest('#srv, #nav, #set, #bell'))) return;
     renderShell(shell.r);
   }
   // Fuß der Seitenleiste: nur, was schiefging (Dienst nicht erreichbar,
@@ -1728,7 +1725,9 @@ window.hostdeckLeitstand = function (core) {
       if (uwRO) uwRO.disconnect();
       if (!mon.loading && (!mon.at || Date.now() - mon.at > 30000)) setTimeout(loadMon, 0);
       if (!ov.loading && (!ov.at || Date.now() - ov.at > 120000)) setTimeout(loadOvHist, 0);
-      if (!op.loading && (!op.rep || Date.now() - op.at > 30000)) setTimeout(loadOps, 0);
+      // Nach op.at, nicht op.rep: Antwortet Docker nicht, bleibt op.rep leer,
+      // und jedes Neuzeichnen fragte sofort wieder (Schleife).
+      if (!op.loading && (!op.at || Date.now() - op.at > 30000)) setTimeout(loadOps, 0);
       if (!evs.loading && (!evs.at || Date.now() - evs.at > 60000)) setTimeout(loadEvents, 0);
       if (!ovp.loading && (!ovp.at || Date.now() - ovp.at > 600000)) setTimeout(loadPrevCpu, 0);
       if (!ov.timer) ovTick();
@@ -2040,8 +2039,9 @@ window.hostdeckLeitstand = function (core) {
     }
     if (other) {
       // Ein Nebenserver meldet seinen Kurzstand sonst erst nach bis zu 30 Sekunden.
-      if (srv) await core.call('/api/server/pruefen', { name: srv }, true, true);
-      setTimeout(loadServers, srv ? 1500 : 0);
+      // Der Hauptserver holt den Stand des anderen gleich neu; das dauert
+      // ein, zwei Sekunden, auf langsamen Servern länger.
+      if (srv) { await core.call('/api/server/pruefen', { name: srv }, true, true); setTimeout(loadServers, 1500); setTimeout(loadServers, 6000); } else setTimeout(loadServers, 0);
     } else {
       op.at = 0;
       await loadOps();
@@ -2625,8 +2625,9 @@ window.hostdeckLeitstand = function (core) {
       a: grp || !mvCol ? null : link('#/auswahl/bereich/projekte', 'Umzug festlegen', 'btn btn-sm', 'auswahl') }),
     grp ? null : strip,
     opResult(),
-    m.s.host.ohne_docker ? el('p', { class: 'band', role: 'status' }, 'Auf diesem Server ist Docker nicht installiert. Projekte und Container zeigt HostDeck, sobald es Docker gibt; die nächste Bestandsaufnahme findet sie dann.')
-      : svc && op.error ? el('p', { class: 'band b-warn', role: 'status' }, 'Live-Stand nicht verfügbar: ' + op.error + ' Die Tabelle zeigt den Stand der Bestandsaufnahme.') : null,
+    m.s.host.ohne_docker ? (svc ? el('div', { class: 'band band-row', role: 'status' }, el('p', {}, 'Auf diesem Server ist Docker nicht installiert. Richtest du es ein, erfasst HostDeck danach neu und zeigt Projekte und Container.'), dkButton())
+      : el('p', { class: 'band', role: 'status' }, 'Auf diesem Server ist Docker nicht installiert. Projekte und Container zeigt HostDeck, sobald es Docker gibt; die nächste Bestandsaufnahme findet sie dann.'))
+      : svc && op.error ? el('div', { class: 'band b-warn band-row', role: 'status' }, el('p', {}, 'Live-Stand nicht verfügbar: ' + op.error + ' Die Tabelle zeigt den Stand der Bestandsaufnahme.'), dkButton()) : null,
     !grp && fresh.length ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, plural(fresh.length, 'Container läuft', 'Container laufen') + ', die die Bestandsaufnahme noch nicht kennt: ' +
       fresh.slice(0, 4).map(c => c.name).join(', ') + (fresh.length > 4 ? ' …' : '') + '. Neu erfassen nimmt sie auf.'), quickDiscover('btn btn-sm')) : null,
     sec(null, body, { cls: 'flush' })];
@@ -5768,7 +5769,7 @@ window.hostdeckLeitstand = function (core) {
     if (!core.svc()) return [head({ i: 'leistung', k: 'Leistung', h: 'Gibt es nur im Dienst.', p: 'Speicher, Prozessor und Logs misst HostDeck, wenn es als Dienst auf dem Server läuft (sudo ./hostdeck einrichten).' })];
     if (!pf.loading && (!pf.at || Date.now() - pf.at > 30000)) setTimeout(loadPf, 0);
     if (!mon.loading && (!mon.at || Date.now() - mon.at > 10000)) setTimeout(loadMon, 0);
-    if (!op.rep && !op.loading) setTimeout(loadOps, 0);
+    if (!op.rep && !op.loading && (!op.at || Date.now() - op.at > 30000)) setTimeout(loadOps, 0);
     const r = pf.rep;
     if (!r) return liveWait(pf, 'leistung', 'Leistung');
     const m = r.speicher;
@@ -8178,7 +8179,7 @@ window.hostdeckLeitstand = function (core) {
     if (uwRO) uwRO.disconnect();
     if (!mon.loading && (!mon.at || Date.now() - mon.at > 10000)) setTimeout(loadMon, 0);
     if (!isLive && !uw.loading && (uw.histRange !== uw.range || !uw.at || Date.now() - uw.at > 30000)) setTimeout(loadHist, 0);
-    if (!op.rep && !op.loading) setTimeout(loadOps, 0);
+    if (!op.rep && !op.loading && (!op.at || Date.now() - op.at > 30000)) setTimeout(loadOps, 0);
     if (!uw.timer) uwTick();
     if (isLive) lvStart(); else if (lv.timer) lvStop();
     const r = mon.rep;
@@ -9956,16 +9957,69 @@ window.hostdeckLeitstand = function (core) {
   // Seite neu (app.js, setTarget).
   function vbUsable(x) { return !!x && (x.zustand === 'verbunden'); }
   function vbWhy(x) { return x ? (VB_ST[x.zustand] || ['', x.zustand])[1] : ''; }
-  function srvPick() {
+  // Betriebssystem kurz: „Debian GNU/Linux 13 (trixie)“ wird „Debian 13“.
+  function osShort(os) { return String(os || '').replace(/ GNU\/Linux/, '').replace(/\s*\([^)]*\)\s*$/, '').trim(); }
+  // Kopf der Seitenleiste: der bediente Server. Gibt es mehrere, ist der
+  // Kopf selbst die Wahl (wie ein Arbeitsbereich-Wechsler): Name und Rolle,
+  // ein Klick öffnet die Liste aller Server.
+  function srvHead(m) {
     const r = vbRep();
     const list = (r && r.selbst && r.server) || [];
     const t = core.target();
-    if (!list.length && !t) return null;
-    const opts = [['', vbSelf() + ' · Hauptserver']].concat(list.map(x => [x.name, x.name + (vbUsable(x) ? '' : ' · ' + vbWhy(x))]));
-    if (t && !list.some(x => x.name === t)) opts.push([t, t]);
-    return el('label', { class: 'ls-srvpick' }, el('span', {}, 'Bedient'),
-      el('select', { 'data-fid': 'srv-pick', onchange: e => core.setTarget(e.target.value) },
-        opts.map(([v, label]) => el('option', { value: v, selected: v === t, disabled: !!v && v !== t && !vbUsable(list.find(x => x.name === v)) }, label))));
+    const name = core.hostName();
+    const os = osShort(m.s.host.os);
+    const docker = m.s.host.docker ? 'Docker ' + m.s.host.docker : '';
+    const mark = el('span', { class: 'ls-mark', 'aria-hidden': 'true' }, 'HD');
+    if (!list.length && !t) {
+      return [mark, el('span', { class: 'ls-srv-t', title: [m.s.host.os, docker].filter(Boolean).join(' · ') || null }, el('b', {}, name), el('small', {}, [os, docker].filter(Boolean).join(' · ') || 'Leitstand'))];
+    }
+    const role = t ? 'Nebenserver' : 'Hauptserver';
+    const open = () => { shell.srv = true; renderSrvMenu(); const f = document.querySelector('#srv-menu [aria-checked="true"]') || document.querySelector('#srv-menu [role^="menuitem"]'); if (f) f.focus(); };
+    return [el('button', {
+      type: 'button', class: 'ls-srvbtn' + (t ? ' is-other' : ''), id: 'srv-btn', 'data-fid': 'srv-pick', 'aria-haspopup': 'menu', 'aria-expanded': String(shell.srv), 'aria-controls': shell.srv ? 'srv-menu' : null,
+      'aria-label': 'Bedient: ' + name + ', ' + role + '. Server wechseln', title: [name, role, m.s.host.os, docker].filter(Boolean).join(' · '),
+      onclick: () => shell.srv ? srvClose(false) : open(),
+      onkeydown: e => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !shell.srv) { e.preventDefault(); open(); } },
+    }, mark, el('span', { class: 'ls-srv-t' }, el('b', {}, name), el('small', {}, role)), ic('sort', 16))];
+  }
+  function srvClose(focus) {
+    shell.srv = false;
+    renderSrvMenu();
+    const b = document.getElementById('srv-btn');
+    if (b) { b.setAttribute('aria-expanded', 'false'); b.removeAttribute('aria-controls'); if (focus) b.focus(); }
+  }
+  // Die Liste hängt am Fenster, nicht in der Leiste: Die schmale Leiste wäre
+  // zu eng, und ihr Glas schnitte sie ab.
+  function renderSrvMenu() {
+    const old = document.getElementById('srv-menu');
+    if (old) old.remove();
+    const btn = document.getElementById('srv-btn');
+    if (!shell.srv || !btn) { shell.srv = false; return; }
+    btn.setAttribute('aria-expanded', 'true');
+    btn.setAttribute('aria-controls', 'srv-menu');
+    const r = vbRep();
+    const list = (r && r.selbst && r.server) || [];
+    const t = core.target();
+    const item = (v, name, note, dot, ok) => el('button', {
+      type: 'button', class: 'mi', role: 'menuitemradio', tabindex: '-1', 'data-fid': 'srv-pick-' + (v || 'haupt'), 'aria-checked': String(v === t), 'aria-disabled': ok ? null : 'true',
+      onclick: () => { if (!ok) return; if (v === t) { srvClose(true); return; } srvClose(false); core.setTarget(v); },
+    }, ic('check', 16), el('span', { class: 'ls-srvm-t' }, el('b', {}, name), el('span', { class: 'note' }, el('span', { class: 'ls-dot ' + dot, 'aria-hidden': 'true' }), note)));
+    const items = [item('', vbSelf(), 'Hauptserver', 'ok', true)].concat(list.map(x => {
+      const [cls, word] = VB_ST[x.zustand] || ['idle', x.zustand];
+      return item(x.name, x.name, 'Nebenserver · ' + word, cls === 'idle' ? '' : cls, vbUsable(x) || x.name === t);
+    }));
+    if (t && !list.some(x => x.name === t)) items.push(item(t, t, 'Nebenserver', '', true));
+    const menu = el('div', { class: 'menu ls-srvm', role: 'menu', id: 'srv-menu', 'aria-label': 'Server wählen', onkeydown: e => core.menuKeys(e, () => srvClose(true)) },
+      el('p', { class: 'mh', 'aria-hidden': 'true' }, 'Der Leitstand bedient'),
+      ...items,
+      el('div', { class: 'ls-srvm-sep', role: 'separator' }),
+      el('a', { class: 'mi ls-srvm-all', role: 'menuitem', tabindex: '-1', href: '#/server', 'data-fid': 'srv-all', onclick: () => srvClose(false) }, ic('server', 16), el('span', {}, 'Server verwalten')));
+    document.body.append(menu);
+    const b = btn.getBoundingClientRect();
+    const w = Math.max(b.width, 260);
+    menu.style.width = w + 'px';
+    menu.style.left = Math.max(8, Math.min(b.left, window.innerWidth - 8 - w)) + 'px';
+    menu.style.top = (b.bottom + 6) + 'px';
   }
   // Seiten, die nur den Hauptserver betreffen (Seitentabelle in
   // Entscheidung 4): Dort sagt das Band, dass sie für ihn gelten.
@@ -9981,7 +10035,7 @@ window.hostdeckLeitstand = function (core) {
         el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
     }
     return el('div', { class: 'band b-info band-row ls-tband', role: 'note' },
-      el('p', {}, ic('server', 16), ' ', hauptOnly(page, key) ? ['Diese Seite gilt für ', el('b', {}, self), ', den Hauptserver.'] : ['Du bedienst ', el('b', {}, t), '. Alles auf dieser Seite gilt für ', t, '.']),
+      el('p', {}, ic('server', 16), ' ', hauptOnly(page, key) ? el('span', {}, 'Diese Seite gilt für ', el('b', {}, self), ', den Hauptserver.') : el('span', {}, 'Du bedienst ', el('b', {}, t), '. Alles auf dieser Seite gilt für ', t, '.')),
       el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
   }
   function pageHauptOnly(icon, title, text) {
@@ -10029,6 +10083,14 @@ window.hostdeckLeitstand = function (core) {
       cls: 'c12', sub: plural(n, 'Projekt', 'Projekte') + ' auf ' + plural(all.length, 'Server', 'Servern') + (down.length ? ' · ' + down.map(c => c.name).join(', ') + ' ' + (down.length === 1 ? 'antwortet' : 'antworten') + ' nicht' : ''),
     });
   }
+  // „Docker einrichten“ für einen Server, dem Docker oder Compose fehlt:
+  // gruppen null heißt, Docker antwortet nicht; docker_fehlt nennt auch ein
+  // fehlendes Compose (dann gibt es gruppen). Ältere Server melden nur gruppen.
+  function vbNoDk(c, srv) {
+    const k = c.k;
+    if (!c.live || (k.gruppen && !k.docker_fehlt)) return null;
+    return el('div', { class: 'vb-nodk' }, el('p', { class: 'ls-mut' }, /Compose/.test(k.docker_fehlt || '') ? 'Dort fehlt Compose.' : 'Docker antwortet dort nicht.'), dkButton(srv, c.name));
+  }
   function vbCol(c) {
     const k = c.k;
     const gs = vbGroups(k);
@@ -10044,7 +10106,8 @@ window.hostdeckLeitstand = function (core) {
       at ? el('p', { class: 'ls-mut vb-at' }, at) : null,
       gs.length ? el('ul', { class: 'vb-col-p' }, gs.slice(0, VB_COL_MAX).map(g => shDraggable(el('li', {},
         el('span', { class: 'nm' }, g.name), el('span', { class: 'sub' }, c.live ? [st(g.stufe || 'idle', g.wort || '–'), g.cpu != null ? ' ' + cpuText(g.cpu) : ''] : g.wort || '–')), c, g)))
-        : el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.'),
+        : null,
+      vbNoDk(c, c.haupt ? '' : c.name) || (gs.length ? null : el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.')),
       gs.length > VB_COL_MAX ? el('p', { class: 'ls-mut' }, (gs.length - VB_COL_MAX) + ' weitere') : null,
       el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name))), c);
   }
@@ -10072,8 +10135,8 @@ window.hostdeckLeitstand = function (core) {
           td({ class: 'r', 'data-k': 'Prozessor' }, c.live ? cpuText(g.cpu) : '–'),
           td({ class: 'r', 'data-k': 'Arbeitsspeicher' }, c.live && g.speicher ? size(g.speicher) : '–'),
           td({ class: 'vb-acts' }, vbOpActs(c, g, srv))))))) : null;
-      return sec(c.name, gs.length ? el('div', { class: 'ls-stack sm' }, res, table)
-        : el('div', { class: 'ls-stack sm' }, res, el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.')),
+      return sec(c.name, el('div', { class: 'ls-stack sm' }, res, table,
+        vbNoDk(c, srv) || (gs.length ? null : el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.'))),
       { cls: 'c12', sub: [c.haupt ? 'Hauptserver' : 'Nebenserver', at || (c.live ? '' : vbWhy(c.x))].filter(Boolean).join(' · '), end: vbGoBtn(c, 'projekte', 'Hier bedienen') });
     }));
   }
@@ -10169,6 +10232,109 @@ window.hostdeckLeitstand = function (core) {
           el('span', { class: 'ls-dot ' + (x.stufe === 'idle' ? '' : x.stufe || ''), 'aria-hidden': 'true' }), x.dienst || x.name))));
     }
     choose((names.find(x => looping(x)) || names.find(x => x.laeuft) || names[0]).name);
+  }
+  // ---------- Docker einrichten ----------
+  // Fehlt auf einem Server Docker, richtet der Leitstand es ein: Vorschau,
+  // Bestätigung, dann die Ausgabe des Laufs. srv wie bei core.call ('' =
+  // dieser Hauptserver, undefined = der bediente Server). Ausgeführt wird
+  // auf dem Server selbst.
+  function dkButton(srv, name, cls) {
+    return el('button', { type: 'button', class: 'btn btn-sm' + (cls ? ' ' + cls : ''), 'data-fid': 'dk-go-' + (name || 'hier'), onclick: () => dkSetup(srv, name) }, ic('download', 16), 'Docker einrichten');
+  }
+  async function dkSetup(srv, name) {
+    name = name || core.hostName();
+    let close = null, timer = 0, from = 0, done = false, shown = false;
+    const body = el('div', { class: 'ls-stack sm', id: 'dk-d' }, el('p', { class: 'ls-mut', 'aria-busy': 'true' }, 'Lädt …'));
+    const acts = el('div', { class: 'gt-acts' });
+    const box = el('div', { class: 'gt-dlg op-dlg dk-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dk-h', 'aria-describedby': 'dk-d' },
+      el('p', { class: 'ls-eyb' }, ic('server', 16), el('span', {}, name)),
+      el('h2', { id: 'dk-h' }, 'Docker auf ' + name + ' einrichten'), body, acts);
+    const finish = () => { done = true; clearTimeout(timer); close(); };
+    const closeBtn = (label, primary) => el('button', { type: 'button', class: 'btn' + (primary ? ' btn-p' : ''), 'data-fid': 'dk-close', onclick: finish }, label || 'Schließen');
+    close = modal(box, finish);
+    const refresh = async () => {
+      // Der Hauptserver holt den Stand des anderen gleich neu; das dauert
+      // ein, zwei Sekunden, auf langsamen Servern länger.
+      if (srv) { await core.call('/api/server/pruefen', { name: srv }, true, true); setTimeout(loadServers, 1500); setTimeout(loadServers, 6000); } else setTimeout(loadServers, 0);
+      if (srv === undefined || (!srv && !core.target())) {
+        op.at = 0; loadOps();
+        // Fehlte Docker bei der letzten Bestandsaufnahme, fehlen ihr auch
+        // Projekte und Container.
+        if (srv === undefined) core.startDiscover();
+      }
+    };
+    const log = el('pre', { class: 'bk-log dk-log', tabindex: '0', 'aria-label': 'Ausgabe', 'aria-live': 'polite' });
+    const progress = st => {
+      const j = st.lauf;
+      if (!shown) { shown = true; body.replaceChildren(el('p', { class: 'gt-lead' }, j.laeuft ? 'Läuft. Du kannst den Dialog schließen; HostDeck macht weiter, und das Ergebnis steht im Protokoll.' : ''), log); }
+      if (j.zeilen.length) {
+        const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        log.append(j.zeilen.join('\n') + '\n');
+        if (end) log.scrollTop = log.scrollHeight;
+      }
+      from = j.erste + j.zeilen.length;
+      if (j.laeuft) {
+        acts.replaceChildren(closeBtn('Im Hintergrund weiter'));
+        timer = setTimeout(poll, 2000);
+        return;
+      }
+      const ok = j.code === 0 && st.bereit;
+      body.firstChild.replaceWith(el('p', { class: 'ls-note ' + (ok ? 'op-res is-ok' : 'op-warn'), role: 'status' }, ic(ok ? 'done' : 'warn', 16),
+        el('span', {}, ok ? 'Docker ' + st.version + ' läuft auf ' + name + '. Projekte lassen sich dort jetzt starten und hinverschieben.' : 'Docker ließ sich nicht einrichten. Die Ausgabe unten sagt, woran es lag.')));
+      acts.replaceChildren(closeBtn('Schließen', true));
+      acts.firstChild.focus();
+      if (ok) refresh();
+    };
+    const poll = async () => {
+      if (done) return;
+      const r = await core.call('/api/docker/einrichten?ab=' + from, null, true, false, srv);
+      if (done) return;
+      if (!r.ok) { timer = setTimeout(poll, 4000); return; }
+      progress(r.data);
+    };
+    const r = await core.call('/api/docker/einrichten', null, true, false, srv);
+    if (done) return;
+    if (!r.ok) {
+      const old = r.status === 404 && srv;
+      body.replaceChildren(el('p', { class: 'gt-lead' }, old ? name + ' kennt „Docker einrichten“ noch nicht. Bring ihn zuerst unter Server auf die Version dieses Leitstands, dann geht es hier.' : (r.data && r.data.error) || 'Das ging nicht (Fehler ' + r.status + ').'));
+      acts.replaceChildren(closeBtn('Schließen', true));
+      acts.firstChild.focus();
+      return;
+    }
+    const st = r.data;
+    if (st.lauf && st.lauf.laeuft) { progress(st); return; }
+    if (st.bereit) {
+      body.replaceChildren(el('p', { class: 'ls-note op-res is-ok', role: 'status' }, ic('done', 16), el('span', {}, 'Docker ' + st.version + ' läuft auf ' + name + ' schon.')));
+      acts.replaceChildren(closeBtn('Schließen', true));
+      acts.firstChild.focus();
+      refresh();
+      return;
+    }
+    box.querySelector('h2').textContent = 'Docker auf ' + name + ' einrichten?';
+    box.firstChild.replaceChildren(ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert'));
+    body.replaceChildren(
+      el('p', { class: 'gt-lead' }, st.fehlt + '.'),
+      el('dl', { class: 'op-kv' },
+        el('dt', {}, 'Was passiert'), el('dd', {}, /Compose-Plugin fehlt/.test(st.fehlt) ? 'HostDeck installiert nur das Compose-Plugin nach, aus den Paketquellen von ' + name + '. Docker und laufende Projekte laufen dabei weiter.'
+          : /antwortet aber nicht/.test(st.fehlt) ? 'HostDeck startet den Docker-Dienst. Klappt das nicht, installiert es Docker samt Compose neu.'
+          : 'HostDeck installiert Docker samt Compose mit dem offiziellen Skript von get.docker.com, auf Debian testing oder unstable aus Debians eigenen Paketen. Das dauert ein bis drei Minuten und braucht Internet auf ' + name + '.'),
+        el('dt', {}, 'Was bleibt'), el('dd', {}, 'Dateien, Projekte und Einstellungen auf ' + name + '.' + (/Compose-Plugin fehlt/.test(st.fehlt) ? '' : ' Startet Docker, kommen Projekte mit Neustart-Regel (restart: always oder unless-stopped) von selbst wieder; die anderen bleiben aus.')),
+        el('dt', {}, 'Danach'), el('dd', {}, 'Projekte lassen sich dort starten, bedienen und hinverschieben.')));
+    const go = el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'dk-start', onclick: async () => {
+      go.disabled = true; go.setAttribute('aria-busy', 'true');
+      const a = await core.call('/api/docker/einrichten', {}, false, false, srv);
+      if (done) return;
+      if (!a.ok) {
+        go.disabled = false; go.removeAttribute('aria-busy');
+        if (!(a.data && a.data.abgebrochen)) body.append(el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').')));
+        return;
+      }
+      box.querySelector('h2').textContent = 'Docker auf ' + name + ' einrichten';
+      box.firstChild.replaceChildren(ic('server', 16), el('span', {}, name));
+      progress(a.data);
+    } }, ic('download', 16), 'Docker einrichten');
+    acts.replaceChildren(closeBtn('Abbrechen'), go);
+    go.focus();
   }
   // Domains: die Domains der anderen Server mit ihrem Zustand. Geprüft
   // wird auf jedem Server selbst, also gegen dessen Adresse.
@@ -10544,13 +10710,15 @@ window.hostdeckLeitstand = function (core) {
     });
     document.addEventListener('pointerdown', e => {
       if (shell.bell && !e.target.closest('#bell')) { shell.bell = false; renderBell(); }
+      if (shell.srv && !e.target.closest('#srv-btn, #srv-menu')) srvClose(false);
       if (ui.pmenu && !e.target.closest('.ls-rmenu-w')) { ui.pmenu = ''; if (core.work()) core.rerender(); }
     });
     // Das Zeilen-Menü steht fest am Knopf; beim Blättern schließt es.
     window.addEventListener('scroll', () => { if (ui.pmenu) { ui.pmenu = ''; if (core.work()) core.rerender(); } }, { passive: true });
+    window.addEventListener('resize', () => { if (shell.srv) srvClose(false); });
     document.addEventListener('click', e => {
       if (e.target.closest('#nav a, #set a')) openNav(false);
-      else if (document.body.classList.contains('nav-open') && !e.target.closest('#side, #menu-btn, #more-btn')) openNav(false);
+      else if (document.body.classList.contains('nav-open') && !e.target.closest('#side, #menu-btn, #more-btn, #srv-menu')) openNav(false);
     });
   }
 

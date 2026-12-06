@@ -252,7 +252,7 @@ func (s *projectShifter) TargetCheck(ctx context.Context, need dienst.ShiftNeed)
 	if eng, _, err := cli.Version(ctx); err == nil {
 		res.Docker = eng
 	} else {
-		res.Problems = append(res.Problems, "Docker mit Compose fehlt hier ("+err.Error()+"). Erst installieren, dann verschieben.")
+		res.Problems = append(res.Problems, "Docker mit Compose fehlt hier ("+err.Error()+"). Erst einrichten (Übersicht, Spalte dieses Servers: „Docker einrichten“), dann verschieben.")
 	}
 	if need.Arch != "" && need.Arch != runtime.GOARCH {
 		res.Problems = append(res.Problems, fmt.Sprintf("Andere Prozessorart (%s hier, %s auf der Quelle): Die Images der Projekte laufen hier nicht.", runtime.GOARCH, need.Arch))
