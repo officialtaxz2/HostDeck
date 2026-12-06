@@ -301,10 +301,13 @@ Server.
 
 **Docker einrichten:** Antwortet auf einem Server Docker nicht (etwa weil es beim Koppeln keinen Weg ins
 Internet gab oder jemand den Dienst gestoppt hat), steht in seiner Spalte der Übersicht „Docker antwortet
-dort nicht.“ mit dem Knopf **Docker einrichten**; für den bedienten Server steht er auch unter
-Projekte. Nach einer Vorschau und dem Leitstand-Passwort startet HostDeck dort den Docker-Dienst oder
-installiert Docker samt Compose mit dem offiziellen Skript von get.docker.com; die Ausgabe läuft im
-Dialog mit, das Ergebnis steht im Protokoll. Projekte, Dateien und Einstellungen bleiben, wie sie sind.
+dort nicht.“ (oder „Dort fehlt Compose.“) mit dem Knopf **Docker einrichten**; für den bedienten Server steht er auch unter
+Projekte. Nach einer Vorschau und dem Leitstand-Passwort richtet HostDeck es dort ein wie beim Koppeln;
+die Ausgabe läuft im Dialog mit, das Ergebnis steht im Protokoll, und für den bedienten Server erfasst
+HostDeck danach neu. Projekte, Dateien und Einstellungen bleiben, wie sie sind. Startet Docker, kommen
+Projekte mit Neustart-Regel (`restart: always` oder `unless-stopped`) von selbst wieder, die anderen
+bleiben aus. Scheitert das Skript von get.docker.com, nimmt HostDeck die Paketquelle wieder heraus,
+die es angelegt hatte, damit `apt update` weiter geht.
 Ohne Docker mit Compose lassen sich keine Projekte auf den Server verschieben.
 
 **Projekte verschieben:** Jedes Compose-Projekt lässt sich von einem Server auf einen anderen
@@ -365,9 +368,11 @@ und mit dem Leitstand-Passwort bestätigen. HostDeck meldet sich einmal per SSH 
 Fingerabdruck des Servers zum Vergleich, bringt sich selbst dorthin (als Dienst, die Weboberfläche nur
 für den Notausgang), legt dort ein eigenes Backup-Passwort an und trägt einen eigenen Schlüssel des
 Hauptservers in `/root/.ssh/authorized_keys` ein. Fehlt dort Docker (oder antwortet es nicht), richtet
-HostDeck es gleich mit ein: Einen gestoppten Docker-Dienst startet es, sonst installiert es Docker samt
-Compose mit dem offiziellen Skript von get.docker.com (ein bis drei Minuten, braucht Internet). Die
-Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
+HostDeck es gleich mit ein: Einen gestoppten Docker-Dienst startet es, fehlt nur Compose, installiert es
+nur dieses Plugin nach, sonst installiert es Docker samt Compose mit dem offiziellen Skript von
+get.docker.com (ein bis drei Minuten, braucht Internet). Auf Debian testing oder unstable (etwa
+„forky/sid“) nimmt es Debians eigene Pakete `docker.io` und `docker-compose`, weil Docker für diese
+Fassungen keine Pakete anbietet. Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
 Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;

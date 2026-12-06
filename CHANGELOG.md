@@ -5,13 +5,19 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 ## 1.4.0
 
 - **Docker kommt beim Koppeln mit:** Fehlt auf einem neuen Nebenserver Docker, richtet HostDeck es beim
-  Koppeln gleich ein (mit Passwort und mit Befehl): einen gestoppten Docker-Dienst startet es, sonst
-  installiert es Docker samt Compose mit dem offiziellen Skript von get.docker.com. Die Vorschau nennt
-  das; klappt es nicht, ist der Server trotzdem gekoppelt, und HostDeck sagt, wo du es nachholst.
-- **Docker einrichten im Leitstand:** Antwortet auf einem Server Docker nicht, zeigt die Übersicht in
-  seiner Spalte den Knopf **Docker einrichten** (für den bedienten Server auch unter Projekte): Vorschau,
-  Bestätigung, dann die Ausgabe des Laufs. Die Meldung beim Verschieben auf einen Server ohne Docker
-  zeigt dorthin.
+  Koppeln gleich ein (mit Passwort und mit Befehl): einen gestoppten Docker-Dienst startet es, fehlt nur
+  Compose, installiert es nur das Plugin nach (Docker läuft weiter), sonst installiert es Docker samt
+  Compose mit dem offiziellen Skript von get.docker.com. Auf Debian testing oder unstable (etwa
+  „forky/sid“), für die Docker keine Pakete hat, nimmt es Debians Pakete `docker.io` und
+  `docker-compose`. Die Vorschau nennt das; klappt es nicht, ist der Server trotzdem gekoppelt, und
+  HostDeck sagt, wo du es nachholst.
+- **Docker einrichten im Leitstand:** Antwortet auf einem Server Docker nicht oder fehlt dort Compose,
+  zeigt die Übersicht in seiner Spalte den Knopf **Docker einrichten** (für den bedienten Server auch unter Projekte): Vorschau,
+  Bestätigung, dann die Ausgabe des Laufs; danach erfasst HostDeck den Server neu. Die Meldung beim
+  Verschieben auf einen Server ohne Docker zeigt dorthin.
+- **Behoben:** Scheiterte das Skript von get.docker.com (auch beim Probe-Umzug), blieb seine Paketquelle
+  liegen, und jedes weitere `apt update` scheiterte, auf Debian testing und unstable immer. HostDeck nimmt
+  sie jetzt wieder heraus, wenn das Skript sie angelegt hatte.
 - **Seitenleiste aufgeräumt:** Ganz oben steht jetzt der bediente Server mit Name und Rolle; ein Klick
   öffnet die Liste aller Server zum Wechseln, und ein Nebenserver ist dort farbig abgesetzt. Die Liste
   bleibt im Fenster, auch bei schmaler Leiste und auf dem Handy. Die Suche ist als Lupe nach oben

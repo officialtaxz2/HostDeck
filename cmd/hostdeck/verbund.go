@@ -246,7 +246,7 @@ func (s *nebenSetup) plan() []string {
 		p = append(p, "Backup-Passwort anlegen (du siehst es danach im Leitstand)")
 	}
 	if s.needDocker != "" {
-		p = append(p, s.needDocker+": Docker samt Compose einrichten, mit dem offiziellen Skript von get.docker.com (ein bis drei Minuten, braucht Internet)")
+		p = append(p, dockerPlan(s.needDocker))
 	}
 	p = append(p, "Schlüssel von "+s.Haupt+" in "+s.Keys+" eintragen, mit restrict und festem Befehl „"+verbund.GespraechCommand+"“: keine Shell, keine Weiterleitung, kein Agent")
 	return p

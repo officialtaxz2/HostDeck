@@ -2,6 +2,7 @@ package dienst
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -98,5 +99,37 @@ func TestDockerEinrichtenImLeitstand(t *testing.T) {
 	sid, _ := r.c.Door().Login(ctx, testPW, web.Visitor{Gate: "Test", Addr: "203.0.113.9"})
 	if code, _ := r.api(t, "GET", "/api/docker/einrichten", sid, ""); code != http.StatusNotFound {
 		t.Errorf("ohne: %d", code)
+	}
+}
+
+// Der Kurzstand nennt, was Docker fehlt, auch wenn nur Compose fehlt (dann
+// gibt es gruppen). Er fragt höchstens jede Minute, nach dem Einrichten
+// gleich neu.
+func TestKurzstandDockerFehlt(t *testing.T) {
+	now := time.Date(2026, 12, 6, 21, 0, 0, 0, time.UTC)
+	f := &fakeDockerSetup{gate: make(chan struct{})}
+	d := &Dienst{Docker: f, Now: func() time.Time { return now }}
+	if got := d.kurzstand().DockerMissing; got != "Docker ist hier nicht installiert" {
+		t.Fatalf("fehlt: %q", got)
+	}
+	f.mu.Lock()
+	f.ready = true
+	f.mu.Unlock()
+	if got := d.kurzstand().DockerMissing; got == "" {
+		t.Error("vor Ablauf der Minute schon neu gefragt")
+	}
+	now = now.Add(61 * time.Second)
+	if got := d.kurzstand().DockerMissing; got != "" {
+		t.Errorf("nach einer Minute: %q", got)
+	}
+	d.dkAt, d.dkMiss = now, "alt"
+	d.mu.Lock()
+	d.dkAt = time.Time{} // wie nach „Docker einrichten“
+	d.mu.Unlock()
+	if got := d.kurzstand().DockerMissing; got != "" {
+		t.Errorf("nach dem Einrichten: %q", got)
+	}
+	if b, _ := json.Marshal((&Dienst{}).kurzstand()); strings.Contains(string(b), "docker_fehlt") {
+		t.Errorf("ohne Docker-Einrichtung: %s", b)
 	}
 }

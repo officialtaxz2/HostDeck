@@ -2509,7 +2509,7 @@
         el, size, plural, shortName, andList, cap, fmtDate, trapKeys, rerender, toast, announce, mustSave, projectBytes,
         state: () => server, work: () => work, hostName: host, move: moveSummary,
         openCount: () => openList().length, dirty: () => edits().length,
-        svc: () => svc, svcError: () => svcUI.error, discoverCtl, setTheme,
+        svc: () => svc, svcError: () => svcUI.error, discoverCtl, startDiscover, setTheme,
         call, onServer, target: () => target, setTarget, menuKeys, refreshLauf, signedOut, setSvc: v => { svc = v; }, reload: load,
         setDomainStates: list => { domStates = list ? new Map(list.flatMap(z => (z.domains || [z.domain]).map(h => [h, z]))) : null; },
       });

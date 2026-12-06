@@ -369,36 +369,56 @@ func runSession(cfg remote.Config, s *pc.Session, stdout, stderr io.Writer) int 
 	return code
 }
 
-// installDocker installiert Docker mit dem offiziellen Skript von
-// get.docker.com. Es läuft nur nach ausdrücklicher Zustimmung im Leitstand.
+// installDocker installiert Docker samt Compose: mit dem offiziellen
+// Skript von get.docker.com, auf Debian testing und unstable aus Debians
+// eigenen Paketen (dockerFromDebian). Es läuft nur nach ausdrücklicher
+// Zustimmung im Leitstand oder beim Koppeln.
 func installDocker(ctx context.Context, w io.Writer) error {
 	// Ein halb installiertes Docker hilft niemandem: Abbrechen wartet, bis
-	// das Skript fertig ist.
+	// die Installation fertig ist.
 	stop := context.AfterFunc(ctx, func() {
 		fmt.Fprintln(w, "      Abbruch angefordert: Die Docker-Installation läuft noch zu Ende, dann hört HostDeck auf.")
 	})
 	defer stop()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
 	defer cancel()
+	pw := &prefixWriter{w: w, prefix: "      "}
+	osRel, _ := os.ReadFile("/etc/os-release")
+	debVer, _ := os.ReadFile("/etc/debian_version")
+	if dockerFromDebian(string(osRel), string(debVer)) {
+		fmt.Fprintf(w, "    Debian %s: download.docker.com hat dafür keine Pakete, Docker kommt aus Debian (docker.io, docker-compose).\n", strings.TrimSpace(string(debVer)))
+		if err := aptRun(ctx, pw, "update", "-q"); err != nil {
+			return err
+		}
+		return aptRun(ctx, pw, "install", "-y", "-q", "docker.io", "docker-compose")
+	}
 	dir, err := os.MkdirTemp("", "hostdeck-docker-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	script := filepath.Join(dir, "get-docker.sh")
-	pw := &prefixWriter{w: w, prefix: "      "}
 	// Laden ohne curl: Frisch installierte Server (etwa Debian) haben es
 	// nicht immer.
 	if err := fetchFile(ctx, dockerScriptURL, script); err != nil {
 		return fmt.Errorf("Skript von get.docker.com laden: %w", err)
 	}
+	_, had := os.Stat(dockerAptList)
 	run := exec.CommandContext(ctx, "sh", script)
 	run.Stdout, run.Stderr = pw, pw
 	if err := run.Run(); err != nil {
+		// Eine Quelle, die das Skript eingetragen hat, ließe sonst jedes
+		// spätere apt update scheitern.
+		if had != nil && os.Remove(dockerAptList) == nil {
+			fmt.Fprintf(w, "    Die Paketquelle, die das Skript angelegt hatte (%s), ist wieder entfernt; apt geht weiter wie vorher.\n", dockerAptList)
+		}
 		return fmt.Errorf("Skript von get.docker.com: %w", err)
 	}
 	return nil
 }
+
+// dockerAptList legt das Skript von get.docker.com auf Debian und Ubuntu an.
+const dockerAptList = "/etc/apt/sources.list.d/docker.list"
 
 const dockerScriptURL = "https://get.docker.com"
 

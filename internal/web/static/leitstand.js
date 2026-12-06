@@ -2625,7 +2625,8 @@ window.hostdeckLeitstand = function (core) {
       a: grp || !mvCol ? null : link('#/auswahl/bereich/projekte', 'Umzug festlegen', 'btn btn-sm', 'auswahl') }),
     grp ? null : strip,
     opResult(),
-    m.s.host.ohne_docker ? el('p', { class: 'band', role: 'status' }, 'Auf diesem Server ist Docker nicht installiert. Projekte und Container zeigt HostDeck, sobald es Docker gibt; die nächste Bestandsaufnahme findet sie dann.')
+    m.s.host.ohne_docker ? (svc ? el('div', { class: 'band band-row', role: 'status' }, el('p', {}, 'Auf diesem Server ist Docker nicht installiert. Richtest du es ein, erfasst HostDeck danach neu und zeigt Projekte und Container.'), dkButton())
+      : el('p', { class: 'band', role: 'status' }, 'Auf diesem Server ist Docker nicht installiert. Projekte und Container zeigt HostDeck, sobald es Docker gibt; die nächste Bestandsaufnahme findet sie dann.'))
       : svc && op.error ? el('div', { class: 'band b-warn band-row', role: 'status' }, el('p', {}, 'Live-Stand nicht verfügbar: ' + op.error + ' Die Tabelle zeigt den Stand der Bestandsaufnahme.'), dkButton()) : null,
     !grp && fresh.length ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, plural(fresh.length, 'Container läuft', 'Container laufen') + ', die die Bestandsaufnahme noch nicht kennt: ' +
       fresh.slice(0, 4).map(c => c.name).join(', ') + (fresh.length > 4 ? ' …' : '') + '. Neu erfassen nimmt sie auf.'), quickDiscover('btn btn-sm')) : null,
@@ -10034,7 +10035,7 @@ window.hostdeckLeitstand = function (core) {
         el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
     }
     return el('div', { class: 'band b-info band-row ls-tband', role: 'note' },
-      el('p', {}, ic('server', 16), ' ', hauptOnly(page, key) ? ['Diese Seite gilt für ', el('b', {}, self), ', den Hauptserver.'] : ['Du bedienst ', el('b', {}, t), '. Alles auf dieser Seite gilt für ', t, '.']),
+      el('p', {}, ic('server', 16), ' ', hauptOnly(page, key) ? el('span', {}, 'Diese Seite gilt für ', el('b', {}, self), ', den Hauptserver.') : el('span', {}, 'Du bedienst ', el('b', {}, t), '. Alles auf dieser Seite gilt für ', t, '.')),
       el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
   }
   function pageHauptOnly(icon, title, text) {
@@ -10082,6 +10083,14 @@ window.hostdeckLeitstand = function (core) {
       cls: 'c12', sub: plural(n, 'Projekt', 'Projekte') + ' auf ' + plural(all.length, 'Server', 'Servern') + (down.length ? ' · ' + down.map(c => c.name).join(', ') + ' ' + (down.length === 1 ? 'antwortet' : 'antworten') + ' nicht' : ''),
     });
   }
+  // „Docker einrichten“ für einen Server, dem Docker oder Compose fehlt:
+  // gruppen null heißt, Docker antwortet nicht; docker_fehlt nennt auch ein
+  // fehlendes Compose (dann gibt es gruppen). Ältere Server melden nur gruppen.
+  function vbNoDk(c, srv) {
+    const k = c.k;
+    if (!c.live || (k.gruppen && !k.docker_fehlt)) return null;
+    return el('div', { class: 'vb-nodk' }, el('p', { class: 'ls-mut' }, /Compose/.test(k.docker_fehlt || '') ? 'Dort fehlt Compose.' : 'Docker antwortet dort nicht.'), dkButton(srv, c.name));
+  }
   function vbCol(c) {
     const k = c.k;
     const gs = vbGroups(k);
@@ -10097,8 +10106,8 @@ window.hostdeckLeitstand = function (core) {
       at ? el('p', { class: 'ls-mut vb-at' }, at) : null,
       gs.length ? el('ul', { class: 'vb-col-p' }, gs.slice(0, VB_COL_MAX).map(g => shDraggable(el('li', {},
         el('span', { class: 'nm' }, g.name), el('span', { class: 'sub' }, c.live ? [st(g.stufe || 'idle', g.wort || '–'), g.cpu != null ? ' ' + cpuText(g.cpu) : ''] : g.wort || '–')), c, g)))
-        : k.gruppen || !c.live ? el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.')
-          : el('div', { class: 'vb-nodk' }, el('p', { class: 'ls-mut' }, 'Docker antwortet dort nicht.'), dkButton(c.haupt ? '' : c.name, c.name)),
+        : null,
+      vbNoDk(c, c.haupt ? '' : c.name) || (gs.length ? null : el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.')),
       gs.length > VB_COL_MAX ? el('p', { class: 'ls-mut' }, (gs.length - VB_COL_MAX) + ' weitere') : null,
       el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name))), c);
   }
@@ -10126,9 +10135,8 @@ window.hostdeckLeitstand = function (core) {
           td({ class: 'r', 'data-k': 'Prozessor' }, c.live ? cpuText(g.cpu) : '–'),
           td({ class: 'r', 'data-k': 'Arbeitsspeicher' }, c.live && g.speicher ? size(g.speicher) : '–'),
           td({ class: 'vb-acts' }, vbOpActs(c, g, srv))))))) : null;
-      return sec(c.name, gs.length ? el('div', { class: 'ls-stack sm' }, res, table)
-        : el('div', { class: 'ls-stack sm' }, res, c.k.gruppen || !c.live ? el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.')
-          : el('div', { class: 'vb-nodk' }, el('p', { class: 'ls-mut' }, 'Docker antwortet dort nicht.'), dkButton(srv, c.name))),
+      return sec(c.name, el('div', { class: 'ls-stack sm' }, res, table,
+        vbNoDk(c, srv) || (gs.length ? null : el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : 'Keine Projekte bekannt.'))),
       { cls: 'c12', sub: [c.haupt ? 'Hauptserver' : 'Nebenserver', at || (c.live ? '' : vbWhy(c.x))].filter(Boolean).join(' · '), end: vbGoBtn(c, 'projekte', 'Hier bedienen') });
     }));
   }
@@ -10248,7 +10256,12 @@ window.hostdeckLeitstand = function (core) {
       // Der Hauptserver holt den Stand des anderen gleich neu; das dauert
       // ein, zwei Sekunden, auf langsamen Servern länger.
       if (srv) { await core.call('/api/server/pruefen', { name: srv }, true, true); setTimeout(loadServers, 1500); setTimeout(loadServers, 6000); } else setTimeout(loadServers, 0);
-      if (srv === undefined || (!srv && !core.target())) { op.at = 0; loadOps(); }
+      if (srv === undefined || (!srv && !core.target())) {
+        op.at = 0; loadOps();
+        // Fehlte Docker bei der letzten Bestandsaufnahme, fehlen ihr auch
+        // Projekte und Container.
+        if (srv === undefined) core.startDiscover();
+      }
     };
     const log = el('pre', { class: 'bk-log dk-log', tabindex: '0', 'aria-label': 'Ausgabe', 'aria-live': 'polite' });
     const progress = st => {
@@ -10302,8 +10315,10 @@ window.hostdeckLeitstand = function (core) {
     body.replaceChildren(
       el('p', { class: 'gt-lead' }, st.fehlt + '.'),
       el('dl', { class: 'op-kv' },
-        el('dt', {}, 'Was passiert'), el('dd', {}, /antwortet aber nicht/.test(st.fehlt) ? 'HostDeck startet den Docker-Dienst. Klappt das nicht, installiert es Docker samt Compose neu, mit dem offiziellen Skript von get.docker.com.' : 'HostDeck installiert Docker samt Compose mit dem offiziellen Skript von get.docker.com. Das dauert ein bis drei Minuten und braucht Internet auf ' + name + '.'),
-        el('dt', {}, 'Was bleibt'), el('dd', {}, 'Dateien, Projekte und Einstellungen auf ' + name + '. Gestartet wird danach nichts von selbst.'),
+        el('dt', {}, 'Was passiert'), el('dd', {}, /Compose-Plugin fehlt/.test(st.fehlt) ? 'HostDeck installiert nur das Compose-Plugin nach, aus den Paketquellen von ' + name + '. Docker und laufende Projekte laufen dabei weiter.'
+          : /antwortet aber nicht/.test(st.fehlt) ? 'HostDeck startet den Docker-Dienst. Klappt das nicht, installiert es Docker samt Compose neu.'
+          : 'HostDeck installiert Docker samt Compose mit dem offiziellen Skript von get.docker.com, auf Debian testing oder unstable aus Debians eigenen Paketen. Das dauert ein bis drei Minuten und braucht Internet auf ' + name + '.'),
+        el('dt', {}, 'Was bleibt'), el('dd', {}, 'Dateien, Projekte und Einstellungen auf ' + name + '.' + (/Compose-Plugin fehlt/.test(st.fehlt) ? '' : ' Startet Docker, kommen Projekte mit Neustart-Regel (restart: always oder unless-stopped) von selbst wieder; die anderen bleiben aus.')),
         el('dt', {}, 'Danach'), el('dd', {}, 'Projekte lassen sich dort starten, bedienen und hinverschieben.')));
     const go = el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'dk-start', onclick: async () => {
       go.disabled = true; go.setAttribute('aria-busy', 'true');

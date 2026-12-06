@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
@@ -30,6 +31,31 @@ type DockerState struct {
 	Version string     `json:"version,omitempty"`
 	Missing string     `json:"fehlt,omitempty"` // warum Docker nicht antwortet
 	Job     *BackupJob `json:"lauf,omitempty"`
+}
+
+// dockerMissing fragt Docker für den Kurzstand, höchstens jede Minute
+// (Ready startet zwei Programme); nach „Docker einrichten“ gleich neu.
+func (d *Dienst) dockerMissing() string {
+	if d.Docker == nil {
+		return ""
+	}
+	d.mu.Lock()
+	at, miss := d.dkAt, d.dkMiss
+	d.mu.Unlock()
+	now := d.now()
+	if !at.IsZero() && now.Sub(at) < time.Minute {
+		return miss
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	miss = ""
+	if _, err := d.Docker.Ready(ctx); err != nil {
+		miss = err.Error()
+	}
+	d.mu.Lock()
+	d.dkAt, d.dkMiss = now, miss
+	d.mu.Unlock()
+	return miss
 }
 
 func (d *Dienst) dockerState(ctx context.Context, from int) DockerState {
@@ -93,6 +119,7 @@ func (d *Dienst) handleDockerSetup(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		run.closing = true
 		run.job.Running, run.job.Done, run.job.Code = false, &now, code
+		d.dkAt = time.Time{} // der Kurzstand fragt gleich neu
 		d.mu.Unlock()
 		d.note(protokoll.Entry{Kind: protokoll.Lauf, Text: text, Addr: addr, Gate: gate})
 		level := ueberwachung.LevelOK

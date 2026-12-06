@@ -206,6 +206,8 @@ type Dienst struct {
 	trun      *backupRun // Tuning anwenden oder zurücknehmen
 	srun      *backupRun // Koppeln oder Verbinden eines Servers
 	drun      *backupRun // Docker einrichten
+	dkAt      time.Time  // Zeit von dkMiss
+	dkMiss    string     // was Docker fehlt (Kurzstand), leer: bereit
 	shift     shiftLocks // Sperren der Umzüge von Projekten auf diesem Server
 	moves     *shiftBook // Umzüge von Projekten, die dieser Hauptserver führt
 	sname     string     // sein Name
