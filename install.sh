@@ -182,11 +182,11 @@ main() {
   echo "  Das passiert:"
   echo "   1. Das Programm wird geladen und mit der geprüften Prüfsumme verglichen."
   if [[ -n "$neben" ]]; then
-    echo "   2. Dieser Server wird Nebenserver „$neben“ von $haupt: HostDeck läuft"
+    printf '   2. Dieser Server wird Nebenserver „%s“ von %s: HostDeck läuft\n' "$neben" "$haupt"
     echo "      als Dienst, die Weboberfläche nur für den Notausgang (nie von außen)."
     echo "   3. Der Schlüssel von $haupt kommt in /root/.ssh/authorized_keys, mit"
     echo "      restrict und festem Befehl: keine Shell, keine Weiterleitung."
-    echo "   4. Danach im Leitstand von $haupt auf „Verbinden“ klicken."
+    printf '   4. Danach im Leitstand von %s auf „Verbinden“ klicken.\n' "$haupt"
   elif [[ -n "$now" ]]; then
     echo "   2. HostDeck spielt die Version ein wie ein Update im Leitstand: Die"
     echo "      bisherige Version $now bleibt als Rückfall liegen. Antwortet die neue"
