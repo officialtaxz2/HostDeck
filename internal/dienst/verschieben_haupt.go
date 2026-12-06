@@ -674,6 +674,35 @@ func (d *Dienst) activeMove(projects []string, from string) *ShiftMove {
 	return nil
 }
 
+// NebenNoLotse sagt, warum der Lotse auf einem Nebenserver nicht geht.
+const NebenNoLotse = "Dieser Server ist ein Nebenserver. Der Lotse zieht nur den Hauptserver um; seine Kopplung käme nicht mit. Projekte dieses Servers ziehst du im Leitstand des Hauptservers mit „Projekt verschieben“ um, oder du entkoppelst ihn vorher."
+
+// lotseBlocked sagt, warum der Lotse gerade nicht geht; leer: geht. Auf
+// einem Nebenserver nie; auf dem Hauptserver kein Umzugstag, solange
+// Verschiebungen offen sind: Der neue Leitstand kennte sie nicht
+// (Weiterleitung, Erinnerung, Zurück und Abschließen).
+func (d *Dienst) lotseBlocked(kind MoveKind) string {
+	if d.Neben != nil && d.Neben() != nil {
+		return NebenNoLotse
+	}
+	if kind != MoveDay {
+		return ""
+	}
+	b := d.book()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var open []string
+	for _, m := range b.moves {
+		if m.Phase != PhaseDone && m.Phase != PhaseAborted {
+			open = append(open, strings.Join(m.Projects, ", ")+" ("+m.From+" → "+m.To+", "+phaseText(m.Phase)+")")
+		}
+	}
+	if len(open) == 0 {
+		return ""
+	}
+	return "Erst die offenen Verschiebungen abschließen: " + strings.Join(open, "; ") + ". Der neue Leitstand wüsste sonst nichts von ihnen. Abschließen oder Zurück geht unter Projekte."
+}
+
 func phaseText(p string) string {
 	switch p {
 	case PhaseStart, PhaseRelease:

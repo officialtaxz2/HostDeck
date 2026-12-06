@@ -20,6 +20,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/dnscheck"
 	"github.com/officialtaxz2/hostdeck/internal/lauf"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/verschieben"
 )
 
@@ -801,5 +802,26 @@ func TestVerschiebenHauptLangeWegNachLoslassen(t *testing.T) {
 	}
 	if info, _ := lauf.CurrentIn(r.power.RunDir); info != nil {
 		t.Fatalf("Sperre steht noch: %v", info.Text())
+	}
+}
+
+// Der Lotse geht nicht auf einem Nebenserver und auf dem Hauptserver keinen
+// Umzugstag, solange Verschiebungen offen sind.
+func TestLotseGesperrt(t *testing.T) {
+	r := newShiftRig(t)
+	if why := r.haupt.lotseBlocked(MoveDay); why != "" {
+		t.Fatalf("ohne Verschiebung gesperrt: %s", why)
+	}
+	addMove(r, &ShiftMove{ID: "20261206-120000-aaaaaa", Projects: []string{"alt"}, From: "haupt", To: "power", Phase: PhaseDone})
+	addMove(r, &ShiftMove{ID: "20261206-120000-bbbbbb", Projects: []string{"shop"}, From: "haupt", To: "power", Phase: PhaseMoved})
+	if why := r.haupt.lotseBlocked(MoveDay); !strings.Contains(why, "shop (haupt → power") || strings.Contains(why, "alt") {
+		t.Fatalf("Umzugstag: %q", why)
+	}
+	if why := r.haupt.lotseBlocked(MoveRun); why != "" {
+		t.Fatalf("Probe-Umzug gesperrt: %s", why)
+	}
+	r.power.Neben = func() *verbund.Neben { return &verbund.Neben{Haupt: "haupt", Name: "power"} }
+	if why := r.power.lotseBlocked(MovePlan); why != NebenNoLotse {
+		t.Fatalf("Nebenserver: %q", why)
 	}
 }

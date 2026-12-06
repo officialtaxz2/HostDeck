@@ -33,6 +33,13 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   gebundene Allocations) und was sich für Spieler ändert. Gestartet werden die Spielserver danach im
   Panel; Zurück und Abschließen kennen ihre Container. In der Oberfläche heißen alle Server eines
   Panels jetzt „Spielserver“ statt „verwaltete Server“.
+- **Mehrere Server, nach dem Review:** Bestätigt das Ziel einen Umzug nicht gleich, meldet HostDeck
+  nicht mehr „umgezogen“, sondern „wartet auf Bestätigung“ und versucht es im Hintergrund weiter; eine
+  Kopie, die das Ziel inzwischen angehalten hat, startet es dabei wieder, verworfen wird sie nach dem
+  Loslassen der Quelle nie. Antworten eines Nebenservers reicht der Leitstand nur noch als Daten oder
+  Datei an den Browser weiter (keine Seite, kein Skript, kein Cookie). Der Lotse geht auf einem
+  Nebenserver nicht und startet den Umzugstag erst, wenn keine Verschiebung mehr offen ist. Das Koppeln
+  prüft, ob sshd die Schlüssel von root aus `/root/.ssh/authorized_keys` liest.
 - **Behoben (Zurückspielen, auch beim Umzug):** Dumps neuerer MariaDB-Fassungen (eine Zeile der Tabelle je
   Zeile im Dump) zählte HostDeck als leer und meldete danach „Tabellen weichen ab“. Ein Image, das ein
   Server mit containerd-Speicher (Docker 29) gesichert hat, bekam auf einem Server mit älterem Docker

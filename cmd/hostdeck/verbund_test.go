@@ -265,6 +265,14 @@ func TestNebenEinrichtenAbgelehnt(t *testing.T) {
 		"PermitRootLogin no": func(s *nebenSetup) {
 			s.SSHD = func(context.Context) (string, error) { return "permitrootlogin no\n", nil }
 		},
+		"AuthorizedKeysFile anders": func(s *nebenSetup) {
+			s.SSHD = func(context.Context) (string, error) {
+				return "permitrootlogin prohibit-password\nauthorizedkeysfile /etc/ssh/keys/%u\n", nil
+			}
+		},
+		"AuthorizedKeysFile none": func(s *nebenSetup) {
+			s.SSHD = func(context.Context) (string, error) { return "authorizedkeysfile none\n", nil }
+		},
 		"ungültig": func(s *nebenSetup) { s.Key = "kein schlüssel" },
 		"restrict": func(s *nebenSetup) { s.Key = `command="sh" ` + s.Key },
 		"freigeschaltet": func(s *nebenSetup) {
@@ -381,4 +389,17 @@ func TestSSHDWerte(t *testing.T) {
 		t.Fatal(got)
 	}
 	_ = time.Second
+}
+
+func TestSshdKeyFiles(t *testing.T) {
+	files, raw := sshdKeyFiles("port 22\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n", "/root")
+	if raw != ".ssh/authorized_keys .ssh/authorized_keys2" || len(files) != 2 || files[0] != "/root/.ssh/authorized_keys" {
+		t.Fatalf("%v %q", files, raw)
+	}
+	if files, _ := sshdKeyFiles("authorizedkeysfile %h/.ssh/authorized_keys /etc/ssh/%u.keys\n", "/root"); len(files) != 2 || files[0] != "/root/.ssh/authorized_keys" || files[1] != "/etc/ssh/root.keys" {
+		t.Fatalf("%v", files)
+	}
+	if _, raw := sshdKeyFiles("port 22\n", "/root"); raw != "" {
+		t.Fatalf("ohne Zeile: %q", raw)
+	}
 }

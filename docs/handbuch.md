@@ -280,6 +280,12 @@ geschah. Nicht erreichbare Server lassen sich nicht wählen. Was nur den Leitsta
 Mitteilungen), gilt immer für den Hauptserver. Ein Backup eines Nebenservers lädst du genauso herunter;
 es fließt durch die Verbindung über den Hauptserver.
 
+**Mitteilungen und Herzschlag:** Geräte und ntfy richtest du einmal am Hauptserver ein; jeder
+Nebenserver schickt seine Mitteilungen an dieselben Geräte. Den Herzschlag dagegen richtet jeder Server
+für sich ein, weil jeder eine eigene Adresse beim Dienst braucht: Wähle unter **Bedient** den
+Nebenserver und richte unter **Überwachung › Mitteilungen** (Weitere Wege) seinen Herzschlag ein. Sonst merkt niemand, wenn ein
+Nebenserver ganz ausfällt, während auch der Hauptserver weg ist.
+
 **Alle Server zusammen:** Die Übersicht zeigt unter „Server und ihre Projekte“ eine Spalte je Server
 mit Zustand, Auslastung und Projekten; **Projekte auf …** wechselt dorthin. Unter Projekte und Domains
 stehen nach dem gewählten Server die anderen, je Server eine Gruppe mit Zustand; starten und stoppen
@@ -311,7 +317,12 @@ noch den DNS-Eintrag um. HostDeck prüft ihn beim zuständigen Nameserver und sc
 ab, wenn die alte Adresse abgelaufen ist (TTL ab der Umstellung). Geht unterwegs etwas schief, entfernt
 HostDeck die halbe Kopie und startet die Projekte auf der Quelle sofort wieder. Meldet sich der
 Hauptserver zehn Minuten lang nicht oder startet HostDeck auf Quelle oder Ziel mitten im Umzug neu, tun
-Quelle und Ziel das von selbst.
+Quelle und Ziel das von selbst. Hat die Quelle schon losgelassen, ist die Kopie auf dem Ziel die einzige
+Fassung, und HostDeck verwirft sie nicht mehr. Bestätigt das Ziel sie dann nicht gleich (etwa weil es
+gerade nicht erreichbar ist), steht der Umzug auf „wartet auf Bestätigung“: HostDeck versucht es im
+Hintergrund weiter (erst nach fünf Minuten, dann seltener, höchstens stündlich), startet eine Kopie, die
+das Ziel inzwischen angehalten hat, dabei wieder und meldet sich einmal per Mitteilung. Willst du lieber
+zurück, geht **Zurück …** auch dann, sobald das Ziel erreichbar ist.
 
 Die Übersicht zeigt unter „Umzüge zwischen Servern“ jeden Umzug mit Ablauf und DNS-Stand. **Zurück …**
 hält die neue Fassung an und startet die alte wieder; was die Projekte seit dem Umzug geschrieben haben,
@@ -373,8 +384,10 @@ sudo hostdeck entkoppeln                    # auf dem Nebenserver
 
 **Notausgang eines Nebenservers:** `sudo hostdeck notausgang` öffnet auch dort den Leitstand, aber nur
 für diesen Server; die Seite **Server** sagt, wem er gehört. Freischalten über Caddy geht auf einem
-Nebenserver nicht. Zieht der Hauptserver mit dem Lotsen um, nimmt er die Kopplung mit (Schlüssel,
-Fingerabdrücke, Liste).
+Nebenserver nicht, der Lotse auch nicht: Projekte eines Nebenservers ziehst du mit **Projekte
+verschieben** um, oder du entkoppelst ihn vorher. Zieht der Hauptserver mit dem Lotsen um, nimmt er die
+Kopplung mit (Schlüssel, Fingerabdrücke, Liste). Den Umzugstag startet er erst, wenn keine Verschiebung
+mehr offen ist; schließ sie vorher ab oder nimm sie zurück.
 
 ## Umzug mit dem Lotsen
 
