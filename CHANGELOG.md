@@ -2,7 +2,7 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
-## Unveröffentlicht
+## 1.2.0
 
 - **Mehrere Server, Etappe 1 (Koppeln und Sehen):** Der Leitstand hat den neuen Menüpunkt „Server“.
   Dort koppelst du einen Nebenserver mit dessen root-Passwort oder, ohne Passwort, mit einem Befehl
