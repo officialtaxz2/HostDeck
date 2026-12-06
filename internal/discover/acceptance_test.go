@@ -128,6 +128,10 @@ func TestAbnahme02b_SpielserverAus(t *testing.T) {
 		if l := inv.ManagedServer("managed:" + fixture.IdleServer).Label; l != "„Alt“, Welt survival" {
 			t.Errorf("Label des Servers, der aus ist: %q", l)
 		}
+		// Ohne Container kennt nur server.properties den Port.
+		if p := inv.ManagedServer("managed:" + fixture.IdleServer).Port; p != 25599 {
+			t.Errorf("Port des Servers, der aus ist: %d", p)
+		}
 		if l := inv.ManagedServer("managed:" + fixture.GameServer).Label; l != "„Hallo“" {
 			t.Errorf("Label des laufenden Servers: %q", l)
 		}

@@ -75,11 +75,74 @@ func TestDescribe(t *testing.T) {
 	if w := Describe(inv, "work"); len(w.Problems) == 0 {
 		t.Errorf("work (Ordner fehlt) ohne Problem: %+v", w)
 	}
-	if mc := Describe(inv, "mcserver"); !strings.Contains(strings.Join(mc.Problems, " "), "Panel") {
-		t.Errorf("Panel ohne Hinweis: %+v", mc.Problems)
-	}
 	if x := Describe(inv, "gibtsnicht"); len(x.Problems) == 0 {
 		t.Error("unbekanntes Projekt ohne Problem")
+	}
+}
+
+// Ein Panel zieht mit allen Spielservern um; laufen dürfen sie dabei nicht,
+// und ihre Ports prüft das Ziel mit, ohne auf sie zu warten.
+func TestDescribePanel(t *testing.T) {
+	inv := fixture.Beispiel(t, 1).Run(t)
+	mc := Describe(inv, "mcserver")
+	if mc.Panel == nil || len(mc.Panel.Servers) != 2 || mc.Panel.Root != "/opt/calagopus/wings" {
+		t.Fatalf("Panel: %+v", mc.Panel)
+	}
+	if len(mc.Problems) != 1 || !strings.Contains(mc.Problems[0], "läuft noch: Hallo.") || !strings.Contains(mc.Problems[0], "im Panel") {
+		t.Errorf("laufender Spielserver: %q", mc.Problems)
+	}
+	game := map[string]bool{}
+	for _, p := range mc.Ports {
+		game[p.Key()] = p.Game
+	}
+	// tcp/25599: Port aus server.properties des Servers ohne Container.
+	if !game["tcp/25567"] || !game["udp/19144"] || !game["tcp/25599"] || game["tcp/2022"] {
+		t.Errorf("Ports: %+v", mc.Ports)
+	}
+	notes := strings.Join(mc.Notes, " ")
+	if !strings.Contains(notes, "Panel mit 2 Spielservern:") || strings.Contains(notes, "kennt HostDeck die Ports nicht") {
+		t.Errorf("Hinweise: %q", mc.Notes)
+	}
+	if strings.Contains(notes, "calagopus-web hat Zugriff auf Docker") {
+		t.Errorf("Wings braucht Docker; kein Hinweis nötig: %q", mc.Notes)
+	}
+	// Ohne Port in den Dateien: Hinweis, im Panel nachzusehen.
+	for i := range inv.Managed {
+		inv.Managed[i].Port = 0
+	}
+	if mc := Describe(inv, "mcserver"); !strings.Contains(strings.Join(mc.Notes, " "), "Für Alt kennt HostDeck die Ports nicht") {
+		t.Errorf("Hinweise ohne Port: %q", mc.Notes)
+	}
+	// Im Panel gestoppt: Der Umzug geht.
+	for i := range inv.Managed {
+		inv.Managed[i].Running = false
+	}
+	if mc := Describe(inv, "mcserver"); len(mc.Problems) > 0 {
+		t.Errorf("alles gestoppt, trotzdem: %q", mc.Problems)
+	}
+}
+
+func TestGameServerTitle(t *testing.T) {
+	for _, c := range []struct {
+		g    GameServer
+		want string
+	}{
+		{GameServer{Name: "0f3a9c1e-1111", Label: "„Survival“, Welt welt"}, "Survival"},
+		{GameServer{Name: "0f3a9c1e-1111", Label: "Welt kreativ"}, "Welt kreativ"},
+		{GameServer{Name: "0f3a9c1e-1111"}, "Spielserver 0f3a9c1e"},
+		{GameServer{Name: "0f3a9c1e-1111", Display: "Spielserver 0f3a9c1e-1111"}, "Spielserver 0f3a9c1e-1111"},
+	} {
+		if got := c.g.Title(); got != c.want {
+			t.Errorf("%+v: %q", c.g, got)
+		}
+	}
+}
+
+func TestPortSpecific(t *testing.T) {
+	for ip, want := range map[string]bool{"": false, "0.0.0.0": false, "::": false, "127.0.0.1": false, "::1": false, "203.0.113.5": true, "2001:db8::5": true} {
+		if (Port{IP: ip}).Specific() != want {
+			t.Errorf("%q: %v", ip, !want)
+		}
 	}
 }
 

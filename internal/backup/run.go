@@ -332,7 +332,7 @@ func (r *Runner) stopGroup(ctx context.Context, g *Group) error {
 	}
 	r.printf("    wieder gestartet, Stillstand %s\n", duration(gr.Downtime))
 	if len(panel) > 0 {
-		r.printf("    Im Panel wieder starten, wenn sie laufen sollen: %s (HostDeck startet verwaltete Server nie selbst)\n", strings.Join(panel, ", "))
+		r.printf("    Im Panel wieder starten, wenn sie laufen sollen: %s (HostDeck startet Spielserver nie selbst)\n", strings.Join(panel, ", "))
 	}
 	return nil
 }
@@ -505,11 +505,11 @@ func (r *Runner) waitManagedOff(ctx context.Context, g *Group) ([]string, error)
 	for {
 		running, err := r.Docker.Running(ctx, names)
 		if err != nil {
-			return nil, fmt.Errorf("verwaltete Server prüfen: %w", err)
+			return nil, fmt.Errorf("Spielserver prüfen: %w", err)
 		}
 		if len(running) == 0 {
 			if asked {
-				r.printf("    alle verwalteten Server sind aus\n")
+				r.printf("    alle Spielserver sind aus\n")
 			}
 			return stopped, nil
 		}
@@ -519,9 +519,9 @@ func (r *Runner) waitManagedOff(ctx context.Context, g *Group) ([]string, error)
 				ls = append(ls, label[n])
 			}
 			stopped = ls
-			r.printf("    Diese verwalteten Server laufen noch: %s\n", strings.Join(ls, ", "))
+			r.printf("    Diese Spielserver laufen noch: %s\n", strings.Join(ls, ", "))
 			r.printf("    Bitte stoppe sie im Panel. HostDeck prüft alle %s und macht dann allein weiter.\n", duration(poll))
-			note = fmt.Sprintf("Diese verwalteten Server laufen noch: %s. Bitte stoppe sie im Panel; HostDeck prüft alle %s und macht dann von selbst weiter.", strings.Join(ls, ", "), duration(poll))
+			note = fmt.Sprintf("Diese Spielserver laufen noch: %s. Bitte stoppe sie im Panel; HostDeck prüft alle %s und macht dann von selbst weiter.", strings.Join(ls, ", "), duration(poll))
 			asked = true
 			ask()
 		}

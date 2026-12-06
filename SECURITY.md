@@ -69,6 +69,10 @@ auf Dateinamen und Domains und legt Zertifikate nur an, wo noch keine liegen. Di
 nimmt ein Server nur vom Hauptserver an und nur, solange dessen Sperre steht (zehn Minuten, jede
 Minute erneuert); läuft sie ab oder startet HostDeck dort mitten im Umzug neu, startet die Quelle die
 Projekte wieder, und das Ziel entfernt eine halb empfangene Kopie oder hält eine ausgepackte an.
+Spielserver eines Panels stoppt und startet HostDeck auch beim Verschieben nie; laufen sie, geht der
+Umzug nicht, und Zurück und Abschließen brechen ab, bevor sie etwas ändern. Container fasst ein Umzug nur
+an, wenn sie zum Projekt gehören oder als Spielserver des umgezogenen Panels genannt sind; die Namen, die
+die Quelle dafür schickt, prüft das Ziel.
 
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der

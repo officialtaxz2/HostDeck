@@ -21,6 +21,11 @@ func (p *Probe) WipePlan(ctx context.Context, rec *Record) (remove, keep []strin
 	for _, n := range r.projects {
 		remove = append(remove, "Projekt "+n+" mit Containern, Netzen und Volumes")
 	}
+	if n := len(r.games); n == 1 {
+		remove = append(remove, "Container des Spielservers "+r.games[0])
+	} else if n > 1 {
+		remove = append(remove, fmt.Sprintf("Container von %d Spielservern (%s)", n, strings.Join(r.games, ", ")))
+	}
 	for _, v := range r.volumes {
 		remove = append(remove, "Volume "+v)
 	}
@@ -52,8 +57,9 @@ func splitUsed(r removal) (dirs, kept []string) {
 }
 
 // Wipe entfernt, was rec nennt, ohne zu fragen. Container außerhalb der
-// Projekte fasst es nie an; nutzen sie Ordner der Fassung, bleiben die
-// Ordner liegen.
+// Projekte fasst es nie an, außer den Spielservern, die rec.Managed als Teil
+// der Fassung nennt; nutzen andere Ordner der Fassung, bleiben die Ordner
+// liegen. Laufen dürfen die Spielserver nicht: Das prüft der Aufrufer.
 func (p *Probe) Wipe(ctx context.Context, rec *Record) error {
 	r := p.collect(ctx, rec)
 	var errs []string
@@ -79,6 +85,15 @@ func (p *Probe) Wipe(ctx context.Context, rec *Record) error {
 		}
 		p.printf("  ✓ %s entfernt\n", name)
 	}
+	if len(r.games) > 0 {
+		if err := p.Docker.RemoveContainers(ctx, r.games); err != nil {
+			fail("Spielserver %s: %v", strings.Join(r.games, ", "), err)
+			// Ohne das bleiben ihre Ordner liegen.
+			r.users = append(r.users, r.games...)
+		} else {
+			p.printf("  ✓ Container der Spielserver entfernt: %s\n", strings.Join(r.games, ", "))
+		}
+	}
 	for _, v := range r.volumes {
 		if err := p.Docker.VolumeRemove(ctx, v); err != nil {
 			fail("Volume %s: %v", v, err)
@@ -103,11 +118,13 @@ func (p *Probe) Wipe(ctx context.Context, rec *Record) error {
 		}
 	}
 	if len(r.images) > 0 {
-		p.printf("  ✓ Images gelöscht")
+		// Eine Zeile in einem Zug: Beim Verschieben setzt der Hauptserver
+		// vor jedes Stück den Namen des Servers.
+		line := "  ✓ Images gelöscht"
 		if inUse > 0 {
-			p.printf(" (%d bleiben, ein anderer Container braucht sie)", inUse)
+			line += fmt.Sprintf(" (%d bleiben, ein anderer Container braucht sie)", inUse)
 		}
-		p.printf("\n")
+		p.printf("%s\n", line)
 	}
 	if p.UserStoppedFile != "" && len(r.stopped) > 0 {
 		m := betrieb.LoadStopped(p.UserStoppedFile)

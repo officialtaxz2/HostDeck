@@ -518,3 +518,56 @@ func TestVerschiebenAufraeumenWartetAufSperre(t *testing.T) {
 		t.Fatalf("aufgeräumt: %v", got)
 	}
 }
+
+// Ein Panel zieht als Ganzes um: Die Vorschau sagt, was im Panel zu prüfen
+// ist (Knoten, gebundene Allocations) und was sich für Spieler ändert. Ihre
+// Ports prüft das Ziel, und der Umzug merkt sich die Spielserver.
+func TestVerschiebenPanel(t *testing.T) {
+	r := newShiftRig(t)
+	r.hs.src.IPs = []string{"198.51.100.1"}
+	r.hs.src.Projects[0].Panel = &verschieben.Panel{Root: "/srv/panel", Servers: []verschieben.GameServer{
+		{Name: "0f3a9c1e-3333-4a6b-9c1d-000000000003", Label: "Survival", Container: true, Ports: []verschieben.Port{{Proto: "tcp", Port: 25566, IP: "198.51.100.1", Game: true}}},
+		{Name: "0f3a9c1e-4444-4a6b-9c1d-000000000004", Container: true, Ports: []verschieben.Port{{Proto: "udp", Port: 27015, IP: "0.0.0.0", Game: true}}},
+		{Name: "0f3a9c1e-5555-4a6b-9c1d-000000000005", Label: "Event", Ports: []verschieben.Port{{Proto: "tcp", Port: 25568, Game: true}}},
+	}}
+	r.hs.src.Projects[0].Ports = append(r.hs.src.Projects[0].Ports, verschieben.Port{Proto: "tcp", Port: 25566, IP: "198.51.100.1", Game: true}, verschieben.Port{Proto: "udp", Port: 27015, IP: "0.0.0.0", Game: true})
+	p, err := r.haupt.shiftPreview(context.Background(), ShiftRequest{Projects: []string{"shop"}, From: "haupt", To: "power"})
+	if err != nil || p.Problem != "" {
+		t.Fatalf("%v %q", err, p.Problem)
+	}
+	text := ""
+	for _, c := range p.Checks {
+		text += c.Level + ": " + c.Text + "\n"
+	}
+	for _, want := range []string{
+		"Admin › Nodes", "Steht dort 198.51.100.1, trag 203.0.113.7 ein",
+		"an eine Adresse gebunden, die es auf power nicht gibt: Survival (198.51.100.1:25566)",
+		"Spieler erreichen Survival über Port 25566; Spielserver 0f3a9c1e über Port 27015; Event über Port 25568 danach unter 203.0.113.7 statt 198.51.100.1",
+		"Bei Event gibt es gerade keinen Container",
+		"Wer direkt über Port tcp/25565 verbindet",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Vorschau ohne %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Wer direkt über Port tcp/25565, tcp/25566") {
+		t.Errorf("Spiel-Ports gehören in den Hinweis für Spieler:\n%s", text)
+	}
+	if !slices.Contains(p.need.Containers, "0f3a9c1e-3333-4a6b-9c1d-000000000003") {
+		t.Errorf("Container der Spielserver prüft das Ziel nicht: %v", p.need.Containers)
+	}
+	if !strings.Contains(strings.Join(p.Steps, " "), "startet HostDeck nicht: Du startest sie danach im Panel") {
+		t.Errorf("Schritte: %q", p.Steps)
+	}
+	id := r.start(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseMoved || len(m.Games) != 3 {
+		t.Fatalf("Umzug: %+v", m)
+	}
+	if !strings.Contains(strings.Join(m.Lines, "\n"), "Starte die Spielserver jetzt im Panel, sobald die Adresse des Knotens dort auf power zeigt") {
+		t.Errorf("Zeilen:\n%s", strings.Join(m.Lines, "\n"))
+	}
+	if b := r.haupt.backPreview(m); !strings.Contains(strings.Join(b.Steps, " "), "Stoppe sie zuerst im Panel") {
+		t.Errorf("Zurück: %+v", b)
+	}
+}

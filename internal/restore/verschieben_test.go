@@ -59,3 +59,36 @@ func TestWipeLaesstFremdeContainer(t *testing.T) {
 		t.Errorf("Ausgabe:\n%s", out)
 	}
 }
+
+// Ein Panel zieht um: Die Container seiner Spielserver gehören zur Fassung
+// und gehen mit weg; andere Container bleiben, und mit ihnen die Ordner.
+func TestWipeNimmtSpielserverDesPanelsMit(t *testing.T) {
+	rec := &Record{Managed: []string{"0f3a-1", "0f3a-2"}, Groups: []GroupRecord{{Name: "panel", Compose: true, Paths: []string{"/opt/panel", "/srv/panel"}}}}
+	p, d, out, removed := probeRig(t, nil)
+	d.mounts = map[string][]string{"0f3a-1": {"/srv/panel/volumes/0f3a-1"}, "0f3a-2": {"/srv/panel/volumes/0f3a-2"}, "anderes": {"/srv/woanders"}}
+	remove, keep := p.WipePlan(context.Background(), rec)
+	if len(keep) != 0 || !strings.Contains(strings.Join(remove, "|"), "Container von 2 Spielservern") || !strings.Contains(strings.Join(remove, "|"), "Ordner /srv/panel") {
+		t.Fatalf("Plan: %v / %v", remove, keep)
+	}
+	if err := p.Wipe(context.Background(), rec); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Join(d.rmConts, " ") != "0f3a-1 0f3a-2" {
+		t.Errorf("Container: %v", d.rmConts)
+	}
+	sort.Strings(*removed)
+	if strings.Join(*removed, " ") != "/opt/panel /srv/panel" {
+		t.Errorf("Ordner: %v", *removed)
+	}
+
+	// Ein fremder Container im Ordner des Panels: Ordner bleiben liegen,
+	// die Spielserver gehen trotzdem.
+	p, d, _, removed = probeRig(t, nil)
+	d.mounts = map[string][]string{"0f3a-1": {"/srv/panel/volumes/0f3a-1"}, "fremd": {"/srv/panel/geteilt"}}
+	if err := p.Wipe(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(d.rmConts, " ") != "0f3a-1" || len(*removed) != 0 {
+		t.Errorf("Container %v, Ordner %v", d.rmConts, *removed)
+	}
+}

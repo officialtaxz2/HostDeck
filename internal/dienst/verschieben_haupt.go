@@ -73,7 +73,8 @@ type ShiftMove struct {
 	Due      *time.Time    `json:"faellig,omitempty"` // Abschließen ab hier
 	Reminded bool          `json:"erinnert,omitempty"`
 	Error    string        `json:"fehler,omitempty"`
-	Running  string        `json:"laeuft,omitempty"` // Schritt, der gerade läuft
+	Running  string        `json:"laeuft,omitempty"`      // Schritt, der gerade läuft
+	Games    []string      `json:"spielserver,omitempty"` // Spielserver der Panels (Titel)
 	Bytes    int64         `json:"bytes,omitempty"`
 	Lines    []string      `json:"zeilen"`
 	First    int           `json:"erste"`
@@ -321,8 +322,62 @@ type ShiftPreview struct {
 	Back     string                `json:"rueckweg"`
 	Problem  string                `json:"problem,omitempty"`
 	Stand    string                `json:"stand"`
+	// Games: die Spielserver der Panels, die mit umziehen (Titel).
+	Games []string `json:"spielserver,omitempty"`
 
 	need ShiftNeed
+}
+
+// panelChecks sagt, was beim Umzug eines Panels im Panel umzustellen ist
+// und was sich für die Spieler ändert. Was im Panel eingetragen ist, liest
+// HostDeck nicht (das stünde in seiner Datenbank); es nennt, wo du
+// nachsiehst.
+func panelChecks(add func(level, text string), req ShiftRequest, pr verschieben.Project, from, to []string, ip string) {
+	oldIP, newIP := "der alten Adresse", "der Adresse von "+req.To
+	if len(from) > 0 {
+		oldIP = from[0]
+	}
+	if ip != "" {
+		newIP = ip
+	}
+	add("warn", pr.Name+": Sieh im Panel unter Admin › Nodes nach, was beim Knoten als Adresse steht (URL, Public URL, SFTP Host). Ein Name zieht mit seinem DNS-Eintrag mit; stell ihn wie die Domains auf "+newIP+" um. Steht dort "+oldIP+", trag "+newIP+" ein. Steht dort localhost oder der Name eines Containers (Panel und Wings im selben Projekt), bleibt es, wie es ist.")
+	var bound, players, noCtr []string
+	for _, g := range pr.Panel.Servers {
+		if !g.Container {
+			noCtr = append(noCtr, g.Title())
+		}
+		var ps []string
+		for _, x := range g.Ports {
+			if x.Specific() && !slices.Contains(to, x.IP) {
+				bound = append(bound, g.Title()+" ("+x.IP+":"+fmt.Sprint(x.Port)+")")
+			}
+			if net.ParseIP(x.IP) == nil || !net.ParseIP(x.IP).IsLoopback() {
+				ps = append(ps, fmt.Sprint(x.Port))
+			}
+		}
+		if len(ps) > 0 {
+			players = append(players, g.Title()+" über Port "+strings.Join(uniqStrings(ps), ", "))
+		}
+	}
+	if len(bound) > 0 {
+		add("warn", pr.Name+": Diese Spielserver sind an eine Adresse gebunden, die es auf "+req.To+" nicht gibt: "+strings.Join(bound, ", ")+". Stell ihre Allocation im Panel auf "+newIP+" oder 0.0.0.0 um, sonst starten sie drüben nicht.")
+	}
+	if len(noCtr) > 0 {
+		add("warn", pr.Name+": Bei "+strings.Join(noCtr, ", ")+" gibt es gerade keinen Container; an welche Adresse ihre Allocation gebunden ist, sieht HostDeck dann nicht. Steht dort im Panel "+oldIP+", stell sie auf "+newIP+" oder 0.0.0.0 um.")
+	}
+	if len(players) > 0 {
+		add("warn", pr.Name+": Spieler erreichen "+strings.Join(players, "; ")+" danach unter "+newIP+" statt "+oldIP+". Verbinden sie sich über eine Domain (auch mit SRV-Eintrag), stell deren A-Eintrag auf "+newIP+" um.")
+	}
+}
+
+func uniqStrings(xs []string) []string {
+	var out []string
+	for _, x := range xs {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // ShiftThroughput schätzt die Pause: Byte je Sekunde für Kopieren und
@@ -389,6 +444,13 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 		need.Networks = append(need.Networks, pr.Networks...)
 		need.Ports = append(need.Ports, pr.Ports...)
 		need.Domains = append(need.Domains, pr.Domains...)
+		if pr.Panel != nil {
+			for _, g := range pr.Panel.Servers {
+				// Wings legt ihre Container drüben unter demselben Namen an.
+				need.Containers = append(need.Containers, g.Name)
+				p.Games = append(p.Games, g.Title())
+			}
+		}
 		if pr.Size < 0 || need.Size < 0 {
 			need.Size = -1
 		} else {
@@ -500,12 +562,21 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 			err("warn", fmt.Sprintf("%s: Der DNS-Eintrag gilt %s lang (TTL). Stell die TTL am Tag vorher beim DNS-Anbieter auf 300 Sekunden; dann wirkt die Umstellung schnell und die Weiterleitung läuft nur kurz.", x.Host, shortDur(time.Duration(x.TTL)*time.Second)))
 		}
 	}
-	if len(need.Ports) > 0 && p.IP != "" {
+	if p.IP != "" {
 		var ps []string
 		for _, x := range need.Ports {
-			ps = append(ps, x.Key())
+			if !x.Game {
+				ps = append(ps, x.Key())
+			}
 		}
-		err("warn", "Wer direkt über Port "+strings.Join(ps, ", ")+" verbindet (etwa Spieler eines Spielservers), erreicht das Projekt danach unter "+p.IP+" statt unter der alten Adresse.")
+		if len(ps) > 0 {
+			err("warn", "Wer direkt über Port "+strings.Join(ps, ", ")+" verbindet (etwa Spieler eines Spielservers), erreicht das Projekt danach unter "+p.IP+" statt unter der alten Adresse.")
+		}
+	}
+	for _, pr := range src.Projects {
+		if pr.Panel != nil {
+			panelChecks(err, req, pr, src.IPs, tgt.IPs, p.IP)
+		}
 	}
 	if p.IP != "" {
 		err("warn", "Verbindungen der Projekte nach außen kommen danach von "+p.IP+". Freigaben nach Adresse (Allowlist einer API oder Datenbank, SPF-Eintrag beim Mailversand) brauchen die neue Adresse.")
@@ -517,6 +588,9 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 	}
 	p.Pause = pauseText(secs, need.Size)
 	p.Steps = shiftSteps(req, p, len(need.Domains) > 0)
+	if len(p.Games) > 0 {
+		p.Back += " Spielserver, die du drüben gestartet hast, stoppst du vor „Zurück“ im Panel."
+	}
 	p.Back = "Bis du abschließt, bleibt die alte Fassung auf " + req.From + " liegen, angehalten. „Zurück“ startet sie wieder und hält die neue an; was die Projekte seit dem Umzug auf " + req.To + " geschrieben haben, ist dann nicht dabei. Abschließen löscht die alte Fassung; nach " + fmt.Sprint(shiftKeepDays) + " Tagen erinnert HostDeck daran."
 	p.need = need
 	h := sha256.New()
@@ -549,6 +623,9 @@ func shiftSteps(req ShiftRequest, p ShiftPreview, domains bool) []string {
 		"Auf " + req.From + " hält HostDeck " + list + " an. Datenbanken sichert es vorher als Dump; der Zähler der Zeilen prüft sie drüben.",
 		"Die Daten (Ordner, Volumes, Dumps, Images) gehen als ein Strom über diesen Hauptserver nach " + req.To + ", verschlüsselt mit einem Passwort nur für diesen Umzug. Ein Backup-Passwort braucht es nicht.",
 		"Auf " + req.To + " spielt HostDeck sie zurück und startet die Projekte.",
+	}
+	if len(p.Games) > 0 {
+		steps = append(steps, "Die Spielserver startet HostDeck nicht: Du startest sie danach im Panel, wenn die Adresse des Knotens stimmt.")
 	}
 	if domains {
 		var hs []string
@@ -692,7 +769,7 @@ func (d *Dienst) handleShiftStart(w http.ResponseWriter, r *http.Request) {
 	now := d.now()
 	sort.Strings(req.Projects)
 	m := &ShiftMove{ID: newShiftID(now), Projects: req.Projects, From: req.From, To: req.To, Phase: PhaseStart,
-		Started: now, IP: p.IP, Domains: p.DNS, Running: "Umzug", Lines: []string{}}
+		Started: now, IP: p.IP, Domains: p.DNS, Running: "Umzug", Lines: []string{}, Games: p.Games}
 	b.moves = append(b.moves, m)
 	b.busy[m.ID] = true
 	b.bytes[m.ID] = &atomic.Int64{}
@@ -885,6 +962,11 @@ func (d *Dienst) runShift(ctx context.Context, id string, req ShiftRequest, need
 	if len(hosts) > 0 {
 		fmt.Fprintf(out, "Stelle jetzt den DNS-Eintrag von %s auf %s um. Bis dahin leitet %s weiter.\n", strings.Join(hosts, ", "), ip, req.From)
 	}
+	var games []string
+	d.update(id, func(m *ShiftMove) { games = m.Games })
+	if len(games) > 0 {
+		fmt.Fprintf(out, "Starte die Spielserver jetzt im Panel, sobald die Adresse des Knotens dort auf %s zeigt.\n", req.To)
+	}
 	d.note(protokoll.Entry{Kind: protokoll.Verbund, Text: "Projekt verschoben: " + list + " läuft jetzt auf " + req.To + " (Pause " + shortDur(pause) + ")", Addr: addr, Gate: gate})
 	_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapProject, Level: ueberwachung.LevelOK, Title: "Projekt verschoben", Text: list + " läuft jetzt auf " + req.To + ".", Link: "#/projekte"})
 }
@@ -1005,6 +1087,10 @@ func (d *Dienst) backPreview(m *ShiftMove) ShiftStepPreview {
 	p.Notes = []string{"Was " + list + " seit dem Umzug auf " + m.To + " geschrieben hat, ist in der alten Fassung nicht dabei. Die angehaltene Kopie bleibt auf " + m.To + " liegen, bis du abschließt."}
 	if len(m.Domains) > 0 {
 		p.Notes = append(p.Notes, "Hast du den DNS-Eintrag schon umgestellt, stell ihn wieder auf "+m.From+" zurück.")
+	}
+	if len(m.Games) > 0 {
+		p.Steps[0] = "Auf " + m.To + " hält HostDeck " + list + " an (startet auch nach einem Neustart nicht) und schaltet ihre Domains dort ab. Laufen dort noch Spielserver, bricht es vorher ab, ohne etwas zu ändern: Stoppe sie zuerst im Panel."
+		p.Notes = append(p.Notes, "Hast du im Panel die Adresse des Knotens oder Allocations geändert, stell sie wieder auf "+m.From+" zurück. Die Spielserver startest du danach im Panel.")
 	}
 	p.Back = "Danach kannst du jederzeit neu verschieben."
 	return p

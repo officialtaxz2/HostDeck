@@ -23,7 +23,8 @@ bestätigst ihn mit deinem Passwort. Es braucht keine fremden Dienste und kein K
 - **Mehrere Server:** weitere Server koppeln (im Browser mit Passwort oder mit einem Befehl), im
   Leitstand des Hauptservers zusammen sehen (Spalte je Server, Protokoll und Warnungen aller Server),
   jeden davon dort bedienen wie den Hauptserver und Projekte mit Vorschau von einem auf den anderen
-  verschieben, samt Domains, Zertifikaten und Rückweg.
+  verschieben, samt Domains, Zertifikaten und Rückweg; ein Spiele-Panel wie Calagopus zieht dabei
+  mit Wings und allen Spielservern als Ganzes um.
 - **Pflege:** Speicherplatz aufräumen (mit Papierkorb), Leistung, Leistungstest, Server-Tuning,
   offene Ports schließen, Protokoll aller Anmeldungen und Änderungen.
 

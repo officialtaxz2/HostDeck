@@ -204,7 +204,7 @@ verschlüsselt mit dem Backup-Passwort). Im Leitstand unter **Backup**:
 - **Probelauf** zeigt, was ein Backup tun würde; er stoppt nichts und sichert nichts.
 - **Backup erstellen** (mit dem Leitstand-Passwort bestätigen) prüft erst den Platz: Es muss
   reichen, und 2 GB bleiben frei. Dann stoppt `hostdeck` jedes Projekt kurz, sichert es und startet es
-  wieder. Die Ausgabe erscheint live; Fragen des Laufs, etwa „verwaltete Spielserver im Panel
+  wieder. Die Ausgabe erscheint live; Fragen des Laufs, etwa „Spielserver im Panel
   stoppen“, kommen als Knöpfe. **Abbrechen** startet gestoppte Container gleich wieder. Schließt du
   den Browser, läuft der Lauf weiter.
 - Auf dem Server bleiben die letzten **zwei gültigen** Backups; ältere gibt `hostdeck` nach jedem
@@ -317,8 +317,23 @@ Die Übersicht zeigt unter „Umzüge zwischen Servern“ jeden Umzug mit Ablauf
 hält die neue Fassung an und startet die alte wieder; was die Projekte seit dem Umzug geschrieben haben,
 ist dann nicht dabei. **Abschließen …** löscht nach einer Vorschau die Fassung, die nicht mehr läuft,
 und die Arbeitsdateien des Umzugs (unter `/var/lib/hostdeck/verschieben/`); nach sieben Tagen erinnert
-HostDeck daran. Dein Backup-Passwort braucht ein Umzug nicht, und Backups bleiben, wie sie sind. Ein
-Panel mit Spielservern zieht nur als Ganzes um (Etappe 4); einzeln verschieben lässt es sich nicht.
+HostDeck daran. Dein Backup-Passwort braucht ein Umzug nicht, und Backups bleiben, wie sie sind.
+
+**Panel mit Spielservern verschieben:** Ein Panel wie Calagopus mit Wings zieht wie jedes andere
+Projekt um, nur auf deinen Klick und immer als Ganzes: Panel, Wings und alle Spielserver mit ihren
+Daten. Einzelne Spielserver lassen sich nicht verschieben. Stoppe die Spielserver vorher im Panel;
+HostDeck stoppt und startet sie nie selbst, und solange einer läuft, geht der Umzug nicht (**Neu
+prüfen** in der Vorschau, sobald sie aus sind). Die Vorschau listet die Spielserver mit ihren Ports,
+prüft diese Ports auf dem Ziel und öffnet sie dort, falls HostDeck sie geschlossen hält. Sie sagt, was im
+Panel umzustellen ist: Unter Admin › Nodes steht beim Knoten eine Adresse (URL, Public URL, SFTP Host);
+ein Name zieht mit seinem DNS-Eintrag mit, eine IP trägst du neu ein. Spielserver, die im Panel an eine
+bestimmte Adresse gebunden sind, die es auf dem Ziel nicht gibt, nennt sie mit der Bitte, die Allocation
+auf die neue Adresse oder `0.0.0.0` zu stellen. Was das Panel einträgt, liest HostDeck nicht; es sagt,
+wo du nachsiehst. Für Spieler ändert sich die Adresse (neue IP, gleicher Port); eine Domain dafür,
+auch mit SRV-Eintrag, stellst du auf die neue Adresse um. Nach dem Umzug läuft das Panel auf dem Ziel;
+die Spielserver startest du im Panel, Wings legt ihre Container dort neu an und lädt ihre Images. Für
+**Zurück …** stoppst du laufende Spielserver auf dem Ziel zuerst im Panel; **Abschließen …** entfernt
+die Container der alten Spielserver mit.
 
 **Koppeln mit Passwort** (der Normalfall): **Server › Server hinzufügen**, Name (Kleinbuchstaben,
 Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Servers, dann **Koppeln**

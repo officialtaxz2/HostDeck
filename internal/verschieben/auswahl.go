@@ -2,6 +2,7 @@ package verschieben
 
 import (
 	"fmt"
+	"net"
 	"path"
 	"sort"
 	"strings"
@@ -27,6 +28,9 @@ type Ende struct {
 	// Ports öffnen die Projekte nach außen; das Ziel öffnet sie, falls
 	// HostDeck sie dort geschlossen hält, und prüft, ob sie lauschen.
 	Ports []Port `json:"ports,omitempty"`
+	// Managed: die Spielserver der Panels (Namen ihrer Container). Das Ziel
+	// entfernt ihre Container mit, wenn es die Kopie verwirft.
+	Managed []string `json:"spielserver,omitempty"`
 }
 
 // SiteFile ist die Datei einer Domain in sites/.
@@ -253,6 +257,48 @@ type Project struct {
 	Images     int64    `json:"images"`                  // Teil von Size
 	Notes      []string `json:"hinweise,omitempty"`
 	Problems   []string `json:"probleme,omitempty"`
+	// Panel: Das Projekt legt Spielserver als eigene Container an (etwa
+	// Calagopus mit Wings). Es zieht als Ganzes mit allen Spielservern um.
+	Panel *Panel `json:"panel,omitempty"`
+}
+
+// Panel sind die Spielserver eines Panels.
+type Panel struct {
+	Root    string       `json:"ordner"` // Ordner des Panels mit den Daten der Spielserver
+	Servers []GameServer `json:"spielserver"`
+}
+
+// GameServer ist ein Spielserver, den das Panel anlegt. Starten und
+// stoppen lässt er sich nur im Panel; HostDeck tut das nie.
+type GameServer struct {
+	Name      string `json:"name"` // Kennung des Panels, zugleich Name des Containers
+	Label     string `json:"titel,omitempty"`
+	Display   string `json:"anzeige,omitempty"` // Name für Menschen, eindeutig im Panel
+	Container bool   `json:"container"`         // gerade gibt es einen Container
+	Running   bool   `json:"laeuft"`
+	Ports     []Port `json:"ports,omitempty"`
+}
+
+// Title ist der Name für Menschen: die Begrüßung (MOTD) oder Welt aus
+// seinen Dateien, sonst der Anfang der Kennung.
+func (g GameServer) Title() string {
+	if g.Display != "" {
+		return g.Display
+	}
+	if l := g.Label; l != "" {
+		// „MOTD“, Welt x: die Begrüßung reicht.
+		if strings.HasPrefix(l, "„") {
+			if i := strings.Index(l, "“"); i > len("„") {
+				return l[len("„"):i]
+			}
+		}
+		return l
+	}
+	n := g.Name
+	if len(n) > 8 {
+		n = n[:8]
+	}
+	return "Spielserver " + n
 }
 
 // Port ist ein Port, den das Projekt nach außen öffnet.
@@ -260,6 +306,16 @@ type Port struct {
 	Proto string `json:"proto"`
 	Port  int    `json:"port"`
 	IP    string `json:"ip,omitempty"`
+	// Game: Port eines Spielservers. Das Ziel öffnet ihn, prüft aber nicht,
+	// ob er lauscht: Spielserver startest du nach dem Umzug im Panel.
+	Game bool `json:"spiel,omitempty"`
+}
+
+// Specific meldet, ob der Port an eine bestimmte Adresse gebunden ist (nicht
+// alle Adressen und nicht nur der Server selbst).
+func (p Port) Specific() bool {
+	ip := net.ParseIP(p.IP)
+	return ip != nil && !ip.IsUnspecified() && !ip.IsLoopback()
 }
 
 // Key ist der Schlüssel wie auf der Seite Sicherheit, etwa tcp/25565.
@@ -277,9 +333,6 @@ func Describe(inv *inventory.Inventory, name string) Project {
 	out.Domains = append([]string(nil), ip.Domains...)
 	if !ip.DirExists {
 		out.Problems = append(out.Problems, "Der Projektordner "+ip.WorkingDir+" fehlt; ohne ihn lässt sich das Projekt drüben nicht starten.")
-	}
-	if len(ip.Managed) > 0 {
-		out.Problems = append(out.Problems, name+" ist ein Panel mit verwalteten Spielservern. Ein Panel zieht als Ganzes mit Wings und allen Servern um (Panel umziehen); das geht hier nicht.")
 	}
 	known := func(size int64) {
 		if size < 0 || out.Size < 0 {
@@ -311,7 +364,7 @@ func Describe(inv *inventory.Inventory, name string) Project {
 		if c.HostNetwork {
 			out.Notes = append(out.Notes, c.Name+" nutzt das Netz des Servers direkt (network_mode: host); seine Ports kennt HostDeck nicht genau.")
 		}
-		if c.DockerSocket {
+		if c.DockerSocket && !managesHere(inv, ip, c.Key) {
 			out.Notes = append(out.Notes, c.Name+" hat Zugriff auf Docker; drüben sieht er die Container des neuen Servers.")
 		}
 		for _, p := range c.Ports {
@@ -363,6 +416,7 @@ func Describe(inv *inventory.Inventory, name string) Project {
 		out.Outside = append(out.Outside, p.Path)
 		known(p.Size)
 	}
+	describePanel(inv, ip, &out, seenPort)
 	sort.Slice(out.Ports, func(a, b int) bool { return out.Ports[a].Key() < out.Ports[b].Key() })
 	sort.Strings(out.Volumes)
 	sort.Strings(out.Outside)
@@ -373,4 +427,112 @@ func Describe(inv *inventory.Inventory, name string) Project {
 		out.Notes = append(out.Notes, "Ordner außerhalb des Projektordners kommen mit und liegen drüben am selben Ort: "+strings.Join(out.Outside, ", ")+".")
 	}
 	return out
+}
+
+// describePanel nimmt die Spielserver eines Panels auf: Ihre Ports prüft
+// das Ziel mit, laufen dürfen sie beim Umzug nicht.
+func describePanel(inv *inventory.Inventory, ip *inventory.Project, out *Project, seenPort map[string]bool) {
+	if len(ip.Managed) == 0 {
+		return
+	}
+	pn := &Panel{}
+	for _, key := range ip.Managed {
+		m := inv.ManagedServer(key)
+		if m == nil {
+			continue
+		}
+		if pn.Root == "" {
+			pn.Root = m.Root
+		}
+		g := GameServer{Name: m.Name, Label: m.Label, Container: m.Container, Running: m.Running}
+		if c := inv.Container(m.Key); c == nil && m.Port > 0 {
+			// Ohne Container: der Port aus seinen Dateien. Gebunden wird er
+			// laut Panel; das weiß HostDeck dann nicht.
+			pp := Port{Proto: "tcp", Port: m.Port, Game: true}
+			g.Ports = append(g.Ports, pp)
+			if !seenPort[pp.Key()] {
+				seenPort[pp.Key()] = true
+				out.Ports = append(out.Ports, pp)
+			}
+		} else if c != nil {
+			for _, p := range c.Ports {
+				if p.HostPort == 0 {
+					continue
+				}
+				pp := Port{Proto: strings.ToLower(p.Proto), Port: p.HostPort, IP: p.HostIP, Game: true}
+				if pp.Proto == "" {
+					pp.Proto = "tcp"
+				}
+				g.Ports = append(g.Ports, pp)
+				if !seenPort[pp.Key()] {
+					seenPort[pp.Key()] = true
+					out.Ports = append(out.Ports, pp)
+				}
+			}
+		}
+		pn.Servers = append(pn.Servers, g)
+	}
+	if len(pn.Servers) == 0 {
+		return
+	}
+	// Gleiche Namen (etwa zwei Kennungen mit gleichem Anfang): dann die
+	// ganze Kennung.
+	seen := map[string]int{}
+	for _, g := range pn.Servers {
+		seen[g.Title()]++
+	}
+	for i := range pn.Servers {
+		if g := &pn.Servers[i]; seen[g.Title()] > 1 {
+			g.Display = g.Title() + " (" + g.Name + ")"
+			if g.Label == "" {
+				g.Display = "Spielserver " + g.Name
+			}
+		}
+	}
+	var running, noPorts []string
+	for _, g := range pn.Servers {
+		if g.Running {
+			running = append(running, g.Title())
+		}
+		if !g.Container && len(g.Ports) == 0 {
+			noPorts = append(noPorts, g.Title())
+		}
+	}
+	sort.Slice(pn.Servers, func(a, b int) bool { return pn.Servers[a].Title() < pn.Servers[b].Title() })
+	sort.Strings(running)
+	sort.Strings(noPorts)
+	out.Panel = pn
+	if len(running) > 0 {
+		word, them := "Diese Spielserver laufen noch: ", "sie"
+		if len(running) == 1 {
+			word, them = "Dieser Spielserver läuft noch: ", "ihn"
+		}
+		out.Problems = append(out.Problems, word+strings.Join(running, ", ")+". Stoppe "+them+" im Panel; HostDeck stoppt Spielserver nie selbst.")
+	}
+	where := ""
+	if pn.Root != "" {
+		where = " Ihre Daten unter " + pn.Root + " kommen mit."
+	}
+	out.Notes = append(out.Notes, fmt.Sprintf("Panel mit %s: Panel, Wings und alle Spielserver ziehen zusammen um.%s Die Spielserver startest du danach im Panel; Wings legt ihre Container drüben neu an und lädt dabei ihre Images.", plural(len(pn.Servers), "einem Spielserver", "Spielservern"), where))
+	if len(noPorts) > 0 {
+		out.Notes = append(out.Notes, "Für "+strings.Join(noPorts, ", ")+" kennt HostDeck die Ports nicht, weil es gerade keinen Container gibt. Prüfe im Panel unter Allocations, ob sie drüben frei sind.")
+	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// managesHere meldet, ob der Container die Spielserver des Projekts anlegt
+// (Wings): Dass er Docker braucht, ist dann klar.
+func managesHere(inv *inventory.Inventory, ip *inventory.Project, key string) bool {
+	for _, k := range ip.Managed {
+		if m := inv.ManagedServer(k); m != nil && m.Manager == key {
+			return true
+		}
+	}
+	return false
 }
