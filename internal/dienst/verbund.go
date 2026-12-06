@@ -55,6 +55,9 @@ type Servers interface {
 	Update(ctx context.Context, name string) (string, error)
 	// Key ist der Fingerabdruck des Schlüssels dieses Hauptservers.
 	Key() string
+	// Open schickt einen internen Auftrag ohne Zeitgrenze und gibt die
+	// Antwort zum Lesen zurück (Projekt verschieben).
+	Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error)
 }
 
 // PairRequest ist ein Koppeln im Browser.

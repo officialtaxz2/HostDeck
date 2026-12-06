@@ -31,6 +31,23 @@ Wegwerf-Passwörter erzeugt `start.sh` in `labor/lauf/` (nicht im Repo): `root-a
 Docker Hub antwortet aus Cloud-Umgebungen oft mit 429. Die Beispielprojekte laden deshalb von
 `public.ecr.aws/docker/library`, CoreDNS und Pebble von `mirror.gcr.io` und `ghcr.io`.
 
+## Mehrere Server (dritter Server)
+
+Für Koppeln und Projekt verschieben braucht das Labor bis zu drei Server: `alt` als Hauptserver, `neu` und
+`dritt` (10.77.0.30, Debian 13 wie `neu`) als Nebenserver.
+
+```bash
+LAB_DRITT=1 labor/start.sh                  # dazu dritt starten (danach startet start.sh ihn immer mit)
+labor/nebenserver.sh neu   [hostdeck-datei]  # Docker, Caddy (geordnet, Zertifikate vom Labor) und HostDeck
+labor/nebenserver.sh dritt [hostdeck-datei]
+node labor/browser/koppeln.js neu 10.77.0.20  # mit root-Passwort an alt koppeln, wie im Leitstand
+node labor/browser/koppeln.js dritt 10.77.0.30
+```
+
+`start.sh` gibt jedem neu angelegten Server eine eigene Rechner-Kennung und eigene SSH-Schlüssel. Ohne das
+wären `neu` und `dritt` (aus demselben Image) für HostDeck derselbe Rechner, und Koppeln des einen
+ersetzte den anderen in der Liste.
+
 ## Beispielprojekte auf alt
 
 `labor/alt/einrichten.sh` legt sie an (mehrfach aufrufbar):

@@ -1,0 +1,125 @@
+package restore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+)
+
+// Für „Projekt verschieben“: eine Fassung von Projekten ohne Rückfrage
+// entfernen, auf dem Ziel (die Kopie, die der Umzug zurückgespielt hat)
+// wie auf der Quelle (die alte Fassung nach Abschließen). rec nennt, was
+// dazugehört; StateDir ist das Arbeitsverzeichnis des Umzugs.
+
+// WipePlan nennt, was Wipe löschen würde, und was liegen bleibt (mit Grund).
+func (p *Probe) WipePlan(ctx context.Context, rec *Record) (remove, keep []string) {
+	r := p.collect(ctx, rec)
+	for _, n := range r.projects {
+		remove = append(remove, "Projekt "+n+" mit Containern, Netzen und Volumes")
+	}
+	for _, v := range r.volumes {
+		remove = append(remove, "Volume "+v)
+	}
+	dirs, kept := splitUsed(r)
+	for _, d := range dirs {
+		remove = append(remove, "Ordner "+d)
+	}
+	if len(r.images) > 0 {
+		word := "Images"
+		if len(r.images) == 1 {
+			word = "Image"
+		}
+		remove = append(remove, fmt.Sprintf("%d %s (außer solchen, die noch ein anderer Container braucht)", len(r.images), word))
+	}
+	keep = append(append(keep, r.kept...), kept...)
+	return remove, keep
+}
+
+// splitUsed trennt die Ordner, die ein Container außerhalb der Projekte
+// nutzt: Die bleiben liegen.
+func splitUsed(r removal) (dirs, kept []string) {
+	if len(r.users) == 0 {
+		return r.dirs, nil
+	}
+	for _, d := range r.dirs {
+		kept = append(kept, d+" (genutzt von "+strings.Join(r.users, ", ")+")")
+	}
+	return nil, kept
+}
+
+// Wipe entfernt, was rec nennt, ohne zu fragen. Container außerhalb der
+// Projekte fasst es nie an; nutzen sie Ordner der Fassung, bleiben die
+// Ordner liegen.
+func (p *Probe) Wipe(ctx context.Context, rec *Record) error {
+	r := p.collect(ctx, rec)
+	var errs []string
+	fail := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		errs = append(errs, msg)
+		p.printf("  ✗ %s\n", msg)
+	}
+	rm := p.RemoveAll
+	if rm == nil {
+		rm = os.RemoveAll
+	}
+	for _, name := range r.projects {
+		if err := p.Docker.ComposeDown(ctx, name); err != nil {
+			fail("%s: %v", name, err)
+			continue
+		}
+		vols, _ := p.Docker.ProjectVolumes(ctx, name)
+		for _, v := range vols {
+			if err := p.Docker.VolumeRemove(ctx, v); err != nil {
+				fail("Volume %s: %v", v, err)
+			}
+		}
+		p.printf("  ✓ %s entfernt\n", name)
+	}
+	for _, v := range r.volumes {
+		if err := p.Docker.VolumeRemove(ctx, v); err != nil {
+			fail("Volume %s: %v", v, err)
+		}
+	}
+	dirs, kept := splitUsed(r)
+	for _, d := range dirs {
+		if err := rm(d); err != nil {
+			fail("Ordner %s: %v", d, err)
+		}
+	}
+	if len(dirs) > 0 {
+		p.printf("  ✓ %d Ordner gelöscht\n", len(dirs))
+	}
+	for _, k := range append(append([]string(nil), r.kept...), kept...) {
+		p.printf("  Bleibt liegen: %s\n", k)
+	}
+	inUse := 0
+	for _, im := range r.images {
+		if p.Docker.ImageRemove(ctx, im) != nil {
+			inUse++
+		}
+	}
+	if len(r.images) > 0 {
+		p.printf("  ✓ Images gelöscht")
+		if inUse > 0 {
+			p.printf(" (%d bleiben, ein anderer Container braucht sie)", inUse)
+		}
+		p.printf("\n")
+	}
+	if p.UserStoppedFile != "" && len(r.stopped) > 0 {
+		m := betrieb.LoadStopped(p.UserStoppedFile)
+		for _, n := range r.stopped {
+			delete(m, n)
+		}
+		if err := betrieb.SaveStopped(p.UserStoppedFile, m); err != nil {
+			fail("gestoppt.json: %v", err)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}

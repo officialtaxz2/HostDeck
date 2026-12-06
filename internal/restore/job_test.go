@@ -587,6 +587,18 @@ func TestRestoreImageOhneNamenContainerd(t *testing.T) {
 		t.Fatalf("Docker: %q", e.docker.calls)
 	}
 
+	// Docker ohne containerd-Speicher (etwa 26 aus Debian) nennt nur den
+	// Namen, und die alte ID gibt es hier nicht (im Prüflabor gefunden).
+	e3 := newJobEnv(t, "falsch", "richtig", "ja")
+	e3.docker.loadIDs = []string{"shop-web:gebaut"}
+	e3.docker.tagOnly = "shop-web:gebaut"
+	if code := e3.job.Run(context.Background()); code != ExitOK {
+		t.Fatalf("Exit %d:\n%s", code, e3.out)
+	}
+	if !slices.Contains(e3.docker.calls, "tag shop-web:gebaut shop-web:lokal") {
+		t.Fatalf("Docker: %q", e3.docker.calls)
+	}
+
 	// Meldet docker load nichts, gilt weiter die alte ID.
 	e2 := newJobEnv(t, "falsch", "richtig", "ja")
 	e2.docker.tagOnly = "sha256:bbb"
@@ -597,7 +609,7 @@ func TestRestoreImageOhneNamenContainerd(t *testing.T) {
 
 func TestLoadedIDs(t *testing.T) {
 	out := "Loaded image: alpine:latest\nLoaded image ID: sha256:abc\n\nLoaded image ID: sha256:def\n"
-	if got := loadedIDs([]byte(out)); !slices.Equal(got, []string{"sha256:abc", "sha256:def"}) {
+	if got := loadedIDs([]byte(out)); !slices.Equal(got, []string{"sha256:abc", "sha256:def", "alpine:latest"}) {
 		t.Fatalf("%q", got)
 	}
 }

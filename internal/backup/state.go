@@ -128,6 +128,19 @@ func StartRecorded(ctx context.Context, d Docker, s *StopState, out io.Writer, s
 	return startRecorded(ctx, d, s, s.Entries(), out, settle)
 }
 
+// StartRun startet nur die Container, die der Lauf run gestoppt hat
+// (Projekt verschieben: die Quelle startet wieder, wenn der Umzug nicht
+// zu Ende kommt).
+func StartRun(ctx context.Context, d Docker, s *StopState, run string, out io.Writer, settle time.Duration) (notRunning []string) {
+	var es []StopEntry
+	for _, e := range s.Entries() {
+		if e.Run == run {
+			es = append(es, e)
+		}
+	}
+	return startRecorded(ctx, d, s, es, out, settle)
+}
+
 // Interrupted sind die Einträge eines abgebrochenen Laufs, also alle außer
 // denen, die nach einem letzten Lauf absichtlich aus bleiben.
 func (s *StopState) Interrupted() []StopEntry {

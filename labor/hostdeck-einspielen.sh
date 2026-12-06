@@ -2,7 +2,7 @@
 # Spielt eine HostDeck-Datei auf einem Labor-Server ein und richtet sie ein (beim
 # ersten Mal mit Leitstand-Passwort, Backup-Passwort und Freischaltung unter
 # hostdeck.beispiel.test).
-#   labor/hostdeck-einspielen.sh <alt|neu> <hostdeck-datei>
+#   labor/hostdeck-einspielen.sh <alt|neu|dritt> <hostdeck-datei>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 LAUF=$HERE/lauf

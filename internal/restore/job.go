@@ -1331,8 +1331,12 @@ func (j *Job) loadImage(ctx context.Context, im Image) ([]string, error) {
 	// Die ID hier merken: docker load nennt bei Images mit Namen oft nur
 	// den Namen.
 	var here []string
-	for _, id := range loaded {
-		if j.Docker.ImageExists(ctx, id) {
+	for _, ref := range loaded {
+		if strings.HasPrefix(ref, "sha256:") {
+			if j.Docker.ImageExists(ctx, ref) {
+				here = append(here, ref)
+			}
+		} else if id := j.Docker.ImageID(ctx, ref); id != "" && !slices.Contains(here, id) {
 			here = append(here, id)
 		}
 	}

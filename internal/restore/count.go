@@ -193,7 +193,9 @@ func (p *pgCounter) Counts() Counts { return p.counts }
 
 // mysqlCounter versteht die Ausgabe von mysqldump mit erweiterten INSERTs:
 // „USE `db`;“ wechselt die Datenbank, jede Klammer auf oberster Ebene nach
-// „INSERT INTO `t` VALUES “ ist eine Zeile.
+// „INSERT INTO `t` VALUES “ ist eine Zeile. Neuere mariadb-dump schreiben
+// nach VALUES einen Zeilenumbruch und jede Zeile der Tabelle auf eine
+// eigene Zeile („(…),“).
 type mysqlCounter struct {
 	counts Counts
 	db     string
@@ -203,6 +205,7 @@ type mysqlCounter struct {
 	depth  int
 	quote  byte // ' oder ", 0 außerhalb
 	escape bool
+	last   byte // letztes Zeichen auf oberster Ebene (ohne Leerraum)
 }
 
 var mysqlSystemDBs = map[string]bool{"mysql": true, "sys": true, "performance_schema": true, "information_schema": true}
@@ -214,22 +217,36 @@ func (m *mysqlCounter) Write(b []byte) (int, error) {
 			continue
 		}
 		if c == '\n' {
-			m.lineDone()
+			if !m.insert(" VALUES") {
+				m.lineDone()
+			}
 			continue
 		}
 		if len(m.head) < maxHead {
 			m.head = append(m.head, c)
 		}
-		if c == ' ' && bytes.HasPrefix(m.head, []byte("INSERT INTO `")) && bytes.HasSuffix(m.head, []byte(" VALUES ")) {
-			t := string(m.head[len("INSERT INTO `") : len(m.head)-len(" VALUES ")])
-			if i := strings.LastIndexByte(t, '`'); i >= 0 {
-				m.table = strings.ReplaceAll(t[:i], "``", "`")
-				m.depth, m.quote, m.escape = 0, 0, false
-				m.head = m.head[:0]
-			}
+		if c == ' ' {
+			m.insert(" VALUES ")
 		}
 	}
 	return len(b), nil
+}
+
+// insert beginnt den VALUES-Teil, wenn die Zeile bis hier „INSERT INTO
+// `t`“ und dann end ist.
+func (m *mysqlCounter) insert(end string) bool {
+	if !bytes.HasPrefix(m.head, []byte("INSERT INTO `")) || !bytes.HasSuffix(m.head, []byte(end)) {
+		return false
+	}
+	t := string(m.head[len("INSERT INTO `") : len(m.head)-len(end)])
+	i := strings.LastIndexByte(t, '`')
+	if i < 0 {
+		return false
+	}
+	m.table = strings.ReplaceAll(t[:i], "``", "`")
+	m.depth, m.quote, m.escape, m.last = 0, 0, false, ','
+	m.head = m.head[:0]
+	return true
 }
 
 func (m *mysqlCounter) values(c byte) {
@@ -252,10 +269,19 @@ func (m *mysqlCounter) values(c byte) {
 		m.depth++
 	case c == ')':
 		m.depth--
+		if m.depth == 0 {
+			m.last = ')'
+		}
 	case c == ';' && m.depth == 0:
 		m.table = ""
 	case c == '\n' && m.depth == 0:
-		m.table = ""
+		// Nach „,“ (oder gleich nach VALUES) geht die Liste auf der
+		// nächsten Zeile weiter; sonst ist der Befehl zu Ende.
+		if m.last != ',' {
+			m.table = ""
+		}
+	case m.depth == 0 && c != ' ' && c != '\t' && c != '\r':
+		m.last = c
 	}
 }
 

@@ -86,6 +86,29 @@ func TestMysqlCounter(t *testing.T) {
 	}
 }
 
+// Neuere mariadb-dump (11.x) schreiben jede Zeile der Tabelle auf eine
+// eigene Zeile; gefunden im Prüflabor (3000 Zeilen, gezählt 0).
+const myDumpZeilen = "USE `shop`;\n" +
+	"LOCK TABLES `probe` WRITE;\n" +
+	"INSERT INTO `probe` VALUES\n" +
+	"(1,'a\\'),(b'),\n" +
+	"(2,'zwei\\nzeilen'),\n" +
+	"(3,NULL);\n" +
+	"UNLOCK TABLES;\n" +
+	"INSERT INTO `leer` VALUES (1,'x'),(2,'y');\n" +
+	"(9,'gehört zu nichts')\n"
+
+func TestMysqlCounterZeileJeZeile(t *testing.T) {
+	want := Counts{"shop/probe": 3, "shop/leer": 2}
+	for _, n := range []int{1, 3, len(myDumpZeilen)} {
+		c := NewDumpCounter("mariadb")
+		feed(c, myDumpZeilen, n)
+		if got := c.Counts(); !reflect.DeepEqual(got, want) {
+			t.Errorf("Stücke %d: %v, erwartet %v", n, got, want)
+		}
+	}
+}
+
 func TestCountsDiff(t *testing.T) {
 	want := Counts{"a/x": 3, "a/leer": 0, "a/weg": 2}
 	got := Counts{"a/x": 3, "a/neu": 0}

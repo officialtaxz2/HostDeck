@@ -288,6 +288,38 @@ dem Namen des Servers und lässt sich nach Server filtern. Die Glocke und „Bra
 Warnungen aller Server. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
 Server.
 
+**Projekte verschieben:** Jedes Compose-Projekt lässt sich von einem Server auf einen anderen
+verschieben, nur wenn du es anstößt: unter **Projekte** im Menü „…“ einer Zeile mit **Auf anderen Server
+verschieben …**, für mehrere auf einmal über die Auswahl (**Verschieben …**) oder in der Übersicht, indem
+du ein Projekt auf die Spalte eines anderen Servers ziehst. Zuerst kommt immer die Vorschau. Sie prüft
+Platz (Daten und für die Dauer des Umzugs ihre Kopie), Arbeitsspeicher, Prozessorart, Docker, freie
+Ports, Namen von Ordnern, Volumes und Containern auf dem Ziel und Caddy für die Domains. Sie nennt
+Projekte, die mit den gewählten zusammenhängen (gemeinsames Netz, Volume oder Ordner) und bietet an,
+sie mitzunehmen. Sie schätzt die Pause, zeigt für jede Domain, wohin der DNS-Eintrag zeigt und wie lange
+er gilt (TTL; am besten am Tag vorher auf 300 Sekunden stellen), und sagt, was sich nach außen ändert:
+Wer direkt über einen Port verbindet (etwa Spieler), erreicht das Projekt unter der neuen Adresse, und
+Verbindungen nach außen kommen von dort (Allowlists, SPF).
+
+**Jetzt verschieben** sperrt beide Server (kein Backup, kein Aktualisieren währenddessen), hält die
+Projekte auf der Quelle an, sichert Datenbanken zusätzlich als Dump und schickt Ordner, Volumes, Dumps
+und Images als einen Strom über den Hauptserver zum Ziel, verschlüsselt mit einem Passwort nur für
+diesen Umzug. Auf dem Ziel spielt HostDeck alles zurück, prüft die Zeilen der Datenbanken, startet die
+Projekte, legt die Domains in Caddy samt ihren Zertifikaten an und öffnet Ports, die HostDeck dort
+geschlossen hielt. Danach bleibt die alte Fassung auf der Quelle angehalten liegen (sie startet auch
+nach einem Neustart nicht von selbst), und Caddy dort leitet die Domains zum Ziel weiter. Du stellst nur
+noch den DNS-Eintrag um. HostDeck prüft ihn beim zuständigen Nameserver und schaltet die Weiterleitung
+ab, wenn die alte Adresse abgelaufen ist (TTL ab der Umstellung). Geht unterwegs etwas schief, entfernt
+HostDeck die halbe Kopie und startet die Projekte auf der Quelle sofort wieder. Meldet sich der
+Hauptserver zehn Minuten lang nicht oder startet HostDeck auf Quelle oder Ziel mitten im Umzug neu, tun
+Quelle und Ziel das von selbst.
+
+Die Übersicht zeigt unter „Umzüge zwischen Servern“ jeden Umzug mit Ablauf und DNS-Stand. **Zurück …**
+hält die neue Fassung an und startet die alte wieder; was die Projekte seit dem Umzug geschrieben haben,
+ist dann nicht dabei. **Abschließen …** löscht nach einer Vorschau die Fassung, die nicht mehr läuft,
+und die Arbeitsdateien des Umzugs (unter `/var/lib/hostdeck/verschieben/`); nach sieben Tagen erinnert
+HostDeck daran. Dein Backup-Passwort braucht ein Umzug nicht, und Backups bleiben, wie sie sind. Ein
+Panel mit Spielservern zieht nur als Ganzes um (Etappe 4); einzeln verschieben lässt es sich nicht.
+
 **Koppeln mit Passwort** (der Normalfall): **Server › Server hinzufügen**, Name (Kleinbuchstaben,
 Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Servers, dann **Koppeln**
 und mit dem Leitstand-Passwort bestätigen. HostDeck meldet sich einmal per SSH an, zeigt den

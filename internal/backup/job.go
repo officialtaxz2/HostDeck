@@ -76,10 +76,26 @@ type Job struct {
 	// UserStopped liefert, was du im Leitstand gestoppt hast (Name →
 	// Zeitpunkt). Es kommt in lauf.json; nil: nichts.
 	UserStopped func() map[string]time.Time
+	// Move macht den Lauf zum Datenteil von „Projekt verschieben“.
+	Move *MoveRun
+	// LastRun ist nach Run die Kennung des Laufs.
+	LastRun string
 
 	Now func() time.Time
 	// Für Tests.
 	StopTimeout, StartWait, Settle, Poll time.Duration
+}
+
+// MoveRun macht aus einem Lauf den Datenteil von „Projekt verschieben“:
+// Die Auswahl kommt mit (nur die Projekte, die umziehen, mit allen Daten),
+// Bericht und Lauf-Datei liegen in Dir statt im Ergebnisordner, der Lauf
+// steht nicht im Verlauf der Backups, das Repository ist neu und wird hier
+// nicht gelesen (das Ziel prüft es beim Zurückspielen), jeder Snapshot
+// liest ohne Vorgänger, und die gestoppten Container bleiben als
+// unterbrochen vermerkt, bis der Aufrufer sie freigibt (Runner.Hold).
+type MoveRun struct {
+	Manifest *manifest.Manifest
+	Dir      string
 }
 
 // Exit-Codes von Job.Run.
@@ -104,7 +120,10 @@ func StopStatePath(stateDir string) string { return filepath.Join(stateDir, "ges
 // Run führt den Lauf aus und gibt den Exit-Code zurück.
 func (j *Job) Run(ctx context.Context) int {
 	runID := j.now().Format("20060102-150405")
-	if j.PlanOnly {
+	j.LastRun = runID
+	if j.Move != nil {
+		j.printf("Daten für den Umzug: Lauf %s, danach bleiben die Projekte hier aus\n", runID)
+	} else if j.PlanOnly {
 		j.printf("hostdeck backup --plan: Probelauf, es wird nichts gestoppt und nichts gesendet\n")
 	} else if j.Final {
 		j.printf("hostdeck backup --letzter-lauf: Lauf %s, danach bleiben die Dienste aus\n", runID)
@@ -144,7 +163,13 @@ func (j *Job) Run(ctx context.Context) int {
 			return ExitBlocked
 		}
 	}
-	if err := j.repository(ctx); err != nil {
+	if j.Move != nil {
+		if err := j.Repo.Init(ctx); err != nil {
+			j.printf("  ✗ Repository für den Umzug: %v\n", err)
+			return ExitBlocked
+		}
+		j.printf("  ✓ Repository für den Umzug angelegt (eigenes Zufallspasswort, nur für diesen Umzug)\n")
+	} else if err := j.repository(ctx); err != nil {
 		j.printf("  ✗ %v\n", err)
 		return ExitBlocked
 	}
@@ -163,14 +188,17 @@ func (j *Job) Run(ctx context.Context) int {
 	r := &Runner{
 		Plan: plan, RunID: runID, Docker: j.Docker, Store: j.Repo, Input: j.Input, State: state,
 		Out: j.Out, Self: j.Self, Platform: j.Platform, Now: j.Now, Exclude: j.Exclude,
+		NoParent: j.Move != nil, Hold: j.Move != nil,
 		StopTimeout: j.StopTimeout, StartWait: j.StartWait, Settle: j.Settle, Poll: j.Poll,
 	}
 	res := r.Run(ctx)
 
-	rep := &Report{Plan: plan, Result: res, Version: j.Version, Where: j.Where}
+	rep := &Report{Plan: plan, Result: res, Version: j.Version, Where: j.Where, Moving: j.Move != nil}
 	if res.OK() {
 		rep.Missing = Missing(plan, res)
-		if len(rep.Missing) == 0 {
+		if len(rep.Missing) == 0 && j.Move != nil {
+			rep.Check = CheckResult{Subset: "auf dem Ziel", OK: true}
+		} else if len(rep.Missing) == 0 {
 			rep.Check = j.check(ctx)
 		}
 	}
@@ -196,11 +224,17 @@ func (j *Job) Run(ctx context.Context) int {
 			body = rep.Text()
 		}
 	}
-	if err := outdir.WritePrivate(filepath.Join(j.ResultDir, "backup-bericht.txt"), body); err != nil {
+	reportDir := j.ResultDir
+	if j.Move != nil {
+		reportDir = j.Move.Dir
+	}
+	if err := outdir.WritePrivate(filepath.Join(reportDir, "backup-bericht.txt"), body); err != nil {
 		j.printf("Fehler: backup-bericht.txt: %v\n", err)
 	}
-	if err := runlog.Append(j.ResultDir, runEntry(plan, res, rep, j.Target)); err != nil {
-		j.printf("Hinweis: %s nicht aktualisiert: %v\n", runlog.File, err)
+	if j.Move == nil {
+		if err := runlog.Append(j.ResultDir, runEntry(plan, res, rep, j.Target)); err != nil {
+			j.printf("Hinweis: %s nicht aktualisiert: %v\n", runlog.File, err)
+		}
 	}
 	if j.SendReport != nil {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -211,7 +245,9 @@ func (j *Job) Run(ctx context.Context) int {
 	}
 	j.printf("\n")
 	rep.Summary(j.Out)
-	j.printf("Bericht: %s\n", filepath.Join(j.ResultDir, "backup-bericht.txt"))
+	if j.Move == nil {
+		j.printf("Bericht: %s\n", filepath.Join(j.ResultDir, "backup-bericht.txt"))
+	}
 	if !rep.Valid {
 		return ExitFailed
 	}
@@ -240,6 +276,9 @@ func (j *Job) precheck(ctx context.Context) (*manifest.Manifest, *inventory.Inve
 	}
 	pass := func(format string, args ...any) { j.printf("  ✓ "+format+"\n", args...) }
 
+	if j.Move != nil {
+		return j.movePrecheck(ctx, pass, fail, &ok)
+	}
 	mPath := filepath.Join(j.ResultDir, "manifest.yaml")
 	f, err := os.Open(mPath)
 	if err != nil {
@@ -279,6 +318,17 @@ func (j *Job) precheck(ctx context.Context) (*manifest.Manifest, *inventory.Inve
 		pass("Server passt zu deiner Auswahl")
 	}
 
+	j.stoppedBefore(fail)
+	plan := j.buildPlan(m, inv)
+	for _, p := range plan.Problems {
+		fail("%s", p)
+	}
+	return m, inv, plan, ok
+}
+
+// stoppedBefore meldet Container, die ein früherer Lauf gestoppt und nicht
+// wieder gestartet hat.
+func (j *Job) stoppedBefore(fail func(string, ...any)) {
 	if st, err := LoadStopState(StopStatePath(j.StateDir)); err != nil {
 		fail("Liste der gestoppten Container: %v", err)
 	} else if e := st.Entries(); len(e) > 0 {
@@ -288,19 +338,45 @@ func (j *Job) precheck(ctx context.Context) (*manifest.Manifest, *inventory.Inve
 		}
 		fail("Ein früherer Lauf hat %s gestoppt und nicht wieder gestartet. %s", list(names, 5), j.pick("Erst am Server sudo hostdeck dienste-starten, dann neu starten.", "Erst hostdeck dienste-starten, dann neu starten."))
 	}
+}
 
+func (j *Job) buildPlan(m *manifest.Manifest, inv *inventory.Inventory) *Plan {
 	if stored, err := LoadInventory(filepath.Join(j.ResultDir, "inventory.json")); err == nil {
 		FillSizes(inv, stored)
 		if !stored.CreatedAt.IsZero() {
 			j.printf("    Größen vom letzten hostdeck discover (%s)\n", stored.CreatedAt.Local().Format("02.01.2006 15:04"))
 		}
 	}
+	return Build(m, inv, Options{Final: j.Final, Excludes: []string{j.StateDir}, Now: j.now()})
+}
 
-	plan := Build(m, inv, Options{Final: j.Final, Excludes: []string{j.StateDir}, Now: j.now()})
+// movePrecheck ist die Vorprüfung beim Verschieben: Die Auswahl steht fest,
+// nur die umziehenden Projekte sind darin; ein Abgleich mit dem ganzen
+// Server entfällt.
+func (j *Job) movePrecheck(ctx context.Context, pass, fail func(string, ...any), ok *bool) (*manifest.Manifest, *inventory.Inventory, *Plan, bool) {
+	m := j.Move.Manifest
+	if m == nil || len(m.Projects) == 0 {
+		fail("Kein Projekt zum Verschieben angegeben")
+		return nil, nil, nil, false
+	}
+	pass("Umziehen: %s", strings.Join(sortedKeys(m.Projects), ", "))
+	j.printf("    Server wird frisch erfasst …\n")
+	inv, err := j.Discover(ctx)
+	if err != nil {
+		fail("Erfassen des Servers: %v", err)
+		return m, nil, nil, false
+	}
+	for name := range m.Projects {
+		if inv.Project("project:"+name) == nil {
+			fail("Das Projekt %s gibt es auf diesem Server nicht mehr", name)
+		}
+	}
+	j.stoppedBefore(fail)
+	plan := j.buildPlan(m, inv)
 	for _, p := range plan.Problems {
 		fail("%s", p)
 	}
-	return m, inv, plan, ok
+	return m, inv, plan, *ok
 }
 
 func list(keys []string, max int) string {
@@ -576,7 +652,11 @@ type RunSnapshot struct {
 // writeRun legt lauf.json, Manifest, Inventar und Bericht in einen eigenen
 // Ordner, der als letzter Snapshot des Laufs gesichert wird.
 func (j *Job) writeRun(runID string, m *manifest.Manifest, inv *inventory.Inventory, p *Plan, res *Result, rep *Report, body []byte) (string, error) {
-	dir := filepath.Join(j.StateDir, "laeufe", runID)
+	base := j.StateDir
+	if j.Move != nil {
+		base = j.Move.Dir
+	}
+	dir := filepath.Join(base, "laeufe", runID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

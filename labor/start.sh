@@ -7,6 +7,7 @@
 #   labor/start.sh            alles starten (Images nur bauen, wenn sie fehlen)
 #   LAB_REBUILD=1 labor/start.sh   Images neu bauen
 #   LAB_HOSTDECK=/pfad/hostdeck labor/start.sh   diese HostDeck-Datei einspielen (sonst go build)
+#   LAB_DRITT=1 labor/start.sh   dazu einen dritten Server dritt (wie neu), etwa zum Verschieben
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -125,11 +126,22 @@ server() { # name ip image
     --tmpfs /srv/daten:size=64m \
     -v "hostdecklab-$name-docker:/var/lib/docker" -v "hostdecklab-$name-containerd:/var/lib/containerd" \
     "hostdecklab-$img" >/dev/null
+  # Eigene Rechner-Kennung und eigene SSH-Schlüssel: Server aus demselben
+  # Image wären sonst für HostDeck derselbe Rechner (Koppeln ersetzt dann
+  # den älteren Eintrag).
+  for i in $(seq 1 30); do docker exec "hostdecklab-$name" test -s /etc/machine-id 2>/dev/null && break; sleep 1; done
+  docker exec "hostdecklab-$name" bash -c 'tr -d - < /proc/sys/kernel/random/uuid > /etc/machine-id; [ -L /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null; rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/null; systemctl restart ssh 2>/dev/null || systemctl restart sshd'
 }
+SERVERS="alt neu"
 say "Server alt ($SUB.10) und neu ($SUB.20)"
 server alt "$SUB.10" alt
 server neu "$SUB.20" neu
-for n in alt neu; do
+if [[ -n "${LAB_DRITT:-}" ]] || docker container inspect hostdecklab-dritt >/dev/null 2>&1; then
+  say "Server dritt ($SUB.30)"
+  server dritt "$SUB.30" neu
+  SERVERS="alt neu dritt"
+fi
+for n in $SERVERS; do
   for i in $(seq 1 60); do
     s=$(docker exec "hostdecklab-$n" systemctl is-system-running 2>/dev/null || true)
     [[ "$s" == running || "$s" == degraded ]] && break
@@ -139,7 +151,7 @@ for n in alt neu; do
 done
 
 # Gemeinsam: Wurzel von Pebble vertrauen, Proxy (falls nötig), root-Passwort.
-for n in alt neu; do
+for n in $SERVERS; do
   docker cp "$LAUF/labor-ca.pem" "hostdecklab-$n:/usr/local/share/ca-certificates/labor-ca.crt"
   docker exec "hostdecklab-$n" update-ca-certificates >/dev/null 2>&1
   [[ -f "$LAUF/root-$n" ]] || openssl rand -base64 18 | tr -d '/+=' > "$LAUF/root-$n"

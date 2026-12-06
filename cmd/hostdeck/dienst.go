@@ -336,6 +336,14 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		d.Access = p
 		recoverCaddy(ctx, p, d, stdout)
 	}
+	// Projekt verschieben: jeder Server kann Quelle und Ziel sein; den
+	// Umzug führt der Hauptserver (verschiebungen.json).
+	shifter := &projectShifter{Data: *data, Result: *result, Socket: *dockerSocket, Domains: dms, Containers: cont}
+	if sec, ok := d.Security.(*sicherheit.Service); ok {
+		shifter.Security = sec
+	}
+	d.Shift = shifter
+	d.ShiftFile = filepath.Join(*data, "verschiebungen.json")
 	moves, _ := d.Moves.(*serverMoves)
 	withVerbund(ctx, d, *data, notify, moves, log)
 	go tidyBench(ctx, bench, d, stdout)

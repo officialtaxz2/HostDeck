@@ -87,6 +87,9 @@ var localOnly = []string{
 	"/api/versionshinweis",
 	"/api/umzug",
 	"/api/server",
+	// Projekte verschieben führt der Hauptserver; er spricht selbst mit
+	// Quelle und Ziel.
+	"/api/verschieben",
 	InternalPrefix,
 	// Geräte und ntfy gibt der Hauptserver an alle weiter; einzeln je
 	// Server eingerichtet liefen sie auseinander. Der Herzschlag gilt je

@@ -454,8 +454,12 @@ func decisionWord(s string) string {
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(1 << 20)
-		if r.URL.Path == web.UploadPath {
+		switch r.URL.Path {
+		case web.UploadPath:
 			limit = web.MaxUpload
+		case IntakePath:
+			// Der Datenstrom eines Umzugs: so groß wie die Projekte.
+			limit = 1 << 50
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
