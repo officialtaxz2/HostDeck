@@ -180,15 +180,22 @@ func (c *CLI) Load(ctx context.Context, r io.Reader) ([]string, error) {
 	return loadedIDs(out), err
 }
 
-// loadedIDs liest „Loaded image ID: sha256:…“ aus der Ausgabe von docker load.
+// loadedIDs liest aus der Ausgabe von docker load, worunter das Image hier
+// liegt: „Loaded image ID: sha256:…“ (Images ohne Namen) und, danach,
+// „Loaded image: name“. Ein Docker ohne containerd-Speicher nennt für ein
+// Image mit Namen nur den Namen, und die ID vom alten Server (mit
+// containerd-Speicher) gibt es hier nicht.
 func loadedIDs(out []byte) []string {
-	var ids []string
+	var ids, names []string
 	for _, l := range strings.Split(string(out), "\n") {
-		if id, ok := strings.CutPrefix(strings.TrimSpace(l), "Loaded image ID: "); ok && id != "" {
+		l = strings.TrimSpace(l)
+		if id, ok := strings.CutPrefix(l, "Loaded image ID: "); ok && id != "" {
 			ids = append(ids, id)
+		} else if n, ok := strings.CutPrefix(l, "Loaded image: "); ok && n != "" {
+			names = append(names, n)
 		}
 	}
-	return ids
+	return append(ids, names...)
 }
 
 func (c *CLI) Tag(ctx context.Context, id, ref string) error {

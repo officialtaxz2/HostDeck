@@ -310,7 +310,8 @@ nach einem Neustart nicht von selbst), und Caddy dort leitet die Domains zum Zie
 noch den DNS-Eintrag um. HostDeck prüft ihn beim zuständigen Nameserver und schaltet die Weiterleitung
 ab, wenn die alte Adresse abgelaufen ist (TTL ab der Umstellung). Geht unterwegs etwas schief, entfernt
 HostDeck die halbe Kopie und startet die Projekte auf der Quelle sofort wieder. Meldet sich der
-Hauptserver zehn Minuten lang nicht, tun Quelle und Ziel das von selbst.
+Hauptserver zehn Minuten lang nicht oder startet HostDeck auf Quelle oder Ziel mitten im Umzug neu, tun
+Quelle und Ziel das von selbst.
 
 Die Übersicht zeigt unter „Umzüge zwischen Servern“ jeden Umzug mit Ablauf und DNS-Stand. **Zurück …**
 hält die neue Fassung an und startet die alte wieder; was die Projekte seit dem Umzug geschrieben haben,

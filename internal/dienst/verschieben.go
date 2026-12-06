@@ -80,6 +80,9 @@ type Shifter interface {
 	Finish(ctx context.Context, id string, out io.Writer) error
 	// Expired: Der Hauptserver meldet sich nicht mehr.
 	Expired(id string, out io.Writer)
+	// Unfinished nennt die Umzüge, die hier mitten in einem Schritt stehen
+	// (Quelle packt oder hält an, Ziel empfängt oder hat ausgepackt).
+	Unfinished() []string
 }
 
 // ShiftSource beschreibt die Quelle für die Vorschau.
@@ -280,6 +283,41 @@ func (d *Dienst) watchLeases() {
 	}
 }
 
+// ShiftRecoverTries und ShiftRecoverWait: Wie oft und in welchem Abstand
+// recoverShifts die Laufsperre versucht.
+var (
+	ShiftRecoverTries = 40
+	ShiftRecoverWait  = 15 * time.Second
+)
+
+// recoverShifts: Ein Neustart dieses Dienstes nimmt die Sperren der Umzüge
+// mit, und ohne Sperre führt der Hauptserver einen halben Umzug nicht
+// weiter. Wie beim Ablauf der Sperre startet die Quelle die Projekte wieder,
+// und das Ziel hält seine Kopie an; das Entfernen übernimmt der Hauptserver.
+func (d *Dienst) recoverShifts(ctx context.Context) {
+	for _, id := range d.Shift.Unfinished() {
+		// Nach einem Update hält oft noch das Einrichten die Laufsperre.
+		var err error
+		for try := 0; ; try++ {
+			if err = d.takeLease(id, "Projekt verschieben: aufräumen"); err == nil || try >= ShiftRecoverTries {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(ShiftRecoverWait):
+			}
+		}
+		if err != nil {
+			d.logf("Projekt verschieben %s: nach dem Neustart nicht aufgeräumt (%v)", id, err)
+			continue
+		}
+		d.logf("Projekt verschieben %s: HostDeck wurde mitten im Umzug neu gestartet und räumt auf", id)
+		d.Shift.Expired(id, &logWriter{d: d})
+		d.dropLease(id)
+	}
+}
+
 // logWriter schreibt Ausgabe ins Log des Dienstes.
 type logWriter struct{ d *Dienst }
 
@@ -397,7 +435,7 @@ func (d *Dienst) handleShift(w http.ResponseWriter, r *http.Request) {
 	out.end(res, err)
 }
 
-var errNoLease = errors.New("dieser Umzug hält hier keine Sperre (mehr); der Server hat ihn abgebrochen, weil sich der Hauptserver zu lange nicht gemeldet hat")
+var errNoLease = errors.New("dieser Umzug hält hier keine Sperre (mehr): Der Hauptserver hat sich zu lange nicht gemeldet, oder HostDeck wurde hier neu gestartet; der Server hat aufgeräumt")
 
 func (d *Dienst) shiftOp(ctx context.Context, req shiftReq, out io.Writer) (any, error) {
 	needID := func() error {

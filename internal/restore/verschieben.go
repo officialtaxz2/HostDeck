@@ -29,7 +29,11 @@ func (p *Probe) WipePlan(ctx context.Context, rec *Record) (remove, keep []strin
 		remove = append(remove, "Ordner "+d)
 	}
 	if len(r.images) > 0 {
-		remove = append(remove, fmt.Sprintf("%d Images (außer solchen, die noch ein anderer Container braucht)", len(r.images)))
+		word := "Images"
+		if len(r.images) == 1 {
+			word = "Image"
+		}
+		remove = append(remove, fmt.Sprintf("%d %s (außer solchen, die noch ein anderer Container braucht)", len(r.images), word))
 	}
 	keep = append(append(keep, r.kept...), kept...)
 	return remove, keep

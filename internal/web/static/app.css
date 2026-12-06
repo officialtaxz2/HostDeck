@@ -1662,7 +1662,7 @@ a.ls-kpi:focus-visible { outline: 3px solid var(--ac); outline-offset: 2px; }
 .ls-rbtn:hover { background: var(--hov); color: var(--ink); border-color: transparent; }
 .ls-rbtn[disabled] { opacity: .45; cursor: default; }
 .ls-rmenu-w { position: relative; }
-.ls-rmenu { min-width: 220px; text-align: left; }
+.ls-rmenu { min-width: 220px; width: max-content; max-width: calc(100vw - 16px); text-align: left; }
 .ls-rmenu .mi { text-decoration: none; font-size: 14px; }
 .ls-rmenu .mi svg { visibility: visible; color: var(--mut2); }
 .ls-rmenu .mi[disabled] { opacity: .5; cursor: default; }
@@ -2889,3 +2889,5 @@ ul.sh-dns { list-style: none; margin: 0; padding: 0; display: flex; flex-directi
 .vb-col-p li.sh-drag { cursor: grab; border-radius: 6px; }
 .vb-col-p li.sh-drag:hover { background: var(--hov); }
 .vb-col.sh-over { border-color: var(--ac); border-style: dashed; background: color-mix(in srgb, var(--ac) 6%, var(--sf)); }
+.sh-move .band { overflow-wrap: anywhere; }
+.ls-sec:has(.ls-rmenu) { position: relative; z-index: 30; }

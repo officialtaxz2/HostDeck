@@ -62,3 +62,51 @@ func TestSourceRecord(t *testing.T) {
 		t.Fatalf("%+v", rec)
 	}
 }
+
+// Nach einem Neustart des Dienstes räumt der Server nur Umzüge auf, die
+// mitten in einem Schritt standen.
+func TestUnfinished(t *testing.T) {
+	s := &projectShifter{Data: t.TempDir()}
+	states := []shiftState{
+		{ID: "20261206-120000-aaaaaa", Role: "quelle", Stage: srcPacking},
+		{ID: "20261206-120000-bbbbbb", Role: "quelle", Stage: srcReleased},
+		{ID: "20261206-120000-cccccc", Role: "ziel", Stage: dstReceiving},
+		{ID: "20261206-120000-dddddd", Role: "ziel", Stage: dstConfirmed},
+		{ID: "20261206-120000-eeeeee", Role: "quelle", Stage: srcResumed},
+	}
+	for i := range states {
+		if err := os.MkdirAll(s.dir(states[i].ID), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.save(&states[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(s.Data, shiftDirName, "kein-umzug"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Unfinished()
+	want := []string{"20261206-120000-aaaaaa", "20261206-120000-cccccc"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("Unfinished: %v, erwartet %v", got, want)
+	}
+}
+
+func TestMakeOwnedDirs(t *testing.T) {
+	home := t.TempDir()
+	uid, gid := os.Getuid(), os.Getgid()
+	d, err := makeOwnedDirs(home, []string{".local", "share", "caddy"}, uid, gid)
+	if err != nil || d != filepath.Join(home, ".local", "share", "caddy") {
+		t.Fatalf("%q %v", d, err)
+	}
+	if fi, err := os.Stat(d); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("Ordner: %v %v", fi, err)
+	}
+	// Ein Verweis an der Stelle eines Ordners wird nicht verfolgt.
+	if err := os.Symlink(t.TempDir(), filepath.Join(d, "certificates")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeOwnedDirs(d, []string{"certificates", "acme"}, uid, gid); err == nil {
+		t.Fatal("Verweis angenommen")
+	}
+}

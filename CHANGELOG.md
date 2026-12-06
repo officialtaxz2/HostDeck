@@ -26,6 +26,10 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   zurück, übernimmt Domains samt Zertifikat und öffnet geschlossene Ports, die Quelle leitet per Caddy
   weiter, bis der DNS-Eintrag umgestellt und abgelaufen ist. Zurück und Abschließen (Erinnerung nach
   sieben Tagen) mit Vorschau; scheitert ein Schritt, läuft das Projekt sofort wieder auf der Quelle.
+- **Behoben (Zurückspielen, auch beim Umzug):** Dumps neuerer MariaDB-Fassungen (eine Zeile der Tabelle je
+  Zeile im Dump) zählte HostDeck als leer und meldete danach „Tabellen weichen ab“. Ein Image, das ein
+  Server mit containerd-Speicher (Docker 29) gesichert hat, bekam auf einem Server mit älterem Docker
+  seine weiteren Namen nicht („No such image: sha256:…“).
 - **Backup-Passwort im Leitstand:** Unter Backup › Backup-Passwort zeigt der Leitstand das
   Passwort, nachdem du dein Leitstand-Passwort noch einmal eingegeben hast. Es bleibt eine Minute
   sichtbar, jedes Anzeigen steht im Protokoll und geht als Mitteilung hinaus. Anlegen und „notiert“

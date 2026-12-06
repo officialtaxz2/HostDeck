@@ -28,6 +28,9 @@ type Report struct {
 	Missing []string
 	Check   CheckResult
 	Valid   bool
+	// Moving: Teil von „Projekt verschieben“; bei einem Abbruch startet
+	// HostDeck die Dienste selbst wieder.
+	Moving bool
 }
 
 // Unreadable zählt die Dateien, die restic im entscheidenden Durchgang
@@ -211,7 +214,7 @@ func (r *Report) Summary(out io.Writer) {
 			fmt.Fprintf(out, "Im Panel gestoppt, HostDeck startet sie nicht selbst: %s. Starte sie dort wieder, wenn sie laufen sollen.\n", strings.Join(panel, ", "))
 		}
 	}
-	if res.Final && res.OK() {
+	if res.Final && res.OK() && !r.Moving {
 		fmt.Fprintf(out, "Die übernommenen Dienste bleiben aus. Brichst du den Umzug ab: hostdeck dienste-starten\n")
 		if a := r.Plan.AlwaysRestart(); len(a) > 0 {
 			fmt.Fprintf(out, "Achtung: Starte den alten Server nicht neu. Diese Container (restart: always) liefen sonst wieder: %s\n", strings.Join(a, ", "))

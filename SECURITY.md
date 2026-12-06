@@ -67,7 +67,8 @@ dort nicht auf der Platte. Jedes Paket trägt seine SHA-256 als Namen, das Ziel 
 Zeilen der Datenbanken. Was die Quelle zusätzlich schickt (Caddy-Dateien, Zertifikate), prüft das Ziel
 auf Dateinamen und Domains und legt Zertifikate nur an, wo noch keine liegen. Die Aufträge des Umzugs
 nimmt ein Server nur vom Hauptserver an und nur, solange dessen Sperre steht (zehn Minuten, jede
-Minute erneuert); läuft sie ab, startet die Quelle die Projekte wieder und das Ziel hält seine Kopie an.
+Minute erneuert); läuft sie ab oder startet HostDeck dort mitten im Umzug neu, startet die Quelle die
+Projekte wieder, und das Ziel entfernt eine halb empfangene Kopie oder hält eine ausgepackte an.
 
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der

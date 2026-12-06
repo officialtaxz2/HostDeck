@@ -2315,6 +2315,20 @@ window.hostdeckLeitstand = function (core) {
     size: (a, b) => b.size - a.size,
   };
   // Menü „…“ einer Zeile: dieselben Wege wie in der Schublade.
+  // placeMenu setzt ein Menü fest an seinen Knopf; unten am Fenster klappt
+  // es nach oben auf. Die Abschnitte (Unschärfe, Container-Abfragen) sind
+  // der Bezugsrahmen für position: fixed, nicht das Fenster: deshalb erst
+  // den Ursprung messen. Über die folgenden Abschnitte hebt es app.css
+  // (.ls-sec:has(.ls-rmenu)).
+  function placeMenu(btn, menu) {
+    if (!btn.isConnected) return;
+    Object.assign(menu.style, { position: 'fixed', left: '0px', top: '0px', right: 'auto' });
+    const r = btn.getBoundingClientRect(), o = menu.getBoundingClientRect(), mh = o.height, mw = o.width;
+    const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - 8 - mw));
+    const top = r.bottom + 6 + mh > window.innerHeight - 8 && r.top - 6 - mh > 8 ? r.top - 6 - mh : r.bottom + 6;
+    menu.style.left = (left - o.left) + 'px';
+    menu.style.top = (top - o.top) + 'px';
+  }
   function rowMenu(x, target, s) {
     const id = 'pm-' + x.key;
     const open = ui.pmenu === x.key;
@@ -2333,18 +2347,12 @@ window.hostdeckLeitstand = function (core) {
       isAlltag() ? null : el('a', { class: 'mi', role: 'menuitem', tabindex: '-1', href: '#/auswahl/bereich/projekte', onclick: () => { ui.pmenu = ''; } }, ic('auswahl', 17), el('span', {}, 'Umzug festlegen')),
       x.kind === 'p' && shOn() ? el('button', { type: 'button', class: 'mi', role: 'menuitem', tabindex: '-1', 'data-fid': 'sh-row-' + x.name, disabled: !!sh.busy || !!shBusy(x.name, shFrom()),
         title: shBusy(x.name, shFrom()) ? 'Für ' + x.name + ' steht schon ein Umzug.' : null,
-        onclick: e => { e.stopPropagation(); ui.pmenu = ''; shStart([x.name], shFrom()); } }, ic('umzug', 17), el('span', {}, 'Auf anderen Server verschieben …')) : null,
+        onclick: e => { e.stopPropagation(); ui.pmenu = ''; core.rerender(); shStart([x.name], shFrom()); } }, ic('umzug', 17), el('span', {}, 'Auf anderen Server verschieben …')) : null,
     ].filter(Boolean);
     const menu = el('div', { class: 'menu ls-rmenu', role: 'menu', id, 'aria-label': 'Aktionen für ' + x.name, onkeydown: e => core.menuKeys(e, () => close(true)), onclick: e => e.stopPropagation() }, items);
     // Fest am Knopf, damit die Tabelle es nicht abschneidet; unten am
     // Fenster klappt es nach oben auf.
-    requestAnimationFrame(() => {
-      if (!btn.isConnected) return;
-      const r = btn.getBoundingClientRect(), mh = menu.offsetHeight;
-      menu.style.position = 'fixed';
-      menu.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
-      menu.style.top = (r.bottom + 6 + mh > window.innerHeight - 8 && r.top - 6 - mh > 8 ? r.top - 6 - mh : r.bottom + 6) + 'px';
-    });
+    requestAnimationFrame(() => placeMenu(btn, menu));
     return el('div', { class: 'ls-rmenu-w' }, btn, menu);
   }
   function cpuCell(v, scale) {
@@ -9525,13 +9533,7 @@ window.hostdeckLeitstand = function (core) {
       items.push(act('unlink', 'Entkoppeln …', () => vbUnpair(x)));
     }
     const menu = el('div', { class: 'menu ls-rmenu', role: 'menu', id, 'aria-label': 'Aktionen für ' + x.name, onkeydown: e => core.menuKeys(e, () => close(true)), onclick: e => e.stopPropagation() }, items);
-    requestAnimationFrame(() => {
-      if (!btn.isConnected) return;
-      const r = btn.getBoundingClientRect(), mh = menu.offsetHeight;
-      menu.style.position = 'fixed';
-      menu.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
-      menu.style.top = (r.bottom + 6 + mh > window.innerHeight - 8 && r.top - 6 - mh > 8 ? r.top - 6 - mh : r.bottom + 6) + 'px';
-    });
+    requestAnimationFrame(() => placeMenu(btn, menu));
     return el('div', { class: 'ls-rmenu-w' }, btn, menu);
   }
   function vbRow(x, self) {
@@ -10197,19 +10199,21 @@ window.hostdeckLeitstand = function (core) {
             el('dl', { class: 'op-kv' }, el('dt', {}, 'Rückweg'), el('dd', {}, p.rueckweg))];
       const can = p && !p.problem && !loading;
       const goBtn = el('button', { type: 'button', class: 'btn btn-p' + (sh.busy ? ' is-busy' : ''), 'data-fid': 'sh-go', disabled: !can || !!sh.busy, onclick: go }, ic('umzug', 16), sh.busy ? 'Startet …' : 'Jetzt verschieben');
-      box.replaceChildren(
+      // replaceChildren schriebe null als Text hin; el() lässt es weg.
+      box.replaceChildren(...[
         el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
         el('h2', { id: 'sh-h' }, list + ' von ' + want.von + ' nach ' + want.nach + ' verschieben?'),
         pick, ...body,
         err && p ? el('p', { class: 'band b-err', role: 'alert' }, err) : null,
-        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-cancel', disabled: !!sh.busy, onclick: done }, 'Abbrechen'), goBtn));
+        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-cancel', disabled: !!sh.busy, onclick: done }, 'Abbrechen'), goBtn)].filter(Boolean));
     }
     draw();
     close = modal(box, () => { if (!sh.busy) done(); });
     box.querySelector('.btn').focus();
     await load();
     const g = box.querySelector('[data-fid="sh-go"]');
-    if (g && !g.disabled) g.focus();
+    // Ohne Rollen: Die Vorschau liest sich von oben.
+    if (g && !g.disabled) g.focus({ preventScroll: true });
   }
 
   // Zurück und Abschließen: erst die Vorschau, dann los.
@@ -10280,7 +10284,7 @@ window.hostdeckLeitstand = function (core) {
       'gestartet ' + when(m.start),
       m.pause_s ? 'Pause ' + (m.pause_s < 60 ? m.pause_s + ' s' : Math.round(m.pause_s / 60) + ' min') : '',
       m.bytes ? size(m.bytes) + ' übertragen' : '',
-      m.phase === 'umgezogen' && m.faellig ? 'Abschließen ab ' + when(m.faellig) : '',
+      m.phase === 'umgezogen' && m.faellig ? 'erinnert ans Abschließen am ' + when(m.faellig) : '',
     ].filter(Boolean).join(' · ');
     const acts = [];
     if (m.phase === 'umgezogen' && (m.domains || []).length) acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-dns-' + m.id, onclick: () => shDNS(m) }, ic('refresh', 15), 'DNS jetzt prüfen'));

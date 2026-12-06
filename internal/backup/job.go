@@ -193,7 +193,7 @@ func (j *Job) Run(ctx context.Context) int {
 	}
 	res := r.Run(ctx)
 
-	rep := &Report{Plan: plan, Result: res, Version: j.Version, Where: j.Where}
+	rep := &Report{Plan: plan, Result: res, Version: j.Version, Where: j.Where, Moving: j.Move != nil}
 	if res.OK() {
 		rep.Missing = Missing(plan, res)
 		if len(rep.Missing) == 0 && j.Move != nil {

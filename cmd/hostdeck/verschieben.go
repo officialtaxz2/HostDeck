@@ -363,6 +363,33 @@ func caddyDataDir() string {
 	return d
 }
 
+// makeOwnedDirs legt unter base die Ordner parts an, die fehlen (0700,
+// Besitzer uid:gid), und liefert den letzten. Ein vorhandener Teil muss
+// ein Ordner sein (kein Verweis).
+func makeOwnedDirs(base string, parts []string, uid, gid int) (string, error) {
+	cur := base
+	for _, part := range parts {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err == nil {
+			if !fi.IsDir() {
+				return "", fmt.Errorf("%s ist kein Ordner", cur)
+			}
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err := os.Mkdir(cur, 0o700); err != nil {
+			return "", err
+		}
+		if err := os.Chown(cur, uid, gid); err != nil {
+			return "", err
+		}
+	}
+	return cur, nil
+}
+
 // certKey ist der Name einer Domain im Speicher von Caddy.
 func certKey(host string) string { return strings.ReplaceAll(host, "*", "wildcard_") }
 
@@ -801,14 +828,20 @@ func (s *projectShifter) putCerts(st *shiftState, certs []verschieben.CertFile, 
 	if len(certs) == 0 {
 		return have, nil
 	}
-	data := caddyDataDir()
 	u, err := user.Lookup("caddy")
-	if data == "" || err != nil {
+	if err != nil || !filepath.IsAbs(u.HomeDir) {
 		fmt.Fprintf(out, "! Den Datenordner von Caddy fand HostDeck hier nicht; die Zertifikate bleiben draußen.\n")
 		return have, nil
 	}
 	uid, _ := strconv.Atoi(u.Uid)
 	gid, _ := strconv.Atoi(u.Gid)
+	// Ein frisch eingerichteter Caddy legt seinen Datenordner erst an, wenn
+	// er etwas speichert.
+	data, err := makeOwnedDirs(u.HomeDir, []string{".local", "share", "caddy"}, uid, gid)
+	if err != nil {
+		fmt.Fprintf(out, "! Datenordner von Caddy: %v; die Zertifikate bleiben draußen.\n", err)
+		return have, nil
+	}
 	byHost := map[string]int{}
 	for _, c := range certs {
 		parts := strings.Split(c.Rel, "/")
@@ -817,22 +850,8 @@ func (s *projectShifter) putCerts(st *shiftState, certs []verschieben.CertFile, 
 			byHost[parts[2]]++
 			continue
 		}
-		cur := data
-		for _, part := range parts[:3] {
-			cur = filepath.Join(cur, part)
-			fi, err := os.Lstat(cur)
-			if err == nil {
-				if !fi.IsDir() {
-					return have, fmt.Errorf("%s ist kein Ordner", cur)
-				}
-				continue
-			}
-			if err := os.Mkdir(cur, 0o700); err != nil {
-				return have, err
-			}
-			if err := os.Chown(cur, uid, gid); err != nil {
-				return have, err
-			}
+		if _, err := makeOwnedDirs(data, parts[:3], uid, gid); err != nil {
+			return have, err
 		}
 		if err := os.WriteFile(p, c.Data, 0o600); err != nil {
 			return have, err
@@ -1442,6 +1461,37 @@ func (s *projectShifter) Finish(ctx context.Context, id string, out io.Writer) e
 // Expired: Der Hauptserver meldet sich nicht mehr. Die Quelle startet die
 // Projekte wieder, solange sie nicht losgelassen hat; das Ziel hält eine
 // unbestätigte Kopie an.
+// Unfinished nennt die Umzüge, die hier mitten in einem Schritt stehen.
+func (s *projectShifter) Unfinished() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ents, err := os.ReadDir(filepath.Join(s.Data, shiftDirName))
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, e := range ents {
+		id := e.Name()
+		if !e.IsDir() || !dienst.ValidShiftID(id) {
+			continue
+		}
+		open := false
+		if st, err := s.load(id, "quelle"); err == nil && st != nil && (st.Stage == srcPacking || st.Stage == srcHeld) {
+			open = true
+		}
+		if st, err := s.load(id, "ziel"); err == nil && st != nil {
+			switch st.Stage {
+			case dstReceiving, dstReceived, dstUnpacked:
+				open = true
+			}
+		}
+		if open {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func (s *projectShifter) Expired(id string, out io.Writer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
@@ -1454,7 +1504,16 @@ func (s *projectShifter) Expired(id string, out io.Writer) {
 	}
 	if st, err := s.load(id, "ziel"); err == nil && st != nil {
 		switch st.Stage {
-		case dstReceiving, dstReceived, dstUnpacked:
+		case dstReceiving, dstReceived:
+			// Noch nichts gestartet, und die Quelle hat nicht losgelassen
+			// (das kommt erst nach dem Auspacken): Die halbe Kopie taugt
+			// zu nichts mehr.
+			if err := s.discard(ctx, id, out); err != nil {
+				fmt.Fprintf(out, "✗ Kopie entfernen: %v\n", err)
+			}
+		case dstUnpacked:
+			// Die Quelle kann schon losgelassen haben: Kopie nur anhalten,
+			// damit nichts verloren geht.
 			if err := s.halt(ctx, id, out); err != nil {
 				fmt.Fprintf(out, "✗ Kopie anhalten: %v\n", err)
 			}

@@ -29,9 +29,11 @@ type fakeShift struct {
 	mu       sync.Mutex
 	name     string
 	calls    []string
-	got      []byte // empfangene Daten (Ziel)
-	notOK    bool   // Unpack: läuft nicht
-	packFail string // Pack scheitert
+	got      []byte   // empfangene Daten (Ziel)
+	notOK    bool     // Unpack: läuft nicht
+	packFail string   // Pack scheitert
+	onUnpack func()   // vor Unpack, etwa ein Neustart des Dienstes
+	open     []string // Unfinished
 	src      ShiftSource
 	tgt      ShiftTarget
 }
@@ -81,6 +83,10 @@ func (f *fakeShift) Receive(_ context.Context, id, password string, r io.Reader,
 }
 func (f *fakeShift) Unpack(_ context.Context, id string, out io.Writer) (ShiftUnpacked, error) {
 	f.note("Unpack")
+	if f.onUnpack != nil {
+		f.onUnpack()
+		return ShiftUnpacked{}, errors.New("Verbindung weg")
+	}
 	fmt.Fprintln(out, "spiele zurück")
 	if f.notOK {
 		return ShiftUnpacked{OK: false, Problems: []string{"web läuft nicht"}}, nil
@@ -104,7 +110,12 @@ func (f *fakeShift) FinishPlan(context.Context, string) (ShiftFinish, error) {
 	return ShiftFinish{Remove: []string{"alte Fassung"}}, nil
 }
 func (f *fakeShift) Finish(context.Context, string, io.Writer) error { f.note("Finish"); return nil }
-func (f *fakeShift) Expired(id string, out io.Writer)                { f.note("Expired") }
+func (f *fakeShift) Expired(id string, out io.Writer)                { f.note("Expired " + id) }
+func (f *fakeShift) Unfinished() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.open...)
+}
 
 // shiftServers: Der Hauptserver „haupt“ mit einem Nebenserver „power“, der
 // im selben Prozess läuft.
@@ -437,5 +448,73 @@ func TestVerschiebenVorschauPrueft(t *testing.T) {
 	r.haupt.handleShiftStart(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"projekte":["shop"],"von":"haupt","nach":"power","stand":"alt"}`)))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("alter Stand: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Startet der Dienst auf dem Ziel mitten im Umzug neu, ist seine Sperre
+// weg. Der Hauptserver nimmt sie fürs Aufräumen wieder, sonst bliebe die
+// halbe Kopie liegen.
+func TestVerschiebenZielNeuGestartet(t *testing.T) {
+	r := newShiftRig(t)
+	r.ps.onUnpack = func() {
+		r.power.shift.mu.Lock()
+		all := r.power.shift.all
+		r.power.shift.all = nil
+		r.power.shift.mu.Unlock()
+		for _, l := range all {
+			l.lock.Release()
+		}
+	}
+	id := r.start(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseAborted || strings.Contains(m.Error, "nicht entfernen") {
+		t.Fatalf("Umzug: %s %q", m.Phase, m.Error)
+	}
+	if got := r.ps.list(); !slices.Contains(got, "Discard") {
+		t.Fatalf("Ziel hat nicht aufgeräumt: %v", got)
+	}
+	if got := r.hs.list(); !slices.Contains(got, "Resume") {
+		t.Fatalf("Quelle läuft nicht wieder: %v", got)
+	}
+	for _, d := range []*Dienst{r.haupt, r.power} {
+		if info, _ := lauf.CurrentIn(d.RunDir); info != nil {
+			t.Fatalf("Sperre steht noch: %v", info.Text())
+		}
+	}
+}
+
+// Nach einem Neustart räumt ein Nebenserver Umzüge auf, die mitten in
+// einem Schritt standen, und gibt die Sperre danach frei.
+func TestVerschiebenAufraeumenNachNeustart(t *testing.T) {
+	f := &fakeShift{name: "power", open: []string{"20261206-120000-abcdef"}}
+	d := &Dienst{RunDir: t.TempDir(), Shift: f, ctx: context.Background()}
+	d.recoverShifts(context.Background())
+	if got := f.list(); !slices.Equal(got, []string{"Expired 20261206-120000-abcdef"}) {
+		t.Fatalf("aufgeräumt: %v", got)
+	}
+	if info, _ := lauf.CurrentIn(d.RunDir); info != nil {
+		t.Fatalf("Sperre steht noch: %v", info.Text())
+	}
+	if d.touchLease("20261206-120000-abcdef") {
+		t.Fatal("Sperre des Umzugs steht noch")
+	}
+}
+
+// Hält nach einem Update noch das Einrichten die Laufsperre, wartet das
+// Aufräumen darauf.
+func TestVerschiebenAufraeumenWartetAufSperre(t *testing.T) {
+	tries, wait := ShiftRecoverTries, ShiftRecoverWait
+	ShiftRecoverTries, ShiftRecoverWait = 50, 10*time.Millisecond
+	t.Cleanup(func() { ShiftRecoverTries, ShiftRecoverWait = tries, wait })
+	f := &fakeShift{name: "power", open: []string{"20261206-120000-abcdef"}}
+	d := &Dienst{RunDir: t.TempDir(), Shift: f, ctx: context.Background()}
+	busy, err := lauf.TakeIn(d.RunDir, "Einrichten")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(60 * time.Millisecond); busy.Release() }()
+	d.recoverShifts(context.Background())
+	if got := f.list(); !slices.Equal(got, []string{"Expired 20261206-120000-abcdef"}) {
+		t.Fatalf("aufgeräumt: %v", got)
 	}
 }

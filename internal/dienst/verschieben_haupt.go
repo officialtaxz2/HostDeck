@@ -285,7 +285,7 @@ func (d *Dienst) shiftIntake(ctx context.Context, server, id, password string, r
 	}
 	resp, err := d.Verbund.Open(ctx, server, http.MethodPost, shiftIntake+"?id="+id, http.Header{shiftPasswordHeader: {password}}, r)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", server, err)
 	}
 	resp.Body.Close()
 	return nil
@@ -440,7 +440,11 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 		for _, x := range need.Ports {
 			ps = append(ps, x.Key())
 		}
-		err("ok", "Ports "+strings.Join(ps, ", ")+" sind auf "+req.To+" frei.")
+		if len(ps) == 1 {
+			err("ok", "Port "+ps[0]+" ist auf "+req.To+" frei.")
+		} else {
+			err("ok", "Ports "+strings.Join(ps, ", ")+" sind auf "+req.To+" frei.")
+		}
 	}
 	for _, x := range tgt.Notes {
 		err("warn", req.To+": "+x)
@@ -513,7 +517,7 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 	}
 	p.Pause = pauseText(secs, need.Size)
 	p.Steps = shiftSteps(req, p, len(need.Domains) > 0)
-	p.Back = "Bis du abschließt, bleibt die alte Fassung auf " + req.From + " liegen, angehalten. „Zurück“ startet sie wieder und hält die neue an; was die Projekte seit dem Umzug auf " + req.To + " geschrieben haben, ist dann nicht dabei. Abschließen löscht die alte Fassung, frühestens nach " + fmt.Sprint(shiftKeepDays) + " Tagen erinnert HostDeck daran."
+	p.Back = "Bis du abschließt, bleibt die alte Fassung auf " + req.From + " liegen, angehalten. „Zurück“ startet sie wieder und hält die neue an; was die Projekte seit dem Umzug auf " + req.To + " geschrieben haben, ist dann nicht dabei. Abschließen löscht die alte Fassung; nach " + fmt.Sprint(shiftKeepDays) + " Tagen erinnert HostDeck daran."
 	p.need = need
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s|%s|%s|%d\n", req.From, req.To, strings.Join(req.Projects, ","), p.Problem, need.Size)
@@ -743,6 +747,14 @@ func (d *Dienst) lockBoth(ctx context.Context, id, from, to, what string, out io
 	return taken, nil
 }
 
+// relock nimmt die Sperre eines Umzugs auf einem Server wieder (oder
+// verlängert sie), etwa nachdem der Dienst dort neu gestartet wurde.
+func (d *Dienst) relock(ctx context.Context, server, id string, out io.Writer) {
+	if err := d.shiftCall(ctx, server, shiftReq{Op: opLock, ID: id, What: "Projekt verschieben: aufräumen"}, nil, nil); err != nil {
+		fmt.Fprintf(out, "! %s: Sperre: %v\n", server, err)
+	}
+}
+
 func (d *Dienst) unlockAll(id string, servers []string) {
 	for i := len(servers) - 1; i >= 0; i-- {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -913,12 +925,16 @@ func (d *Dienst) shiftUndo(_ context.Context, id string, req ShiftRequest, unpac
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	fmt.Fprintf(out, "\nZurück auf den Stand vorher\n")
+	// Ein Neustart des Dienstes dort nimmt die Sperre mit; ohne sie nähme
+	// der Server das Aufräumen nicht an.
+	d.relock(ctx, req.To, id, out)
 	if err := d.shiftCall(ctx, req.To, shiftReq{Op: opDiscard, ID: id}, prefixed(out, "  "+req.To+": "), nil); err != nil {
 		fmt.Fprintf(out, "✗ %s: Kopie entfernen: %v\n", req.To, err)
 		d.update(id, func(m *ShiftMove) {
 			m.Error = "Die halbe Kopie auf " + req.To + " ließ sich nicht entfernen: " + err.Error()
 		})
 	}
+	d.relock(ctx, req.From, id, out)
 	if err := d.shiftCall(ctx, req.From, shiftReq{Op: opResume, ID: id}, prefixed(out, "  "+req.From+": "), nil); err != nil {
 		fmt.Fprintf(out, "✗ %s: wieder starten: %v\n", req.From, err)
 		d.update(id, func(m *ShiftMove) {
@@ -1249,6 +1265,7 @@ func (d *Dienst) resumeShifts(ctx context.Context) {
 		req := ShiftRequest{Projects: m.Projects, From: m.From, To: m.To}
 		if m.Phase == PhaseRelease {
 			cctx, cancel := context.WithTimeout(ctx, time.Minute)
+			d.relock(cctx, m.To, m.ID, out)
 			err := d.shiftCall(cctx, m.To, shiftReq{Op: opConfirm, ID: m.ID}, out, nil)
 			cancel()
 			if err == nil {
@@ -1256,10 +1273,12 @@ func (d *Dienst) resumeShifts(ctx context.Context) {
 				due := now.Add(shiftKeepDays * 24 * time.Hour)
 				d.update(m.ID, func(x *ShiftMove) { x.Phase, x.Moved, x.Due, x.Forward = PhaseMoved, &now, &due, len(x.Domains) > 0 })
 				fmt.Fprintf(out, "✓ Umzug zu Ende gebracht.\n")
+				d.unlockAll(m.ID, []string{m.From, m.To})
 				continue
 			}
 		}
 		d.shiftUndo(ctx, m.ID, req, true, out)
+		d.unlockAll(m.ID, []string{m.From, m.To})
 		d.shiftFailed(m.ID, "Abgebrochen: Der Hauptserver wurde mitten im Umzug neu gestartet", true, "", "Hauptserver")
 	}
 }

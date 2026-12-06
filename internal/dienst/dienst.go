@@ -565,9 +565,17 @@ func (d *Dienst) Serve(ctx context.Context, ln net.Listener) error {
 			return c
 		},
 	}
-	if d.Recover != nil {
+	if d.Recover != nil || d.Shift != nil {
 		d.wg.Add(1)
-		go func() { defer d.wg.Done(); d.rescue(ctx) }()
+		go func() {
+			defer d.wg.Done()
+			if d.Recover != nil {
+				d.rescue(ctx)
+			}
+			if d.Shift != nil {
+				d.recoverShifts(ctx)
+			}
+		}()
 	}
 	if d.Nightly > 0 && d.Discover != nil {
 		d.wg.Add(1)
