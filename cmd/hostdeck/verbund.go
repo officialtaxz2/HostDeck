@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,9 +191,33 @@ func (s *nebenSetup) check(ctx context.Context) error {
 			if v := cfg["pubkeyauthentication"]; v == "no" {
 				return errors.New("sshd erlaubt keine Anmeldung mit Schlüssel (PubkeyAuthentication no). Bitte in /etc/ssh/sshd_config auf yes setzen und SSH neu laden")
 			}
+			if files, raw := sshdKeyFiles(out, filepath.Dir(filepath.Dir(s.Keys))); raw != "" && !slices.Contains(files, s.Keys) {
+				return fmt.Errorf("sshd liest die Schlüssel von root nicht aus %s (AuthorizedKeysFile %s). Dort trägt HostDeck den Schlüssel des Hauptservers ein: in /etc/ssh/sshd_config „AuthorizedKeysFile .ssh/authorized_keys“ ergänzen und SSH neu laden", s.Keys, raw)
+			}
 		}
 	}
 	return nil
+}
+
+// sshdKeyFiles liest aus der Ausgabe von sshd -T, aus welchen Dateien sshd
+// die Schlüssel von root liest (home: dessen Heimatordner). raw ist der
+// Wert wie in der Ausgabe; leer: Die Zeile fehlt.
+func sshdKeyFiles(out, home string) (files []string, raw string) {
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 || !strings.EqualFold(f[0], "authorizedkeysfile") {
+			continue
+		}
+		raw = strings.Join(f[1:], " ")
+		for _, p := range f[1:] {
+			p = strings.NewReplacer("%h", home, "%u", "root", "%U", "0", "%%", "%").Replace(p)
+			if !filepath.IsAbs(p) {
+				p = filepath.Join(home, p)
+			}
+			files = append(files, filepath.Clean(p))
+		}
+	}
+	return files, raw
 }
 
 // sshdValues liest die Ausgabe von sshd -T.

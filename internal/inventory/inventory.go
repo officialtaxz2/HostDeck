@@ -131,6 +131,9 @@ type Managed struct {
 	// Label hilft, Server auseinanderzuhalten, etwa die MOTD aus der
 	// server.properties eines Minecraft-Servers.
 	Label string `json:"label,omitempty"`
+	// Port aus den Dateien des Servers (server-port in server.properties);
+	// gilt, solange es keinen Container mit Ports gibt. 0: unbekannt.
+	Port int `json:"port,omitempty"`
 }
 
 type Port struct {

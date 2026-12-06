@@ -9,12 +9,13 @@ import (
 // serverLabel liest aus der server.properties eines Minecraft-Servers nur
 // motd und level-name, damit man Server mit Zufallsnamen erkennt. Andere
 // Werte wie rcon.password bleiben ungelesen.
-func (s *scan) serverLabel(dir string) string {
+func (s *scan) serverLabel(dir string) (string, int) {
 	b, ok := s.readRegular(dir+"/server.properties", 256<<10)
 	if !ok {
-		return ""
+		return "", 0
 	}
 	var motd, level string
+	port := 0
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
 		if k, v, ok := strings.Cut(line, "="); ok {
@@ -23,6 +24,10 @@ func (s *scan) serverLabel(dir string) string {
 				motd = cleanMOTD(v)
 			case "level-name":
 				level = cleanMOTD(v)
+			case "server-port":
+				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 && n < 65536 {
+					port = n
+				}
 			}
 		}
 	}
@@ -33,7 +38,7 @@ func (s *scan) serverLabel(dir string) string {
 	if level != "" && level != "world" {
 		parts = append(parts, "Welt "+level)
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, ", "), port
 }
 
 // cleanMOTD löst Escapes von Java-Properties auf und entfernt Farbcodes

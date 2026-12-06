@@ -204,7 +204,7 @@ verschlüsselt mit dem Backup-Passwort). Im Leitstand unter **Backup**:
 - **Probelauf** zeigt, was ein Backup tun würde; er stoppt nichts und sichert nichts.
 - **Backup erstellen** (mit dem Leitstand-Passwort bestätigen) prüft erst den Platz: Es muss
   reichen, und 2 GB bleiben frei. Dann stoppt `hostdeck` jedes Projekt kurz, sichert es und startet es
-  wieder. Die Ausgabe erscheint live; Fragen des Laufs, etwa „verwaltete Spielserver im Panel
+  wieder. Die Ausgabe erscheint live; Fragen des Laufs, etwa „Spielserver im Panel
   stoppen“, kommen als Knöpfe. **Abbrechen** startet gestoppte Container gleich wieder. Schließt du
   den Browser, läuft der Lauf weiter.
 - Auf dem Server bleiben die letzten **zwei gültigen** Backups; ältere gibt `hostdeck` nach jedem
@@ -280,6 +280,12 @@ geschah. Nicht erreichbare Server lassen sich nicht wählen. Was nur den Leitsta
 Mitteilungen), gilt immer für den Hauptserver. Ein Backup eines Nebenservers lädst du genauso herunter;
 es fließt durch die Verbindung über den Hauptserver.
 
+**Mitteilungen und Herzschlag:** Geräte und ntfy richtest du einmal am Hauptserver ein; jeder
+Nebenserver schickt seine Mitteilungen an dieselben Geräte. Den Herzschlag dagegen richtet jeder Server
+für sich ein, weil jeder eine eigene Adresse beim Dienst braucht: Wähle unter **Bedient** den
+Nebenserver und richte unter **Überwachung › Mitteilungen** (Weitere Wege) seinen Herzschlag ein. Sonst merkt niemand, wenn ein
+Nebenserver ganz ausfällt, während auch der Hauptserver weg ist.
+
 **Alle Server zusammen:** Die Übersicht zeigt unter „Server und ihre Projekte“ eine Spalte je Server
 mit Zustand, Auslastung und Projekten; **Projekte auf …** wechselt dorthin. Unter Projekte und Domains
 stehen nach dem gewählten Server die anderen, je Server eine Gruppe mit Zustand; starten und stoppen
@@ -311,14 +317,34 @@ noch den DNS-Eintrag um. HostDeck prüft ihn beim zuständigen Nameserver und sc
 ab, wenn die alte Adresse abgelaufen ist (TTL ab der Umstellung). Geht unterwegs etwas schief, entfernt
 HostDeck die halbe Kopie und startet die Projekte auf der Quelle sofort wieder. Meldet sich der
 Hauptserver zehn Minuten lang nicht oder startet HostDeck auf Quelle oder Ziel mitten im Umzug neu, tun
-Quelle und Ziel das von selbst.
+Quelle und Ziel das von selbst. Hat die Quelle schon losgelassen, ist die Kopie auf dem Ziel die einzige
+Fassung, und HostDeck verwirft sie nicht mehr. Bestätigt das Ziel sie dann nicht gleich (etwa weil es
+gerade nicht erreichbar ist), steht der Umzug auf „wartet auf Bestätigung“: HostDeck versucht es im
+Hintergrund weiter (erst nach fünf Minuten, dann seltener, höchstens stündlich), startet eine Kopie, die
+das Ziel inzwischen angehalten hat, dabei wieder und meldet sich einmal per Mitteilung. Willst du lieber
+zurück, geht **Zurück …** auch dann, sobald das Ziel erreichbar ist.
 
 Die Übersicht zeigt unter „Umzüge zwischen Servern“ jeden Umzug mit Ablauf und DNS-Stand. **Zurück …**
 hält die neue Fassung an und startet die alte wieder; was die Projekte seit dem Umzug geschrieben haben,
 ist dann nicht dabei. **Abschließen …** löscht nach einer Vorschau die Fassung, die nicht mehr läuft,
 und die Arbeitsdateien des Umzugs (unter `/var/lib/hostdeck/verschieben/`); nach sieben Tagen erinnert
-HostDeck daran. Dein Backup-Passwort braucht ein Umzug nicht, und Backups bleiben, wie sie sind. Ein
-Panel mit Spielservern zieht nur als Ganzes um (Etappe 4); einzeln verschieben lässt es sich nicht.
+HostDeck daran. Dein Backup-Passwort braucht ein Umzug nicht, und Backups bleiben, wie sie sind.
+
+**Panel mit Spielservern verschieben:** Ein Panel wie Calagopus mit Wings zieht wie jedes andere
+Projekt um, nur auf deinen Klick und immer als Ganzes: Panel, Wings und alle Spielserver mit ihren
+Daten. Einzelne Spielserver lassen sich nicht verschieben. Stoppe die Spielserver vorher im Panel;
+HostDeck stoppt und startet sie nie selbst, und solange einer läuft, geht der Umzug nicht (**Neu
+prüfen** in der Vorschau, sobald sie aus sind). Die Vorschau listet die Spielserver mit ihren Ports,
+prüft diese Ports auf dem Ziel und öffnet sie dort, falls HostDeck sie geschlossen hält. Sie sagt, was im
+Panel umzustellen ist: Unter Admin › Nodes steht beim Knoten eine Adresse (URL, Public URL, SFTP Host);
+ein Name zieht mit seinem DNS-Eintrag mit, eine IP trägst du neu ein. Spielserver, die im Panel an eine
+bestimmte Adresse gebunden sind, die es auf dem Ziel nicht gibt, nennt sie mit der Bitte, die Allocation
+auf die neue Adresse oder `0.0.0.0` zu stellen. Was das Panel einträgt, liest HostDeck nicht; es sagt,
+wo du nachsiehst. Für Spieler ändert sich die Adresse (neue IP, gleicher Port); eine Domain dafür,
+auch mit SRV-Eintrag, stellst du auf die neue Adresse um. Nach dem Umzug läuft das Panel auf dem Ziel;
+die Spielserver startest du im Panel, Wings legt ihre Container dort neu an und lädt ihre Images. Für
+**Zurück …** stoppst du laufende Spielserver auf dem Ziel zuerst im Panel; **Abschließen …** entfernt
+die Container der alten Spielserver mit.
 
 **Koppeln mit Passwort** (der Normalfall): **Server › Server hinzufügen**, Name (Kleinbuchstaben,
 Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Servers, dann **Koppeln**
@@ -358,8 +384,10 @@ sudo hostdeck entkoppeln                    # auf dem Nebenserver
 
 **Notausgang eines Nebenservers:** `sudo hostdeck notausgang` öffnet auch dort den Leitstand, aber nur
 für diesen Server; die Seite **Server** sagt, wem er gehört. Freischalten über Caddy geht auf einem
-Nebenserver nicht. Zieht der Hauptserver mit dem Lotsen um, nimmt er die Kopplung mit (Schlüssel,
-Fingerabdrücke, Liste).
+Nebenserver nicht, der Lotse auch nicht: Projekte eines Nebenservers ziehst du mit **Projekte
+verschieben** um, oder du entkoppelst ihn vorher. Zieht der Hauptserver mit dem Lotsen um, nimmt er die
+Kopplung mit (Schlüssel, Fingerabdrücke, Liste). Den Umzugstag startet er erst, wenn keine Verschiebung
+mehr offen ist; schließ sie vorher ab oder nimm sie zurück.
 
 ## Umzug mit dem Lotsen
 

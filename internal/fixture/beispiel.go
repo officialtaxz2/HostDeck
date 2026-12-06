@@ -363,7 +363,7 @@ func buildTree(t testing.TB, root string, d *Docker) {
 	write("/opt/calagopus/wings/backups/backup-1.tar.gz", big+big)
 	// Ein zweiter Server, der aus ist: Wings hat seinen Container gelöscht,
 	// die Daten liegen noch da. Ordner ohne UUID-Namen sind keine Server.
-	write("/opt/calagopus/wings/volumes/"+IdleServer+"/server.properties", "motd=Alt\nlevel-name=survival\nrcon.password=geheim-rcon2\n")
+	write("/opt/calagopus/wings/volumes/"+IdleServer+"/server.properties", "motd=Alt\nlevel-name=survival\nserver-port=25599\nrcon.password=geheim-rcon2\n")
 	write("/opt/calagopus/wings/volumes/"+IdleServer+"/world/level.dat", big)
 	mkdir("/opt/calagopus/wings/volumes/.sftp-tmp")
 	write("/opt/calagopus/wings/vmounts/"+GameServer+"/hosts", "127.0.0.1 localhost\n")

@@ -1,10 +1,16 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+	"github.com/officialtaxz2/hostdeck/internal/dienst"
+	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/verschieben"
 )
 
@@ -18,6 +24,7 @@ func TestCheckEnde(t *testing.T) {
 			}}
 	}
 	e := ok()
+	e.Managed = []string{"0f3a9c1e-3333-4a6b-9c1d-000000000003"}
 	if err := checkEnde(&e); err != nil {
 		t.Fatal(err)
 	}
@@ -29,6 +36,8 @@ func TestCheckEnde(t *testing.T) {
 		"fremde Domain":   func(e *verschieben.Ende) { e.Certs[0].Rel = "certificates/acme/bank.example/bank.example.crt" },
 		"Pfad hinaus":     func(e *verschieben.Ende) { e.Certs[0].Rel = "certificates/acme/shop.example.org/../../../x" },
 		"Seite ohne Host": func(e *verschieben.Ende) { e.Sites[0].Hosts = nil },
+		"Spielserver":     func(e *verschieben.Ende) { e.Managed = []string{"--rm"} },
+		"Spielserver /":   func(e *verschieben.Ende) { e.Managed = []string{"a/b"} },
 	}
 	for name, f := range bad {
 		e := ok()
@@ -56,9 +65,9 @@ func TestCertFiles(t *testing.T) {
 }
 
 func TestSourceRecord(t *testing.T) {
-	st := &shiftState{Projects: []string{"a", "b"}, Dirs: []string{"/opt/a"}, Volumes: []string{"a_db"}, Images: []string{"a:1"}, Marked: []string{"a-web-1"}}
+	st := &shiftState{Projects: []string{"a", "b"}, Dirs: []string{"/opt/a"}, Volumes: []string{"a_db"}, Images: []string{"a:1"}, Marked: []string{"a-web-1"}, Managed: []string{"0f3a"}}
 	rec := sourceRecord(st)
-	if len(rec.Groups) != 2 || !rec.Groups[0].Compose || rec.Groups[0].Paths[0] != "/opt/a" || rec.Groups[0].KeptOff[0] != "a-web-1" || rec.Images[0] != "a:1" {
+	if len(rec.Groups) != 2 || !rec.Groups[0].Compose || rec.Groups[0].Paths[0] != "/opt/a" || rec.Groups[0].KeptOff[0] != "a-web-1" || rec.Images[0] != "a:1" || rec.Managed[0] != "0f3a" {
 		t.Fatalf("%+v", rec)
 	}
 }
@@ -108,5 +117,60 @@ func TestMakeOwnedDirs(t *testing.T) {
 	}
 	if _, err := makeOwnedDirs(d, []string{"certificates", "acme"}, uid, gid); err == nil {
 		t.Fatal("Verweis angenommen")
+	}
+}
+
+// Ob ein Spielserver läuft, sagt der Zustand jetzt; die Ports bleiben aus
+// der Bestandsaufnahme, auch wenn das Panel den Container gelöscht hat.
+func TestLiveManaged(t *testing.T) {
+	inv := &inventory.Inventory{Managed: []inventory.Managed{
+		{Key: "managed:a", Name: "a", Container: true, Running: true},
+		{Key: "managed:b", Name: "b", Container: true, Running: false},
+		{Key: "managed:c", Name: "c"},
+	}}
+	liveManaged(inv, betrieb.Snapshot{Containers: []betrieb.Container{{Name: "b", Running: true}, {Name: "x", Running: true}}})
+	got := ""
+	for _, m := range inv.Managed {
+		got += fmt.Sprintf("%s:%v/%v ", m.Name, m.Container, m.Running)
+	}
+	if got != "a:false/false b:true/true c:false/false " {
+		t.Fatal(got)
+	}
+}
+
+// Bestätigen startet eine Kopie nur wieder, wenn das Ziel sie angehalten
+// hat, weil sich der Hauptserver nicht mehr meldete; nach Zurück nicht.
+// Loslassen ein zweites Mal ist nichts Neues.
+func TestConfirmNachAblauf(t *testing.T) {
+	s := &projectShifter{Data: t.TempDir()}
+	put := func(st shiftState) {
+		t.Helper()
+		if err := os.MkdirAll(s.dir(st.ID), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.save(&st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	put(shiftState{ID: "20261206-120000-aaaaaa", Role: "ziel", Stage: dstHalted})
+	if err := s.Confirm(ctx, "20261206-120000-aaaaaa", io.Discard); err == nil {
+		t.Fatal("angehaltene Kopie nach Zurück bestätigt")
+	}
+	put(shiftState{ID: "20261206-120000-bbbbbb", Role: "ziel", Stage: dstHalted, Lapsed: true})
+	if err := s.Confirm(ctx, "20261206-120000-bbbbbb", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.load("20261206-120000-bbbbbb", "ziel")
+	if err != nil || st.Stage != dstConfirmed || st.Lapsed {
+		t.Fatalf("Stand: %+v %v", st, err)
+	}
+	put(shiftState{ID: "20261206-120000-cccccc", Role: "quelle", Stage: srcReleased})
+	if err := s.Release(ctx, "20261206-120000-cccccc", dienst.ShiftForward{}, io.Discard); err != nil {
+		t.Fatalf("zweites Loslassen: %v", err)
+	}
+	put(shiftState{ID: "20261206-120000-dddddd", Role: "quelle", Stage: srcResumed})
+	if err := s.Release(ctx, "20261206-120000-dddddd", dienst.ShiftForward{}, io.Discard); err == nil {
+		t.Fatal("Loslassen nach Wiederstart geht durch")
 	}
 }

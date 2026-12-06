@@ -2,7 +2,7 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
-## Unveröffentlicht
+## 1.2.0
 
 - **Mehrere Server, Etappe 1 (Koppeln und Sehen):** Der Leitstand hat den neuen Menüpunkt „Server“.
   Dort koppelst du einen Nebenserver mit dessen root-Passwort oder, ohne Passwort, mit einem Befehl
@@ -26,6 +26,20 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   zurück, übernimmt Domains samt Zertifikat und öffnet geschlossene Ports, die Quelle leitet per Caddy
   weiter, bis der DNS-Eintrag umgestellt und abgelaufen ist. Zurück und Abschließen (Erinnerung nach
   sieben Tagen) mit Vorschau; scheitert ein Schritt, läuft das Projekt sofort wieder auf der Quelle.
+- **Mehrere Server, Etappe 4 (Panel verschieben):** Ein Panel wie Calagopus zieht samt Wings und allen
+  Spielservern auf einen anderen Server, nur auf deinen Klick und als Ganzes. Die Vorschau listet die
+  Spielserver mit Ports, verlangt, dass sie im Panel gestoppt sind (**Neu prüfen**), prüft und öffnet
+  ihre Ports auf dem Ziel und sagt, was im Panel umzustellen ist (Adresse des Knotens, an eine Adresse
+  gebundene Allocations) und was sich für Spieler ändert. Gestartet werden die Spielserver danach im
+  Panel; Zurück und Abschließen kennen ihre Container. In der Oberfläche heißen alle Server eines
+  Panels jetzt „Spielserver“ statt „verwaltete Server“.
+- **Mehrere Server, nach dem Review:** Bestätigt das Ziel einen Umzug nicht gleich, meldet HostDeck
+  nicht mehr „umgezogen“, sondern „wartet auf Bestätigung“ und versucht es im Hintergrund weiter; eine
+  Kopie, die das Ziel inzwischen angehalten hat, startet es dabei wieder, verworfen wird sie nach dem
+  Loslassen der Quelle nie. Antworten eines Nebenservers reicht der Leitstand nur noch als Daten oder
+  Datei an den Browser weiter (keine Seite, kein Skript, kein Cookie). Der Lotse geht auf einem
+  Nebenserver nicht und startet den Umzugstag erst, wenn keine Verschiebung mehr offen ist. Das Koppeln
+  prüft, ob sshd die Schlüssel von root aus `/root/.ssh/authorized_keys` liest.
 - **Behoben (Zurückspielen, auch beim Umzug):** Dumps neuerer MariaDB-Fassungen (eine Zeile der Tabelle je
   Zeile im Dump) zählte HostDeck als leer und meldete danach „Tabellen weichen ab“. Ein Image, das ein
   Server mit containerd-Speicher (Docker 29) gesichert hat, bekam auf einem Server mit älterem Docker

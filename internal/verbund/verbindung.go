@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -777,6 +779,7 @@ func (v *Verbund) Forward(w http.ResponseWriter, r *http.Request, name, from str
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			cleanForwarded(resp.Header)
 			resp.Header.Set(HeaderServer, name)
 			return nil
 		},
@@ -788,6 +791,56 @@ func (v *Verbund) Forward(w http.ResponseWriter, r *http.Request, name, from str
 		},
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// forwardKeep sind die Kopfzeilen, die eine weitergereichte Antwort
+// behalten darf. Alles andere (Set-Cookie, Location, Refresh, eigene
+// Sicherheitsregeln …) fällt weg: Ein übernommener Nebenserver soll im
+// Browser des Leitstands nichts setzen und nichts ausführen können.
+var forwardKeep = []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range",
+	"Accept-Ranges", "Etag", "Last-Modified", "Cache-Control", "Retry-After"}
+
+// forwardInline: Inhaltsarten, die die Website als Daten liest.
+// forwardFiles: Inhaltsarten, die als Datei herunterkommen. Alles andere
+// wird application/octet-stream.
+var (
+	forwardInline = []string{"application/json", "application/x-ndjson", "text/event-stream"}
+	forwardFiles  = []string{"application/octet-stream", "application/zip", "application/x-tar", "application/gzip", "text/plain"}
+)
+
+// cleanForwarded beschränkt die Antwort eines Nebenservers auf Daten und
+// Dateien: keine Seite, kein Skript und kein Cookie auf dem Ursprung des
+// Leitstands, auch wenn der Nebenserver übernommen ist.
+func cleanForwarded(h http.Header) {
+	for k := range h {
+		if !slices.Contains(forwardKeep, k) {
+			delete(h, k)
+		}
+	}
+	mt, _, err := mime.ParseMediaType(h.Get("Content-Type"))
+	if err != nil {
+		mt = ""
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	if slices.Contains(forwardInline, mt) {
+		h.Set("Content-Type", mt)
+		h.Del("Content-Disposition")
+		return
+	}
+	if !slices.Contains(forwardFiles, mt) {
+		mt = "application/octet-stream"
+	}
+	h.Set("Content-Type", mt)
+	disp := "attachment"
+	if d, p, err := mime.ParseMediaType(h.Get("Content-Disposition")); err == nil && d == "attachment" {
+		if f := filepath.Base(p["filename"]); p["filename"] != "" && f != "." && f != "/" {
+			if v := mime.FormatMediaType("attachment", map[string]string{"filename": f}); v != "" {
+				disp = v
+			}
+		}
+	}
+	h.Set("Content-Disposition", disp)
 }
 
 // List liefert den Stand aller Server, nach Namen.

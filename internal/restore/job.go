@@ -113,6 +113,10 @@ type Record struct {
 	// das der echte Server, keine Probe-Kopie: Anhalten, Entfernen und
 	// Auffrischen verweigern.
 	Adopted *time.Time `json:"uebernommen,omitempty"`
+	// Managed: Container von Spielservern, die ein Panel der Fassung
+	// angelegt hat (nur beim Verschieben gesetzt). Probe.Wipe entfernt sie
+	// mit, statt ihretwegen die Ordner liegen zu lassen.
+	Managed []string `json:"spielserver,omitempty"`
 }
 
 // AdoptedText ist der Grund, warum hier nichts mehr als Probe-Kopie gilt.

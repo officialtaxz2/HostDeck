@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -93,6 +94,13 @@ type shiftState struct {
 	Certs  []string `json:"zertifikate,omitempty"` // angelegte Dateien
 	Opened []string `json:"geoeffnet,omitempty"`   // geöffnete Ports
 	Merged []string `json:"auswahl,omitempty"`     // in die Auswahl übernommen
+	// Ziel, angehalten: Halted sind die Container, die liefen; Lapsed: weil
+	// sich der Hauptserver nicht mehr meldete (Confirm startet sie wieder).
+	Halted []string `json:"angehaltene,omitempty"`
+	Lapsed bool     `json:"abgelaufen,omitempty"`
+	// Beide: Spielserver der Panels (Namen ihrer Container). Ihre Container
+	// gehören zur Fassung: Abschließen und Verwerfen entfernen sie mit.
+	Managed []string `json:"spielserver,omitempty"`
 }
 
 // projectShifter setzt dienst.Shifter mit Docker, restic und Caddy um.
@@ -175,6 +183,13 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 	}
 	host, _ := os.Hostname()
 	res := dienst.ShiftSource{Host: host, Arch: runtime.GOARCH, IPs: ipStrings(hostIPs())}
+	var snap *betrieb.Snapshot
+	if s.Containers != nil {
+		if x, err := s.Containers.States(ctx); err == nil {
+			snap = &x
+			liveManaged(inv, x)
+		}
+	}
 	var names, hosts []string
 	for _, p := range projects {
 		pr := verschieben.Describe(inv, p)
@@ -204,16 +219,30 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 			}
 		}
 	}
-	if s.Containers != nil {
-		if snap, err := s.Containers.States(ctx); err == nil {
-			for _, c := range snap.Containers {
-				if slices.Contains(names, c.Name) {
-					res.RAM += c.Mem
-				}
+	if snap != nil {
+		for _, c := range snap.Containers {
+			if slices.Contains(names, c.Name) {
+				res.RAM += c.Mem
 			}
 		}
 	}
 	return res, nil
+}
+
+// liveManaged trägt in die gespeicherte Bestandsaufnahme ein, welche
+// Spielserver gerade laufen: Ob sie aus sind, entscheidet über den Umzug.
+// Die Ports aus der Bestandsaufnahme bleiben, auch wenn das Panel den
+// Container eines gestoppten Servers inzwischen gelöscht hat.
+func liveManaged(inv *inventory.Inventory, snap betrieb.Snapshot) {
+	live := map[string]betrieb.Container{}
+	for _, c := range snap.Containers {
+		live[c.Name] = c
+	}
+	for i := range inv.Managed {
+		m := &inv.Managed[i]
+		c, ok := live[m.Name]
+		m.Container, m.Running = ok, ok && c.Running
+	}
 }
 
 func (s *projectShifter) TargetCheck(ctx context.Context, need dienst.ShiftNeed) (dienst.ShiftTarget, error) {
@@ -490,6 +519,20 @@ func (s *projectShifter) Pack(ctx context.Context, id, password string, projects
 				ports = append(ports, x)
 			}
 		}
+		if pr.Panel != nil {
+			// Ports von Spielservern, deren Container das Panel beim Stoppen
+			// gelöscht hat, kennt nur die letzte Bestandsaufnahme.
+			if old := loadInventory(s.Result); old != nil {
+				for _, x := range verschieben.Describe(old, p).Ports {
+					if x.Game && !slices.ContainsFunc(ports, func(y verschieben.Port) bool { return y.Key() == x.Key() }) {
+						ports = append(ports, x)
+					}
+				}
+			}
+			for _, g := range pr.Panel.Servers {
+				st.Managed = append(st.Managed, g.Name)
+			}
+		}
 		if ip := inv.Project("project:" + p); ip != nil {
 			for _, ck := range ip.Containers {
 				if c := inv.Container(ck); c != nil && c.Image != "" && !slices.Contains(st.Images, c.Image) {
@@ -499,7 +542,7 @@ func (s *projectShifter) Pack(ctx context.Context, id, password string, projects
 		}
 	}
 	// Domains: eigene Dateien je Domain, mit Zertifikat.
-	end := verschieben.Ende{Projects: projects, Ports: ports, Arch: runtime.GOARCH}
+	end := verschieben.Ende{Projects: projects, Ports: ports, Arch: runtime.GOARCH, Managed: st.Managed}
 	end.Host, _ = os.Hostname()
 	if len(hosts) > 0 {
 		if s.Domains == nil {
@@ -649,9 +692,51 @@ func (s *projectShifter) Receive(ctx context.Context, id, password string, r io.
 	if err := outdir.WritePrivate(filepath.Join(dir, "ende.json"), rec.End); err != nil {
 		return err
 	}
-	st.Projects = end.Projects
+	st.Projects, st.Managed = end.Projects, end.Managed
 	st.Stage = dstReceived
 	return s.save(st)
+}
+
+// containerNameRE: Namen, wie Docker sie für Container erlaubt.
+var containerNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+// namedContainers sind die Container mit diesen Namen, die es hier gibt
+// (auch gestoppte).
+func namedContainers(ctx context.Context, names []string) ([]restore.ContainerState, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	b, err := exec.CommandContext(ctx, "docker", "ps", "--all", "--no-trunc", "--format", "{{.ID}}|{{.Names}}|{{.State}}").Output()
+	if err != nil {
+		return nil, fmt.Errorf("docker ps: %v", err)
+	}
+	var out []restore.ContainerState
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		f := strings.Split(l, "|")
+		if len(f) == 3 && slices.Contains(names, f[1]) {
+			out = append(out, restore.ContainerState{ID: f[0], Name: f[1], State: f[2], Running: f[2] == "running" || f[2] == "restarting"})
+		}
+	}
+	return out, nil
+}
+
+// gamesRunning: Laufen hier Spielserver des Umzugs? Dann hält HostDeck
+// nichts an; stoppen geht nur im Panel.
+func gamesRunning(ctx context.Context, names []string) error {
+	cs, err := namedContainers(ctx, names)
+	if err != nil {
+		return err
+	}
+	var run []string
+	for _, c := range cs {
+		if c.Running {
+			run = append(run, c.Name)
+		}
+	}
+	if len(run) == 0 {
+		return nil
+	}
+	return fmt.Errorf("hier laufen noch Spielserver (%s); stoppe sie im Panel, dann geht es (HostDeck stoppt Spielserver nie selbst)", strings.Join(run, ", "))
 }
 
 // checkEnde prüft, was die Quelle mitschickt; es landet in Caddy und im
@@ -663,6 +748,11 @@ func checkEnde(e *verschieben.Ende) error {
 	for _, p := range e.Projects {
 		if p == "" || strings.ContainsAny(p, "/\\ \x00") || len(p) > 100 {
 			return errors.New("Ende des Stroms: ungültiger Projektname")
+		}
+	}
+	for _, n := range e.Managed {
+		if !containerNameRE.MatchString(n) {
+			return errors.New("Ende des Stroms: ungültiger Name eines Spielservers")
 		}
 	}
 	hosts := map[string]bool{}
@@ -904,11 +994,17 @@ func (s *projectShifter) openPorts(ctx context.Context, st *shiftState, ports []
 // checkPorts prüft, ob auf den Ports der Projekte etwas lauscht, etwa ein
 // Spielserver. Es wartet höchstens eine Minute.
 func (s *projectShifter) checkPorts(ctx context.Context, ports []verschieben.Port, out io.Writer) {
-	if len(ports) == 0 {
+	var todo []verschieben.Port
+	for _, p := range ports {
+		// Spielserver startest du im Panel; ihre Ports lauschen erst dann.
+		if !p.Game {
+			todo = append(todo, p)
+		}
+	}
+	if len(todo) == 0 {
 		return
 	}
 	deadline := time.Now().Add(time.Minute)
-	todo := append([]verschieben.Port(nil), ports...)
 	for {
 		var ov []sicherheit.Port
 		if s.Security != nil {
@@ -948,6 +1044,10 @@ func (s *projectShifter) Release(ctx context.Context, id string, fwd dienst.Shif
 	if err != nil {
 		return err
 	}
+	if st != nil && st.Stage == srcReleased {
+		// Ein zweites Mal, nach einem Neustart des Hauptservers.
+		return nil
+	}
 	if st == nil || st.Stage != srcHeld {
 		return errors.New("die Projekte sind hier nicht für diesen Umzug angehalten")
 	}
@@ -964,6 +1064,19 @@ func (s *projectShifter) Release(ctx context.Context, id string, fwd dienst.Shif
 		for _, c := range cs {
 			ids = append(ids, c.ID)
 		}
+	}
+	// Spielserver: Ihre Container legt das Panel an; auch sie starten nach
+	// einem Neustart nicht von selbst. Angehalten oder gestartet werden sie
+	// nie.
+	games, err := namedContainers(ctx, st.Managed)
+	if err != nil {
+		return err
+	}
+	for _, c := range games {
+		if c.Running {
+			return fmt.Errorf("der Spielserver %s läuft hier wieder; stoppe ihn im Panel", c.Name)
+		}
+		ids = append(ids, c.ID)
 	}
 	if st.Restart == nil {
 		pol, err := restartPolicies(ctx, ids)
@@ -1163,7 +1276,7 @@ func (s *projectShifter) Unforward(ctx context.Context, id string, out io.Writer
 
 // ---------- Ziel: bestätigen, anhalten, verwerfen ----------
 
-func (s *projectShifter) Confirm(ctx context.Context, id string) error {
+func (s *projectShifter) Confirm(ctx context.Context, id string, out io.Writer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.load(id, "ziel")
@@ -1176,14 +1289,52 @@ func (s *projectShifter) Confirm(ctx context.Context, id string) error {
 	if st.Stage == dstConfirmed {
 		return nil
 	}
-	if st.Stage != dstUnpacked {
+	switch {
+	case st.Stage == dstHalted && st.Lapsed:
+		if err := s.revive(ctx, st, out); err != nil {
+			return err
+		}
+	case st.Stage != dstUnpacked:
 		return fmt.Errorf("der Umzug steht hier bei „%s“, nicht fertig ausgepackt", st.Stage)
 	}
 	if end, err := s.ende(id); err == nil && end.Auswahl != "" {
 		st.Merged = s.mergeSelection(end.Auswahl)
 	}
-	st.Stage = dstConfirmed
+	st.Stage, st.Lapsed, st.Halted = dstConfirmed, false, nil
 	return s.save(st)
+}
+
+// revive startet eine Kopie wieder, die das Ziel angehalten hat, weil sich
+// der Hauptserver nicht mehr meldete (Expired). Der Hauptserver bestätigt
+// nur, wenn die Quelle losgelassen hat: Dann ist diese Kopie die einzige.
+// Spielserver startet HostDeck auch hier nicht.
+func (s *projectShifter) revive(ctx context.Context, st *shiftState, out io.Writer) error {
+	cli := &restore.CLI{}
+	for cid, pol := range st.Restart {
+		if err := cli.SetRestart(ctx, []string{cid}, pol); err != nil {
+			return fmt.Errorf("Neustart-Regel: %v", err)
+		}
+	}
+	ctl := dockerapi.NewControl(s.Socket)
+	for _, cid := range st.Halted {
+		if err := ctl.Start(ctx, cid); err != nil {
+			return fmt.Errorf("wieder starten: %v", err)
+		}
+	}
+	if len(st.Halted) > 0 {
+		fmt.Fprintf(out, "✓ %s wieder gestartet\n", strings.Join(st.Projects, ", "))
+	}
+	for _, sf := range st.Sites {
+		if s.Domains == nil {
+			return errors.New("Caddy läuft hier nicht als Dienst")
+		}
+		if _, _, err := s.Domains.PutSite(ctx, sf.Name, []byte(sf.Text), sf.Hosts, false, false); err != nil {
+			return fmt.Errorf("Caddy %s: %v", strings.Join(sf.Hosts, ", "), err)
+		}
+		fmt.Fprintf(out, "✓ Caddy: %s wieder hier\n", strings.Join(sf.Hosts, ", "))
+	}
+	st.Restart = nil
+	return nil
 }
 
 // mergeSelection übernimmt deine Entscheidungen zu den Projekten in die
@@ -1239,6 +1390,9 @@ func (s *projectShifter) halt(ctx context.Context, id string, out io.Writer) err
 	if st == nil {
 		return nil
 	}
+	if err := gamesRunning(ctx, st.Managed); err != nil {
+		return err
+	}
 	var errs []string
 	for _, sf := range st.Sites {
 		if err := s.Domains.DropSite(ctx, sf.Name); err != nil {
@@ -1259,6 +1413,29 @@ func (s *projectShifter) halt(ctx context.Context, id string, out io.Writer) err
 			all = append(all, c.ID)
 			if c.Running {
 				running = append(running, c.ID)
+			}
+		}
+		// Für den Fall, dass Bestätigen sie wieder startet (revive).
+		if st.Stage == dstUnpacked {
+			pols, err := restartPolicies(ctx, all)
+			if err != nil {
+				errs = append(errs, p+": "+err.Error())
+				continue
+			}
+			if st.Restart == nil {
+				st.Restart = map[string]string{}
+			}
+			for cid, pol := range pols {
+				st.Restart[cid] = pol
+			}
+			for _, cid := range running {
+				if !slices.Contains(st.Halted, cid) {
+					st.Halted = append(st.Halted, cid)
+				}
+			}
+			if err := s.save(st); err != nil {
+				errs = append(errs, err.Error())
+				continue
 			}
 		}
 		if err := cli.SetRestart(ctx, all, "no"); err != nil {
@@ -1307,6 +1484,7 @@ func (s *projectShifter) discard(ctx context.Context, id string, out io.Writer) 
 	}
 	dir := s.dir(id)
 	if rec, err := restore.LoadRecord(dir); err == nil {
+		rec.Managed = st.Managed
 		if err := s.probe(dir, out).Wipe(ctx, rec); err != nil {
 			return err
 		}
@@ -1344,7 +1522,7 @@ func (s *projectShifter) discard(ctx context.Context, id string, out io.Writer) 
 // sourceRecord beschreibt die alte Fassung auf der Quelle wie ein
 // zurückgespielter Stand, damit Probe.Wipe sie genau entfernt.
 func sourceRecord(st *shiftState) *restore.Record {
-	rec := &restore.Record{Images: st.Images}
+	rec := &restore.Record{Images: st.Images, Managed: st.Managed}
 	for i, p := range st.Projects {
 		g := restore.GroupRecord{Name: p, Compose: true}
 		if i == 0 {
@@ -1372,6 +1550,9 @@ func (s *projectShifter) FinishPlan(ctx context.Context, id string) (dienst.Shif
 	dir := s.dir(id)
 	switch {
 	case src != nil && src.Stage == srcReleased:
+		if err := gamesRunning(ctx, src.Managed); err != nil {
+			res.Problems = append(res.Problems, err.Error())
+		}
 		res.Remove, res.Keep = s.probe(dir, io.Discard).WipePlan(ctx, sourceRecord(src))
 		if src.Forward {
 			res.Remove = append(res.Remove, "Weiterleitung von "+siteHosts(src.Sites))
@@ -1379,7 +1560,11 @@ func (s *projectShifter) FinishPlan(ctx context.Context, id string) (dienst.Shif
 	case src != nil && (src.Stage == srcPacking || src.Stage == srcHeld):
 		res.Problems = append(res.Problems, "Die Projekte sind hier noch für den Umzug angehalten.")
 	case dst != nil && (dst.Stage == dstHalted):
+		if err := gamesRunning(ctx, dst.Managed); err != nil {
+			res.Problems = append(res.Problems, err.Error())
+		}
 		if rec, err := restore.LoadRecord(dir); err == nil {
+			rec.Managed = dst.Managed
 			res.Remove, res.Keep = s.probe(dir, io.Discard).WipePlan(ctx, rec)
 		}
 	case dst != nil && (dst.Stage == dstReceiving || dst.Stage == dstReceived || dst.Stage == dstUnpacked):
@@ -1416,6 +1601,9 @@ func (s *projectShifter) Finish(ctx context.Context, id string, out io.Writer) e
 		case srcPacking, srcHeld:
 			return errors.New("die Projekte sind hier noch für den Umzug angehalten")
 		case srcReleased:
+			if err := gamesRunning(ctx, src.Managed); err != nil {
+				return err
+			}
 			for _, sf := range src.Sites {
 				if src.Forward {
 					if err := s.Domains.DropSite(ctx, sf.Name); err != nil {
@@ -1516,6 +1704,11 @@ func (s *projectShifter) Expired(id string, out io.Writer) {
 			// damit nichts verloren geht.
 			if err := s.halt(ctx, id, out); err != nil {
 				fmt.Fprintf(out, "✗ Kopie anhalten: %v\n", err)
+			} else if st, err := s.load(id, "ziel"); err == nil && st != nil && st.Stage == dstHalted {
+				st.Lapsed = true
+				if err := s.save(st); err != nil {
+					fmt.Fprintf(out, "✗ %v\n", err)
+				}
 			}
 		}
 	}

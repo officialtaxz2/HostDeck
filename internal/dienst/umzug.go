@@ -196,6 +196,10 @@ func (d *Dienst) startMove(w http.ResponseWriter, r *http.Request, kind MoveKind
 		writeJSON(w, http.StatusConflict, apiError{Error: why})
 		return
 	}
+	if why := d.lotseBlocked(kind); why != "" {
+		writeJSON(w, http.StatusConflict, apiError{Error: why})
+		return
+	}
 	t, err := req.check()
 	req.Password = ""
 	backupPW := req.BackupPassword

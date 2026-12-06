@@ -233,6 +233,9 @@ type removal struct {
 	// users: Container außerhalb der Projekte, die Ordner der Kopie nutzen,
 	// etwa Spielserver, die ein Panel der Kopie angelegt hat.
 	users []string
+	// games: die Container davon, die rec.Managed als Spielserver der
+	// Fassung nennt; Wipe entfernt sie mit.
+	games []string
 }
 
 func (p *Probe) collect(ctx context.Context, rec *Record) removal {
@@ -298,18 +301,27 @@ func (p *Probe) collect(ctx context.Context, rec *Record) removal {
 				owned[strings.TrimPrefix(c.Name, "/")] = true
 			}
 		}
+		games := map[string]bool{}
+		for _, n := range rec.Managed {
+			games[n] = true
+		}
 		for name, srcs := range mounts {
 			if owned[name] {
 				continue
 			}
 			for _, src := range srcs {
 				if under(src, r.dirs) {
-					r.users = append(r.users, name)
+					if games[name] {
+						r.games = append(r.games, name)
+					} else {
+						r.users = append(r.users, name)
+					}
 					break
 				}
 			}
 		}
 		sort.Strings(r.users)
+		sort.Strings(r.games)
 	}
 	return r
 }

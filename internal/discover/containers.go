@@ -317,7 +317,7 @@ func (s *scan) managedServers() {
 	}
 	for i := range s.inv.Managed {
 		if m := &s.inv.Managed[i]; m.Path != "" {
-			m.Label = s.serverLabel(m.Path)
+			m.Label, m.Port = s.serverLabel(m.Path)
 		}
 	}
 	sort.Slice(s.inv.Managed, func(i, j int) bool { return s.inv.Managed[i].Key < s.inv.Managed[j].Key })

@@ -68,7 +68,32 @@ Zeilen der Datenbanken. Was die Quelle zusätzlich schickt (Caddy-Dateien, Zerti
 auf Dateinamen und Domains und legt Zertifikate nur an, wo noch keine liegen. Die Aufträge des Umzugs
 nimmt ein Server nur vom Hauptserver an und nur, solange dessen Sperre steht (zehn Minuten, jede
 Minute erneuert); läuft sie ab oder startet HostDeck dort mitten im Umzug neu, startet die Quelle die
-Projekte wieder, und das Ziel entfernt eine halb empfangene Kopie oder hält eine ausgepackte an.
+Projekte wieder, und das Ziel entfernt eine halb empfangene Kopie oder hält eine ausgepackte an. Hat die
+Quelle losgelassen, ist die Kopie auf dem Ziel die einzige Fassung: Der Hauptserver verwirft sie dann nie
+mehr von selbst, sondern lässt sie bestätigen, bis es klappt (Bestätigen startet eine angehaltene Kopie
+wieder).
+Spielserver eines Panels stoppt und startet HostDeck auch beim Verschieben nie; laufen sie, geht der
+Umzug nicht, und Zurück und Abschließen brechen ab, bevor sie etwas ändern. Container fasst ein Umzug nur
+an, wenn sie zum Projekt gehören oder als Spielserver des umgezogenen Panels genannt sind; die Namen, die
+die Quelle dafür schickt, prüft das Ziel, und es entfernt nur Container, die Ordner der Kopie nutzen.
+Systemordner (`/etc`, `/usr`, `/var/lib/docker`, `/var/lib/hostdeck` und andere) löscht es nie.
+
+**Wenn ein Nebenserver übernommen ist.** Wer root auf einem Nebenserver hat, erreicht den Hauptserver nur
+über die Antworten auf dessen Aufträge. Was der Leitstand davon an den Browser weiterreicht, ist auf Daten
+und Dateien beschränkt: nur JSON, NDJSON, Event-Stream oder eine Datei zum Herunterladen, nie eine Seite
+oder ein Skript, kein Cookie und keine Umleitung, immer mit `Content-Security-Policy: sandbox`. Links aus
+Hinweisen und Ereignissen führen nur auf Seiten des Leitstands. Zwei Dinge bleiben als getragenes
+Restrisiko (Entscheidungen E24 und E25):
+
+- **Mitteilungen.** Nach dem Koppeln liegen auf jedem Nebenserver die Einstellungen der Mitteilungen des
+  Hauptservers: der private VAPID-Schlüssel und die Liste der Geräte für Web Push sowie das ntfy-Thema.
+  Wer einen Nebenserver übernimmt, kann Mitteilungen im Namen von HostDeck auf deine Geräte schicken. Ein
+  Klick darauf öffnet nur Seiten des Leitstands.
+- **Verschieben vertraut der Quelle.** Ein Projekt bringt seine Compose-Datei mit, samt Rechten wie
+  `privileged` und Ordnern des Hosts, dazu Ordner außerhalb des Projektordners und die Namen seiner
+  Spielserver. Verschiebst du ein Projekt von einem übernommenen Server, nimmst du den Angreifer mit aufs
+  Ziel. Verschiebe deshalb nur von Servern, denen du traust, und sieh dir bei fremden Projekten die
+  Compose-Datei an.
 
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der

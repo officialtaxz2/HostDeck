@@ -184,6 +184,9 @@ window.hostdeckLeitstand = function (core) {
         hp ? hp[1] : null),
       o.a ? el('div', { class: 'ls-acts' }, o.a) : null);
   }
+  // inLink: Hinweise, Ereignisse und Warnungen (auch anderer Server) führen
+  // nur auf Seiten des Leitstands.
+  function inLink(h) { return typeof h === 'string' && h.startsWith('#/'); }
   function link(href, text, cls, icon) {
     return el('a', { class: cls || 'btn btn-sm', href }, icon ? ic(icon, 16) : null, text);
   }
@@ -687,7 +690,7 @@ window.hostdeckLeitstand = function (core) {
     if (core.svc()) {
       if (!hn.loading && (!hn.at || Date.now() - hn.at > 60000)) setTimeout(loadHints, 0);
       for (const h of hn.list || []) {
-        add(h.stufe, h.symbol, h.titel, h.text, h.link ? link(h.link, h.knopf || 'Ansehen') : null);
+        add(h.stufe, h.symbol, h.titel, h.text, inLink(h.link) ? link(h.link, h.knopf || 'Ansehen') : null);
         if (h.so_lassen) out[out.length - 1].so = h.schluessel;
       }
       vbAttention(add);
@@ -1126,7 +1129,7 @@ window.hostdeckLeitstand = function (core) {
   }
   function evRow(e) {
     return el('li', { class: 'ov-ev' }, evTag(e),
-      el('div', { class: 't' }, el('b', {}, e.link ? el('a', { href: e.link }, e.titel) : e.titel), e.text ? el('span', {}, e.text) : null),
+      el('div', { class: 't' }, el('b', {}, inLink(e.link) ? el('a', { href: e.link }, e.titel) : e.titel), e.text ? el('span', {}, e.text) : null),
       el('span', { class: 'w' }, evTime(e)));
   }
   function ovEvents(o) {
@@ -1278,7 +1281,7 @@ window.hostdeckLeitstand = function (core) {
     return x.domains.length ? 'web' : 'weitere';
   }
   // Wort für die Art eines Eintrags.
-  function pKindWord(x) { return x.kind === 'g' ? (x.game ? 'Spielserver' : 'Verwalteter Server') : PGROUP[x.grp][0]; }
+  function pKindWord(x) { return x.kind === 'g' ? 'Spielserver' : PGROUP[x.grp][0]; }
   // Die Einträge unter „Projekte“, eine Liste für alle Seiten (Übersicht,
   // Projekte, Leiste, Zustand, Überwachung; Datenprüfung H1): Compose-
   // Projekte, einzelne Container und jeder Server, den ein Panel startet,
@@ -2442,7 +2445,7 @@ window.hostdeckLeitstand = function (core) {
       const nP = all.filter(x => x.kind === 'p' && x.live && x.live.total).length, nC = all.filter(x => x.kind === 'c').length;
       const nG = all.filter(x => x.kind === 'g' && x.c).length;
       strip = el('div', { class: 'ls-kpis' },
-        kpi({ l: 'Container', v: String(own), s: 'in ' + plural(nP, 'Projekt', 'Projekten') + (nC ? ' und ' + nC + ' einzeln' : '') + (nG ? ', dazu ' + plural(nG, 'verwalteter Server', 'verwaltete Server') : ''), spark: false }),
+        kpi({ l: 'Container', v: String(own), s: 'in ' + plural(nP, 'Projekt', 'Projekten') + (nC ? ' und ' + nC + ' einzeln' : '') + (nG ? ', dazu ' + plural(nG, 'Spielserver', 'Spielserver') : ''), spark: false }),
         kpi({ l: el('span', { class: 'ls-st ok' }, 'Container laufen'), v: String(runOk), s: runOk === own ? 'alle ohne Auffälligkeit' : 'ohne Auffälligkeit', spark: false }),
         kpi({ l: el('span', { class: 'ls-st ' + (loops.length ? 'err' : 'idle') }, 'Neustart-Schleife'), v: String(loops.length), kind: loops.length ? 'err' : '', s: loops.length ? loops.map(c => c.name).join(', ') : 'keine', spark: false }),
         kpi({ l: el('span', { class: 'ls-st ' + (sm.unerwartet ? 'err' : 'idle') }, 'Aus'), v: String(off), kind: sm.unerwartet ? 'err' : '', s: off ? stopWhy(sm) : 'nichts angehalten', spark: false }));
@@ -2787,7 +2790,7 @@ window.hostdeckLeitstand = function (core) {
       const ls = lvAll ? gLive(lvAll.find(c => c.name === s.name), gm) : null;
       const use = ls && ls.cpu != null ? cpuText(ls.cpu) + ' · ' + size(ls.mem) : '';
       return el('div', { class: 'ls-row' },
-        el('div', {}, el('b', { title: s.name }, gm ? gName(gm) : s.label || shortName(s.name), gm ? gsTag() : null), el('span', { class: 'ls-mut' }, (gm ? gm.spiel + ' · ' : '') + 'verwalteter Server' + (s.manager ? ' · ' + s.manager : ''))),
+        el('div', {}, el('b', { title: s.name }, gm ? gName(gm) : s.label || shortName(s.name), gm ? gsTag() : null), el('span', { class: 'ls-mut' }, (gm ? gm.spiel + ' · ' : '') + 'Spielserver' + (s.manager ? ' · ' + s.manager : ''))),
         el('div', { class: 'ta-r' }, ls ? liveStatus(ls) : st(s.running ? 'ok' : 'idle', s.running ? 'lief' : 'aus'), el('span', {}, [use, size(s.size)].filter(Boolean).join(' · '))));
     });
     const folder = x.kind === 'p' ? [kv('Ordner', el('span', { class: 'mono' }, p.path + (p.dir_exists ? '' : ' (fehlt)')))].concat(p.git ? [kv('Git', el('span', { class: 'mono' }, (p.git.remote || 'ohne Remote') + (p.git.branch ? ' · ' + p.git.branch : '') + (p.git.dirty ? ' · ' + p.git.dirty + ' nicht committet' : '')))] : []) : [];
@@ -2796,7 +2799,7 @@ window.hostdeckLeitstand = function (core) {
       card('Domains', routes, routes.length ? plural(routes.length, 'Weiterleitung', 'Weiterleitungen') + ' in Caddy' : ''),
       verBox(x),
       card('Daten', data, data.length ? size((p.data || []).filter(d => !d.split_of).reduce((a, d) => a + Math.max(0, d.size || 0), 0)) + ' zusammen' : ''),
-      card('Verwaltete Server', managed),
+      card('Spielserver', managed),
       card('Ordner', folder),
       isAlltag() ? null : sec('Umzug', el('div', { class: 'pv-rows' },
         el('p', {}, 'Entscheidung: ', tag(x.decision), p.reason ? ' · ' + p.reason : ''),
@@ -4596,7 +4599,7 @@ window.hostdeckLeitstand = function (core) {
             x.job ? el('p', { class: 'ls-mut' }, 'Die ganze Ausgabe steht unter Werkzeuge, „Ausgabe des letzten Laufs“.') : null,
             el('div', { class: 'op-btns' }, link('#/backup', 'Neues Backup', 'btn btn-sm', 'backup'))) : null,
           moveForm(x.st, sv, 'run'),
-          el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'Danach läuft drüben alles doppelt, etwa Bots oder verwaltete Server. Halte die Probe-Kopie unter Werkzeuge an, wenn das stört.'))], null, moveHelp());
+          el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'Danach läuft drüben alles doppelt, etwa Bots oder Spielserver. Halte die Probe-Kopie unter Werkzeuge an, wenn das stört.'))], null, moveHelp());
       }
       case 6: {
         const pc = L.pc_kopie;
@@ -6934,7 +6937,7 @@ window.hostdeckLeitstand = function (core) {
       const by = o && o.verwaltet_von;
       const gm = games.get(c.name) || null;
       const cn = gm ? gName(gm) : labels.get(c.name) || shortName(c.name);
-      const g = by ? { key: 'g:' + c.name, name: cn, kind: (gm ? gm.spiel + ' · Spielserver' : 'Verwalteter Server') + ' · gestartet vom Panel ' + panelOf(by), managed: true, single: true, panelProject: panelOf(by) }
+      const g = by ? { key: 'g:' + c.name, name: cn, kind: (gm ? gm.spiel + ' · ' : '') + 'Spielserver · gestartet vom Panel ' + panelOf(by), managed: true, single: true, panelProject: panelOf(by) }
         : proj ? { key: 'p:' + proj, name: proj, kind: 'Projekt', proj }
           : { key: 'c:' + c.name, name: shortName(c.name), kind: gm ? gm.spiel + ' · Spielserver' : 'Container ohne Projekt', single: true };
       if (!by && !(proj ? knownP.has(proj) : knownC.has(c.name))) { g.fresh = true; g.kind += ' · noch nicht erfasst'; }
@@ -7048,7 +7051,7 @@ window.hostdeckLeitstand = function (core) {
     const run = w.aktiv.filter(a => !a.so_gelassen), kept = w.aktiv.filter(a => a.so_gelassen);
     const items = run.map(a => ({ k: a.gut_seit ? 'acc' : a.stufe, icon: a.gut_seit ? 'done' : a.symbol, t: a.titel,
       d: a.text + ' Seit ' + when(a.seit) + '.' + (a.gut_seit ? ' Seit ' + when(a.gut_seit) + ' wieder in Ordnung; die Entwarnung kommt nach 10 Minuten.' : ''),
-      a: a.link ? link(a.link, a.knopf || 'Ansehen') : null, so: a.so_lassen && !a.gut_seit ? a.schluessel : '' }));
+      a: inLink(a.link) ? link(a.link, a.knopf || 'Ansehen') : null, so: a.so_lassen && !a.gut_seit ? a.schluessel : '' }));
     // Bewusst so gelassen: grau, mit Auge-durchgestrichen und dem Wort, nie
     // nur über die Farbe; „Wieder warnen“ nimmt es zurück.
     const keptList = kept.length ? el('div', { class: 'uw-kept' }, el('h3', {}, ic('eyeoff', 16), 'Bewusst so gelassen'),
@@ -7138,7 +7141,7 @@ window.hostdeckLeitstand = function (core) {
     const body = nt.limOpen ? limForm(g) : el('ul', { class: 'ls-legend uw-rules' }, rows.map(([i, t, d]) => el('li', {}, ic(i, 14), el('span', {}, el('b', {}, t), el('small', {}, d)), null)));
     return sec('Regeln', el('div', { class: 'ls-stack sm' }, body,
       nt.limMsg ? el('div', { class: 'ls-note op-res ' + (nt.limMsg.ok ? 'is-ok' : 'is-err'), role: 'status' }, ic(nt.limMsg.ok ? 'done' : 'warn', 16), el('span', {}, nt.limMsg.text)) : null,
-      nt.limOpen ? null : el('p', { class: 'note' }, 'Eine Warnung kommt einmal, nach 24 Stunden als Erinnerung und als Entwarnung, wenn es 10 Minuten lang wieder gut ist. Was du im Leitstand gestoppt hast, Einmal-Jobs und verwaltete Server (Container, die ein anderer Container anlegt) lösen nie eine aus; endet eine Warnung, weil du das Ziel stoppst, gibt es nur einen stillen Hinweis.')),
+      nt.limOpen ? null : el('p', { class: 'note' }, 'Eine Warnung kommt einmal, nach 24 Stunden als Erinnerung und als Entwarnung, wenn es 10 Minuten lang wieder gut ist. Was du im Leitstand gestoppt hast, Einmal-Jobs und Spielserver eines Panels (Container, die ein anderer Container anlegt) lösen nie eine aus; endet eine Warnung, weil du das Ziel stoppst, gibt es nur einen stillen Hinweis.')),
     { cls: 'c12', end: nt.limOpen ? null : el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'uw-lim-edit', onclick: () => { nt.limOpen = true; nt.limMsg = null; nt.lim = null; core.rerender(); focusFid('uw-l-platte_gelb'); } }, ic('edit', 16), 'Grenzen ändern') });
   }
   function limForm(g) {
@@ -7381,7 +7384,8 @@ window.hostdeckLeitstand = function (core) {
   // Erkannt vom Dienst (Paket spiele): am Image oder an den Dateien. HostDeck
   // fragt das Spiel nicht ab; Zustand und Verbrauch kommen wie bei jedem
   // Container von Docker. Nur Anzeige; gesteuert wird im Panel. „Spielserver“
-  // heißt nur, was erkannt ist; alles andere bleibt ein verwalteter Server.
+  // heißt jeder Server eines Panels (E25); das Etikett „Spiel“ und die Gruppe
+  // Spielserver bekommt nur, was erkannt ist.
   function gameList(r) { return (r && r.spielserver) || []; }
   function gsTag() { return el('span', { class: 'tag t-sug gs-tag' }, 'Spiel'); }
   // Ein gekürzter Name (erste 8 Zeichen einer UUID) hat den vollen Wert im Titel.
@@ -7913,7 +7917,7 @@ window.hostdeckLeitstand = function (core) {
   }
   function whoKind0(g, m) {
     if (g.game) return ['spiel', 'Spielserver'];
-    if (g.managed) return ['weitere', 'Verwalteter Server'];
+    if (g.managed) return ['weitere', 'Spielserver'];
     const p = g.proj && m.projects.find(x => x.name === g.proj);
     if (p) return p.routes.length || (p.domains || []).length ? ['web', 'Webseite'] : ['weitere', 'Projekt'];
     return ['weitere', 'Container'];
@@ -10104,7 +10108,7 @@ window.hostdeckLeitstand = function (core) {
   // mehrerer Projekte und Ziehen in den Spalten der Übersicht.
   const sh = { rep: null, at: 0, loading: false, timer: 0, err: '', drag: null, over: '', busy: '', log: new Set() };
   const SH_PHASE = {
-    start: ['acc', 'läuft'], freigeben: ['acc', 'läuft'], umgezogen: ['ok', 'umgezogen'], zurueck: ['warn', 'zurückgenommen'],
+    start: ['acc', 'läuft'], freigeben: ['acc', 'läuft'], bestaetigen: ['warn', 'wartet auf Bestätigung'], umgezogen: ['ok', 'umgezogen'], zurueck: ['warn', 'zurückgenommen'],
     abgeschlossen: ['idle', 'abgeschlossen'], abgebrochen: ['err', 'abgebrochen'], pruefen: ['err', 'braucht dich'],
   };
   const SH_LIVE = ['start', 'freigeben'];
@@ -10193,6 +10197,10 @@ window.hostdeckLeitstand = function (core) {
             rel.length ? el('section', { class: 'op-part' }, el('h3', {}, 'Hängt damit zusammen'),
               el('ul', { class: 'op-list' }, rel.map(n => el('li', { class: 'sh-rel' }, el('span', {}, el('b', {}, n), ': ' + p.zusammen[n].join(', ')),
                 el('button', { type: 'button', class: 'btn btn-sm', disabled: !!sh.busy, onclick: () => { want.projekte.push(n); want.projekte.sort(); plan = null; load(); } }, 'Mit verschieben'))))) : null,
+            ...(p.projekte || []).filter(x => x.panel).map(x => el('section', { class: 'op-part' }, el('h3', {}, 'Spielserver von ' + x.name),
+              el('p', { class: 'ls-mut' }, 'Ziehen mit um. Starten und stoppen geht nur im Panel.'),
+              el('ul', { class: 'op-list' }, x.panel.spielserver.map(g => el('li', {}, el('b', {}, gameTitle(g)), ': ' + (g.laeuft ? 'läuft' : 'aus') +
+                ((g.ports || []).length ? ' · Port ' + g.ports.map(q => q.port + (q.proto === 'udp' ? '/udp' : '')).join(', ') : g.container ? ' · ohne Port' : ' · Ports unbekannt')))))),
             (p.dns || []).length ? el('section', { class: 'op-part' }, el('h3', {}, 'Domains'),
               el('ul', { class: 'op-list sh-dns' }, p.dns.map(d => el('li', {}, el('b', {}, d.domain), ': zeigt auf ' + ((d.jetzt || []).join(', ') || 'nichts') + (d.ttl ? ' (TTL ' + d.ttl + ' s)' : '') + (d.fehler ? ' · ' + d.fehler : '') + '; danach auf ' + (d.soll || '–'))))) : null,
             el('section', { class: 'op-part' }, el('h3', {}, 'In dieser Reihenfolge'), el('ol', { class: 'op-list' }, p.schritte.map(s => el('li', {}, s)))),
@@ -10205,8 +10213,12 @@ window.hostdeckLeitstand = function (core) {
         el('h2', { id: 'sh-h' }, list + ' von ' + want.von + ' nach ' + want.nach + ' verschieben?'),
         pick, ...body,
         err && p ? el('p', { class: 'band b-err', role: 'alert' }, err) : null,
-        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-cancel', disabled: !!sh.busy, onclick: done }, 'Abbrechen'), goBtn)].filter(Boolean));
+        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-cancel', disabled: !!sh.busy, onclick: done }, 'Abbrechen'),
+          p && p.problem ? el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-again', disabled: loading || !!sh.busy, onclick: load }, ic('refresh', 16), 'Neu prüfen') : null, goBtn)].filter(Boolean));
     }
+    // Wie in der Vorschau des Panels: Titel aus seinen Dateien, sonst der
+    // Anfang der Kennung.
+    function gameTitle(g) { return g.anzeige || (g.titel && g.titel.startsWith('„') && g.titel.indexOf('“') > 1 ? g.titel.slice(1, g.titel.indexOf('“')) : g.titel) || 'Spielserver ' + String(g.name).slice(0, 8); }
     draw();
     close = modal(box, () => { if (!sh.busy) done(); });
     box.querySelector('.btn').focus();
@@ -10285,10 +10297,11 @@ window.hostdeckLeitstand = function (core) {
       m.pause_s ? 'Pause ' + (m.pause_s < 60 ? m.pause_s + ' s' : Math.round(m.pause_s / 60) + ' min') : '',
       m.bytes ? size(m.bytes) + ' übertragen' : '',
       m.phase === 'umgezogen' && m.faellig ? 'erinnert ans Abschließen am ' + when(m.faellig) : '',
+      m.phase === 'bestaetigen' && m.naechster_versuch && !m.laeuft ? 'nächster Versuch ' + when(m.naechster_versuch) : '',
     ].filter(Boolean).join(' · ');
     const acts = [];
     if (m.phase === 'umgezogen' && (m.domains || []).length) acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-dns-' + m.id, onclick: () => shDNS(m) }, ic('refresh', 15), 'DNS jetzt prüfen'));
-    if (m.phase === 'umgezogen') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-back-' + m.id, onclick: () => shStep(m, 'zurueck') }, ic('undo', 15), 'Zurück …'));
+    if (m.phase === 'umgezogen' || m.phase === 'bestaetigen') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-back-' + m.id, onclick: () => shStep(m, 'zurueck') }, ic('undo', 15), 'Zurück …'));
     if (m.phase === 'umgezogen' || m.phase === 'zurueck') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-fin-' + m.id, onclick: () => shStep(m, 'abschliessen') }, ic('done', 15), 'Abschließen …'));
     return el('li', { class: 'sh-move' },
       el('div', { class: 'sh-move-h' },
@@ -10299,6 +10312,7 @@ window.hostdeckLeitstand = function (core) {
         st(d.umgestellt ? 'ok' : 'warn', d.umgestellt ? 'umgestellt' : 'noch alt'), ' ', el('b', {}, d.domain),
         el('span', { class: 'sub' }, ' soll ' + d.soll + ', zeigt auf ' + ((d.jetzt || []).join(', ') || '–') + (d.geprueft ? ' (geprüft ' + when(d.geprueft) + ')' : '') + (d.fehler ? ' · ' + d.fehler : ''))))) : null,
       m.phase === 'umgezogen' && m.weiterleitung ? el('p', { class: 'ls-mut' }, m.von + ' leitet die Domains weiter, bis der DNS-Eintrag umgestellt und die alte Adresse abgelaufen ist; dann schaltet HostDeck die Weiterleitung ab.') : null,
+      m.phase === 'umgezogen' && (m.spielserver || []).length ? el('p', { class: 'ls-mut' }, (m.spielserver.length === 1 ? 'Den Spielserver startest' : 'Die ' + m.spielserver.length + ' Spielserver startest') + ' du im Panel, sobald dort die Adresse des Knotens auf ' + m.nach + ' zeigt.') : null,
       el('div', { class: 'sh-move-f' },
         lines.length ? el('button', { type: 'button', class: 'btn btn-sm btn-g', 'aria-expanded': String(logOpen), 'data-fid': 'sh-log-' + m.id, onclick: () => { if (logOpen) sh.log.delete(m.id); else sh.log.add(m.id); core.rerender(); } }, ic(logOpen ? 'down' : 'right', 15), 'Ablauf') : null,
         acts.length ? el('div', { class: 'acts' }, acts) : null),
