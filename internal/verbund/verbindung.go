@@ -247,14 +247,14 @@ func (v *Verbund) watch(ctx context.Context, c *conn) {
 			return
 		case <-c.wake:
 			if _, err := v.ping(ctx, c, ""); err != nil {
-				v.lost(c, err)
+				v.lostOrRenew(c, err)
 				return
 			}
 			v.fetchStand(ctx, c)
 		case <-hello.C:
 			h, err := v.ping(ctx, c, "")
 			if err != nil {
-				v.lost(c, err)
+				v.lostOrRenew(c, err)
 				return
 			}
 			if h.Protocol != Protocol {
@@ -268,6 +268,17 @@ func (v *Verbund) watch(ctx context.Context, c *conn) {
 			v.fetchStand(ctx, c)
 		}
 	}
+}
+
+// lostOrRenew: Nach einem Update dort verbindet der Hauptserver sofort neu
+// (kein Ausfall); sonst gilt der Server als nicht erreichbar.
+func (v *Verbund) lostOrRenew(c *conn, err error) {
+	if reconnect(err) {
+		v.drop(c)
+		v.logf("%s: HostDeck dort erneuert, verbinde neu", c.srv.Name)
+		return
+	}
+	v.lost(c, err)
 }
 
 func (v *Verbund) lost(c *conn, err error) {
@@ -606,10 +617,11 @@ func (v *Verbund) call(ctx context.Context, c *conn, method, path string, hdr ht
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode >= 300 {
 		var e struct {
-			Error string `json:"error"`
+			Error     string `json:"error"`
+			Reconnect bool   `json:"neu_verbinden"`
 		}
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return &CallError{Code: resp.StatusCode, Msg: e.Error}
+			return &CallError{Code: resp.StatusCode, Msg: e.Error, Reconnect: e.Reconnect}
 		}
 		return &CallError{Code: resp.StatusCode, Msg: resp.Status}
 	}
@@ -623,6 +635,15 @@ func (v *Verbund) call(ctx context.Context, c *conn, method, path string, hdr ht
 type CallError struct {
 	Code int
 	Msg  string
+	// Reconnect: Das Gespräch dort läuft noch mit dem alten Programm
+	// (nach einem Update) und will neu verbunden werden.
+	Reconnect bool
+}
+
+// reconnect sagt, ob err nur „bitte neu verbinden“ heißt.
+func reconnect(err error) bool {
+	var ce *CallError
+	return errors.As(err, &ce) && ce.Reconnect
 }
 
 func (e *CallError) Error() string { return e.Msg }

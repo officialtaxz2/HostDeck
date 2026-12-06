@@ -34,8 +34,26 @@ Einmal-Link. Wer ihn nutzt, hat root auf dem Server schon bewiesen. Der Link gil
 **Zugang von außen.** Nur über Caddy und nur, wenn du ihn freischaltest. Caddy spricht mit
 `hostdeck-web` über einen Unix-Socket, der nur der Gruppe von Caddy offen steht.
 
-**Backups.** restic verschlüsselt sie mit dem Backup-Passwort. Der Leitstand zeigt dieses Passwort nie
-an; es liegt nur für root lesbar in `/root/.hostdeck/passwort`.
+**Backups.** restic verschlüsselt sie mit dem Backup-Passwort; es liegt nur für root lesbar in
+`/root/.hostdeck/passwort`. Der Leitstand zeigt es nur auf Wunsch: nach erneuter Eingabe des
+Leitstand-Passworts (nicht älter als eine Minute; am Notausgang genügt der Link), verdeckt bis zum
+Klick, nach einer Minute wieder weg, mit `Cache-Control: no-store`. Jedes Anzeigen steht im Protokoll
+und geht als Mitteilung hinaus. Getragenes Restrisiko: Wer das Leitstand-Passwort erbeutet, kann damit
+auch heruntergeladene und ältere Backups öffnen, auch Daten, die auf dem Server längst gelöscht sind.
+
+**Mehrere Server.** Der Hauptserver steuert jeden Nebenserver über SSH mit einem eigenen Ed25519-Schlüssel
+(`/var/lib/hostdeck/verbund/schluessel`, nur root). Auf dem Nebenserver steht er in
+`/root/.ssh/authorized_keys` mit `restrict,command="/usr/local/bin/hostdeck gespraech"`: keine Shell,
+keine Weiterleitung, kein Terminal. `hostdeck gespraech` nimmt nur die Aufträge an, die der Leitstand auch
+im Browser hat, setzt Namen und Adresse des Auslösers selbst und lehnt alles ab, was nur den Leitstand
+des Hauptservers betrifft (Anmeldung, Zugang von außen, Umzug, Server-Liste). Der Dienst erkennt einen
+Auftrag des Hauptservers nur, wenn er von root über den Socket kommt und die Markierung des
+Nebenservers genau diesen Hauptserver nennt; Anmeldung und Bestätigung prüft der Hauptserver. Den
+Schlüssel des Nebenservers prüft der Hauptserver bei jeder Verbindung gegen den beim Koppeln
+bestätigten Fingerabdruck, dazu die Rechner-Kennung. Beim Koppeln mit Befehl gilt die Kopplung erst,
+wenn der Hauptserver den Einmal-Code vorweist (beide Seiten heben nur seine SHA-256 auf). Eine zweite
+Hürde nach dem Leitstand-Passwort gibt es nicht; jede Kopplung steht im Protokoll und geht als
+Mitteilung hinaus (Entscheidung E22). Die Weboberfläche eines Nebenservers lässt sich nicht freischalten.
 
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der

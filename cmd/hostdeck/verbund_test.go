@@ -214,6 +214,10 @@ func TestNebenEinrichten(t *testing.T) {
 	if _, err := os.Stat(backup.UnconfirmedPath(pw)); err != nil {
 		t.Fatal("Backup-Passwort gilt als notiert")
 	}
+	// Das Protokoll des Nebenservers sagt, von wem er gesteuert wird.
+	if j, _ := os.ReadFile(filepath.Join(s.DataDir, ort.JournalFile)); !strings.Contains(string(j), "Als Nebenserver power mit haupt gekoppelt (mit Passwort") {
+		t.Fatalf("Protokoll:\n%s", j)
+	}
 	// Ein zweiter Lauf (gleicher Hauptserver) geht und lässt das Passwort.
 	old, _ := os.ReadFile(pw)
 	if err := s.check(context.Background()); err != nil {

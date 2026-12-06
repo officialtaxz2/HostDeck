@@ -41,7 +41,7 @@ Auf dem Server als Dienst (empfohlen):
   sudo hostdeck passwort       Leitstand-Passwort festlegen oder ändern
   sudo hostdeck backup-passwort
                           Backup-Passwort festlegen oder zeigen (--zeigen);
-                          der Leitstand zeigt es nie an
+                          im Leitstand unter Backup nach erneuter Passworteingabe
   sudo hostdeck freischalten ADRESSE
                           Leitstand über Caddy von außen erreichbar machen,
                           etwa hostdeck.example.de (geht auch im Leitstand)

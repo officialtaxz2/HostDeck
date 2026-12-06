@@ -2,6 +2,23 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## Unveröffentlicht
+
+- **Mehrere Server, Etappe 1 (Koppeln und Sehen):** Der Leitstand hat den neuen Menüpunkt „Server“.
+  Dort koppelst du einen Nebenserver mit dessen root-Passwort oder, ohne Passwort, mit einem Befehl
+  zum Einfügen. HostDeck legt dafür einen eigenen SSH-Schlüssel an, der auf dem Nebenserver nur
+  `hostdeck gespraech` starten darf. Die Liste zeigt Verbindung, Werte, Projekte und Version jedes
+  Servers, „nicht erreichbar“ mit dem letzten Stand und meldet das nach fünf Minuten als Mitteilung.
+  Updates reicht der Hauptserver signiert weiter, Mitteilungs-Einstellungen gelten für alle;
+  Entkoppeln entfernt den Schlüssel und auf Wunsch HostDeck dort. Die feste Verbindung kostet im
+  Prüflabor rund 6,5 KB pro Minute.
+- **Backup-Passwort im Leitstand:** Unter Backup › Backup-Passwort zeigt der Leitstand das
+  Passwort, nachdem du dein Leitstand-Passwort noch einmal eingegeben hast. Es bleibt eine Minute
+  sichtbar, jedes Anzeigen steht im Protokoll und geht als Mitteilung hinaus. Anlegen und „notiert“
+  bestätigen geht dort ebenfalls. Für Nebenserver auf deren Seite unter „Server“.
+- **Nebenserver einrichten:** `hostdeck einrichten` fragt auf einem Nebenserver nicht mehr nach
+  einem Leitstand-Passwort und verweist auf den Hauptserver.
+
 ## 1.1.0
 
 - **Leistungstest mit PassMark:** Auf Wunsch misst der Test auch den PassMark CPU Mark (PassMark

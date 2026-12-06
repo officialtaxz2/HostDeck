@@ -2766,3 +2766,48 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .ls-glp.glp-geraet i { background-image: linear-gradient(135deg, rgba(26,24,38,.55) 50%, #1a1826 50%); }
 :root[data-theme="light"] .ls-glp.glp-geraet i { background-image: linear-gradient(135deg, rgba(255,255,255,.55) 50%, #ffffff 50%); }
 .ov-st.calm .v { color: var(--ink); } /* Idee 8: die Zahl zählt das Gute, rot ist nur das Abzeichen */
+/* Seite Server: Haupt- und Nebenserver, Koppeln, Backup-Passwort (N1). */
+.vb-t .c-name .nm { gap: 12px; }
+.vb-ic { width: 32px; height: 32px; border-radius: 10px; }
+.vb-t tr.vb-stale td.c-cpu, .vb-t tr.vb-stale td.c-mem, .vb-t tr.vb-stale td.c-size, .vb-t tr.vb-stale td.r:not(.c-act) { opacity: .55; }
+.vb-alert { max-width: 860px; }
+.vb-alert .fx { display: flex; gap: 10px; flex-wrap: wrap; }
+/* Schmal: je Server eine Karte; die Werte stehen mit Wort untereinander. */
+@container (max-width: 640px) {
+  .ls-pt.vb-t tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name act" "st ver" "cpu cpu" "mem mem" "size size" "proj proj"; gap: 6px 10px; }
+  .ls-pt.vb-t .c-st { text-align: left; }
+  .ls-pt.vb-t .c-st .sub { display: inline; margin-left: 6px; }
+  .ls-pt.vb-t .c-ver { grid-area: ver; text-align: right; }
+  .ls-pt.vb-t .c-proj { grid-area: proj; text-align: left; font-size: 13px; color: var(--mut2); }
+  .ls-pt.vb-t .c-proj::before { content: "Projekte "; display: inline-block; width: 9.5em; }
+  .ls-pt.vb-t .c-cpu, .ls-pt.vb-t .c-mem, .ls-pt.vb-t .c-size { display: flex; align-items: center; gap: 8px; padding-left: 0 !important; font-size: 13px; color: var(--mut2); text-align: left; }
+  .ls-pt.vb-t .c-cpu::before, .ls-pt.vb-t .c-mem::before, .ls-pt.vb-t .c-size::before { flex: none; width: 9.5em; }
+  .ls-pt.vb-t .c-cpu::before { content: "Prozessor"; }
+  .ls-pt.vb-t .c-mem::before { content: "Arbeitsspeicher"; }
+  .ls-pt.vb-t .c-size::before { content: "Platte"; }
+  .ls-pt.vb-t .ls-load { flex: 1; }
+}
+.vb-crumb { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--mut2); font-size: 13.5px; font-weight: 500; }
+.vb-crumb a { color: var(--ac); text-underline-offset: 3px; }
+.vb-offers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.vb-offers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--ln); }
+.vb-offers li:first-child { border-top: 0; padding-top: 0; }
+.vb-offers .acts { display: flex; gap: 8px; }
+.vb-cmd { padding-top: 6px; border-top: 1px solid var(--ln); }
+.vb-cmdline { display: flex; align-items: flex-start; gap: 8px; }
+.vb-cmdline code { flex: 1; min-width: 0; padding: 10px 12px; border-radius: var(--r-s); background-color: var(--gl2); border: 1px solid var(--glb); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.vb-warns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.vb-warns li { display: flex; gap: 10px; align-items: flex-start; }
+.vb-warns li > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.vb-warns li.err > svg { color: var(--err); }
+.vb-warns li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vb-warns small { color: var(--mut2); font-size: 12.5px; }
+.vb-tag { margin-left: 8px; }
+.vb-up summary { cursor: pointer; color: var(--ac); font-size: 13.5px; }
+.vb-up input[type="file"] { min-width: 0; max-width: 100%; font-size: 13px; }
+.vb-chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink2); }
+.vb-chk input { margin-top: 3px; flex: none; }
+.bp-show { display: flex; flex-direction: column; gap: 8px; }
+.bp-show .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.bp-pw { display: block; padding: 12px 14px; border-radius: var(--r-s); background-color: var(--gl2); border: 1px solid var(--glb); font-size: 15px; letter-spacing: .02em; overflow-wrap: anywhere; user-select: all; color: var(--ink); }
+.bp-focus { outline: 2px solid color-mix(in srgb, var(--ac) 45%, transparent); outline-offset: 8px; border-radius: var(--r-s); }

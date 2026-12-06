@@ -93,13 +93,30 @@ func gespraechCmd(ctx context.Context, stdin io.Reader, stdout io.WriteCloser, s
 		fmt.Fprintln(stderr, "hostdeck gespraech läuft nur als fester Befehl hinter dem Schlüssel des Hauptservers (root).")
 		return 2
 	}
-	g := &verbund.Gespraech{Socket: ort.DienstSocket, DataDir: ort.DataDir, Version: version, Base: machineHello}
+	g := &verbund.Gespraech{Socket: ort.DienstSocket, DataDir: ort.DataDir, Version: version, Base: machineHello, Stale: replacedSince()}
 	conn := verbund.PipeConn(stdin, stdout, nil)
 	if err := verbund.ServeConn(ctx, g.Handler(), conn); err != nil {
 		fmt.Fprintf(stderr, "Fehler: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// replacedSince merkt sich das laufende Programm und sagt später, ob auf der
+// Platte inzwischen ein anderes liegt (Update eingespielt oder entfernt).
+func replacedSince() func() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	start, err := os.Stat(exe)
+	if err != nil {
+		return nil
+	}
+	return func() bool {
+		now, err := os.Stat(exe)
+		return err != nil || !os.SameFile(start, now)
+	}
 }
 
 // ---------- Nebenserver einrichten ----------
@@ -232,6 +249,12 @@ func (s *nebenSetup) apply(ctx context.Context) error {
 		return fmt.Errorf("Schlüssel eintragen: %v", err)
 	}
 	s.printf("  ✓ Schlüssel von %s eingetragen (nur „hostdeck gespraech“)\n", s.Haupt)
+	way := "mit Passwort"
+	if s.Code != "" {
+		way = "mit Befehl"
+	}
+	_ = (&protokoll.Log{File: filepath.Join(s.DataDir, ort.JournalFile)}).Add(protokoll.Entry{Kind: protokoll.Verbund,
+		Text: "Als Nebenserver " + s.Name + " mit " + s.Haupt + " gekoppelt (" + way + ", Schlüssel " + n.Key + ")", Addr: dienst.AdminAddr})
 	return nil
 }
 

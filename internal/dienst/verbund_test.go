@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
 )
@@ -254,5 +255,32 @@ func TestBackupPasswortNurFrischBestaetigt(t *testing.T) {
 	}
 	if j := journal(t, r); !strings.Contains(j, "geheimnis|Backup-Passwort im Leitstand angezeigt|203.0.113.9") || !strings.Contains(j, "geheimnis|Backup-Passwort als notiert bestätigt") {
 		t.Errorf("Protokoll:\n%s", j)
+	}
+}
+
+type snapMonitor struct{ s ueberwachung.Snapshot }
+
+func (m snapMonitor) Run(context.Context)             {}
+func (m snapMonitor) Snapshot() ueberwachung.Snapshot { return m.s }
+func (m snapMonitor) History(string, []string, int, bool) (ueberwachung.History, error) {
+	return ueberwachung.History{}, nil
+}
+func (m snapMonitor) LiveView(int64, []string) ueberwachung.LiveView { return ueberwachung.LiveView{} }
+
+// Der Kurzstand nimmt die Platte des Systems: /, sonst die am nächsten an
+// / eingehängte (im Container ist / ein overlay und fehlt in der Liste).
+func TestKurzstandPlatte(t *testing.T) {
+	for _, c := range []struct {
+		disks []ueberwachung.DiskInfo
+		want  int64
+	}{
+		{[]ueberwachung.DiskInfo{{Mount: "/srv/daten", Total: 9}, {Mount: "/", Total: 5}, {Mount: "/boot", Total: 1}}, 5},
+		{[]ueberwachung.DiskInfo{{Mount: "/srv/daten", Total: 9}, {Mount: "/var/lib/docker", Total: 7}, {Mount: "/home", Total: 3}}, 3},
+		{nil, 0},
+	} {
+		d := &Dienst{Monitor: snapMonitor{ueberwachung.Snapshot{Info: ueberwachung.Info{Disks: c.disks}}}}
+		if got := d.kurzstand().DiskTotal; got != c.want {
+			t.Errorf("%v: Platte %d, erwartet %d", c.disks, got, c.want)
+		}
 	}
 }

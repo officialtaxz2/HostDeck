@@ -30,6 +30,10 @@ type Gespraech struct {
 	Base func() Hello
 	// Dial verbindet mit dem Dienst; nil: Socket.
 	Dial func(ctx context.Context) (net.Conn, error)
+	// Stale: Das Programm auf der Platte ist nicht mehr dieses (ein Update
+	// kam an). Dann antwortet das Gespräch nur noch mit „neu verbinden“ und
+	// endet, damit der Hauptserver das neue Programm bekommt.
+	Stale func() bool
 }
 
 func (g *Gespraech) dial(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -56,6 +60,11 @@ func (g *Gespraech) Handler() http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g.Stale != nil && g.Stale() {
+			w.Header().Set("Connection", "close")
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "HostDeck wurde auf diesem Server erneuert; bitte neu verbinden.", "neu_verbinden": true})
+			return
+		}
 		n := LoadNeben(g.DataDir)
 		if r.URL.Path == HelloPath && r.Method == http.MethodGet {
 			g.hello(w, r, n, tr)

@@ -214,13 +214,25 @@ verschlüsselt mit dem Backup-Passwort). Im Leitstand unter **Backup**:
   Platz. Bricht der Download ab, setzt der Browser ihn fort, solange sich das Backup nicht geändert
   hat. Während des Downloads startet kein anderer Lauf. Jeder Download steht im Protokoll.
 
-Das **Backup-Passwort** zeigt der Leitstand nie an. `sudo hostdeck einrichten` legt es beim ersten Mal an
-und zeigt es einmal; du bestätigst mit „ja“, dass du es notiert hast. Vorher startet kein Backup.
+Das **Backup-Passwort** legt `sudo hostdeck einrichten` beim ersten Mal an und zeigt es einmal; du
+bestätigst mit „ja“, dass du es notiert hast. Vorher startet kein Backup.
 
 ```bash
 sudo hostdeck backup-passwort             # anlegen oder bestätigen, falls noch offen
 sudo hostdeck backup-passwort --zeigen    # noch einmal anzeigen
 ```
+
+Im Leitstand steht es unter **Backup › Backup-Passwort** (für einen Nebenserver unter **Server ›
+Name**). Anzeigen verlangt dein Leitstand-Passwort jedes Mal neu, wenn die letzte Eingabe älter als
+eine Minute ist; am Notausgang genügt die Anmeldung per Link. Das Passwort bleibt verdeckt, bis du
+„Backup-Passwort anzeigen“ wählst, und verschwindet nach einer Minute wieder; die Antwort landet nicht
+im Browser-Cache. Jedes Anzeigen steht im Protokoll des Servers und geht als Mitteilung hinaus. Gibt es
+noch keins, legt „Anlegen und anzeigen“ eins an (nur solange im Backup-Ordner nichts liegt); „Ich habe
+es notiert“ ersetzt dann das „ja“ am Server.
+
+Wer das Leitstand-Passwort kennt, kann damit also auch jedes heruntergeladene oder ältere Backup öffnen.
+Das ist bewusst so (Entscheidung E22): Ein Passwort, das man nur am Server wiederfindet, war für mehrere
+Server zu umständlich.
 
 Zum Öffnen der heruntergeladenen Datei: entpacken, dann `restic -r hostdeck-backup snapshots` mit dem
 Backup-Passwort. Die Ausgabe jedes Laufs liegt zusätzlich in `/var/lib/hostdeck/laeufe/` (die letzten 30).
@@ -248,6 +260,56 @@ Image ließ sich nicht laden), startest du `hostdeck restore` einfach noch einma
 Was im Archiv liegt (`/etc`, `/root` und Ähnliches), kommt nicht von selbst zurück. Der Leitstand
 steht danach wieder auf „Umzug geplant“; im Alltag schaltest du das unter Umzug mit „Umzug absagen“
 um.
+
+## Mehrere Server
+
+Ein Leitstand kann weitere Server mitführen. Der Server, auf dem du ihn öffnest, ist der
+**Hauptserver**; jeder gekoppelte heißt **Nebenserver**. Unter **Server** stehen alle mit Verbindung,
+Prozessor, Arbeitsspeicher, Platte, Zahl der Projekte und Version; ein Klick zeigt einen im
+Einzelnen, samt seiner Warnungen und seinem Backup-Passwort. Antwortet ein Nebenserver nicht, steht
+das oben und unter „Braucht dich“, mit den Werten seines letzten Stands. Projekte, Backup und die
+übrigen Seiten zeigen vorerst nur den Hauptserver; das kommt in der nächsten Etappe dazu.
+
+**Koppeln mit Passwort** (der Normalfall): **Server › Server hinzufügen**, Name (Kleinbuchstaben,
+Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Servers, dann **Koppeln**
+und mit dem Leitstand-Passwort bestätigen. HostDeck meldet sich einmal per SSH an, zeigt den
+Fingerabdruck des Servers zum Vergleich, bringt sich selbst dorthin (als Dienst, die Weboberfläche nur
+für den Notausgang), legt dort ein eigenes Backup-Passwort an und trägt einen eigenen Schlüssel des
+Hauptservers in `/root/.ssh/authorized_keys` ein. Das Passwort speichert es nirgends.
+
+**Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
+Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;
+er installiert HostDeck mit Einmal-Code (gilt 30 Minuten) und zeigt am Ende die Fingerabdrücke des
+Servers. Danach **Verbinden**: Der Leitstand zeigt den Fingerabdruck, den er sieht, und du bestätigst,
+dass er unter den gezeigten ist. Erst dann gilt die Kopplung; bis dahin nimmt der Nebenserver keine
+Aufträge an.
+
+Der Schlüssel darf auf dem Nebenserver nur einen Befehl starten (`restrict,command="/usr/local/bin/hostdeck
+gespraech"`), ohne Shell und ohne Weiterleitung. Darüber hält der Hauptserver eine Verbindung, fragt
+alle 15 Sekunden ein Hallo und alle 30 Sekunden einen Kurzstand (im Prüflabor rund 6,5 KB je Minute).
+Jeder Server misst und warnt weiter selbst, auch wenn der Hauptserver ausfällt; die Einstellungen für
+Mitteilungen gibt der Hauptserver an alle weiter. Kopplung, Ausfall (nach fünf Minuten), Rückkehr,
+Entkoppeln und Updates stehen im Protokoll und gehen als Mitteilung hinaus; auf dem Nebenserver steht
+jeder Auftrag mit dem Namen des Hauptservers im Protokoll.
+
+**Updates:** Spielst du auf dem Hauptserver ein Update ein, hebt er die Datei auf. Unter **Server ›
+Name** bringt **Update auf …** sie auf einen Nebenserver gleicher Bauart; der prüft die Signatur
+selbst und hat denselben Rückweg wie jedes Update. Für einen Nebenserver anderer Bauart lädst du dort
+die passende `.hdu`-Datei hoch. Passen die Versionen nicht zusammen, zeigt der Leitstand für diesen
+Server „Update nötig“; bis dahin gehen nur Update und Entkoppeln.
+
+**Entkoppeln:** unter **Server › Name** oder im Zeilenmenü. Das nimmt den Schlüssel vom Nebenserver;
+seine Projekte laufen weiter. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter
+`/var/lib/hostdeck` bleiben). Antwortet der Nebenserver nicht, entkoppelst du ihn am Server selbst:
+
+```bash
+sudo hostdeck entkoppeln                    # auf dem Nebenserver
+```
+
+**Notausgang eines Nebenservers:** `sudo hostdeck notausgang` öffnet auch dort den Leitstand, aber nur
+für diesen Server; die Seite **Server** sagt, wem er gehört. Freischalten über Caddy geht auf einem
+Nebenserver nicht. Zieht der Hauptserver mit dem Lotsen um, nimmt er die Kopplung mit (Schlüssel,
+Fingerabdrücke, Liste).
 
 ## Umzug mit dem Lotsen
 

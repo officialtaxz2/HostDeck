@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -600,4 +602,38 @@ func TestGespraechRegeln(t *testing.T) {
 	if rec := do(http.MethodGet, "/api/ueberwachung", proto); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "unlesbar") {
 		t.Fatalf("unlesbare Markierung: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// Nach einem Update auf dem Nebenserver läuft dort noch das alte
+// „hostdeck gespraech“. Es bittet um eine neue Verbindung; der Hauptserver
+// verbindet sofort neu, ohne „nicht erreichbar“.
+func TestVerbundNeuVerbindenNachUpdate(t *testing.T) {
+	r := newRig(t, "m-power")
+	var stale atomic.Bool
+	r.ssh.g.Stale = func() bool { return stale.CompareAndSwap(true, false) }
+	logs := make(chan string, 8)
+	r.v.Log = func(format string, args ...any) { logs <- fmt.Sprintf(format, args...) }
+	r.run(t)
+	r.wait(t, StateUp)
+	stale.Store(true)
+	r.v.Recheck("power")
+	deadline := time.Now().Add(3 * time.Second)
+	renewed := false
+	for time.Now().Before(deadline) {
+		if st, _ := r.v.Get("power"); st.State == StateDown {
+			t.Fatalf("nach dem Update als nicht erreichbar gemeldet: %+v", st)
+		}
+		select {
+		case l := <-logs:
+			renewed = renewed || strings.Contains(l, "erneuert")
+		default:
+		}
+		if renewed && !stale.Load() {
+			if st, _ := r.v.Get("power"); st.State == StateUp && st.Hello != nil {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("nicht neu verbunden (erneuert %v)", renewed)
 }

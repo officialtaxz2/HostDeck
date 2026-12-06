@@ -25,6 +25,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 	"github.com/officialtaxz2/hostdeck/internal/outdir"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 )
 
 // installer richtet HostDeck als Dienst ein. Die Pfade sind Felder, damit die
@@ -549,7 +550,10 @@ func einrichtenCmd(ctx context.Context, args []string, stdout, stderr io.Writer)
 	refreshCaddy(ctx, systemPublisher(in), journal, dienst.AdminAddr, stdout)
 	noteTestAddress(in.DataDir, gone, journal, dienst.AdminAddr, stdout)
 	passwordHint := ""
-	if ps, err := c.PasswordState(ctx); err == nil && !ps.Set {
+	// Ein Nebenserver braucht kein Leitstand-Passwort: Bedient wird er im
+	// Leitstand des Hauptservers, seine Weboberfläche nur am Notausgang.
+	neben := verbund.LoadNeben(ort.DataDir) != nil
+	if ps, err := c.PasswordState(ctx); err == nil && !ps.Set && !neben {
 		p := newTTYPrompt(os.Stdin, stdout)
 		if p.Interactive() {
 			if err := passwordDialog(ctx, c, p); err != nil {
@@ -577,7 +581,7 @@ func einrichtenCmd(ctx context.Context, args []string, stdout, stderr io.Writer)
 	askReleaseHint(&neueversion.Service{File: filepath.Join(ort.DataDir, ort.ReleaseFile), Version: version}, *releaseHint, tty, stdout, stderr)
 	// Freischalten nimmt die Laufsperre selbst.
 	lock.Release()
-	if tty.Interactive() && passwordHint == "" {
+	if tty.Interactive() && passwordHint == "" && !neben {
 		offerPublish(ctx, systemPublisher(in), tty, tty.r, stdout, stderr)
 	}
 	fmt.Fprintf(stdout, `
@@ -743,6 +747,9 @@ func noteTestAddress(dataDir string, gone []string, journal *protokoll.Log, addr
 
 // accessHint sagt am Ende des Einrichtens, wie man den Leitstand erreicht.
 func accessHint(ctx context.Context, in *installer) string {
+	if n := verbund.LoadNeben(in.DataDir); n != nil {
+		return "Dieser Server ist Nebenserver von " + n.Haupt + " und wird in dessen Leitstand bedient.\n(Notausgang, nur für diesen Server: sudo hostdeck notausgang)\n"
+	}
 	st := systemPublisher(in).State(ctx)
 	// Probe-Kopie: Die Leitstand-Adresse führt noch zum alten Server; hier
 	// geht es über die Testadresse.

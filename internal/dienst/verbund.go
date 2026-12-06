@@ -233,9 +233,12 @@ func (d *Dienst) kurzstand() Kurzstand {
 	k.Cores, k.RAM = s.Info.Cores, s.Info.RAMTotal
 	k.CPU = s.Values[ueberwachung.KeyCPU]
 	k.RAMUsed = int64(s.Values[ueberwachung.KeyRAM])
+	// Die Platte des Systems: / oder, wo / nicht messbar ist (etwa ein
+	// overlay), die am nächsten an / eingehängte.
+	best := ""
 	for _, disk := range s.Info.Disks {
-		if disk.Mount == "/" {
-			k.DiskTotal, k.DiskUsed = disk.Total, disk.Used
+		if best == "" || disk.Mount == "/" || (best != "/" && len(disk.Mount) < len(best)) {
+			best, k.DiskTotal, k.DiskUsed = disk.Mount, disk.Total, disk.Used
 		}
 	}
 	projects := map[string]bool{}
