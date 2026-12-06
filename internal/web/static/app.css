@@ -2854,3 +2854,38 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .vb-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .vb-vers li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .vb-vers .sub { color: var(--mut2); font-size: 13px; }
+
+/* Projekt verschieben (Etappe 3) */
+.sh-dlg { width: min(600px, calc(100vw - 32px)); }
+.sh-srvs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; padding: 0; border: 0; }
+.sh-srvs legend { float: left; margin-right: 6px; font: 600 12.5px/36px var(--f-ui); color: var(--mut2); }
+.sh-srvs .ls-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.sh-srvs .ls-chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+.sh-srvs .ls-chip:has(input:focus-visible) { outline: 2px solid var(--ac); outline-offset: 2px; }
+.sh-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; }
+.sh-ck { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.sh-ck svg { flex: none; margin-top: 2px; }
+.sh-ck.ok svg { color: var(--ok); }
+.sh-ck.warn svg { color: var(--warn); }
+.sh-ck.err { font-weight: 600; }
+.sh-ck.err svg { color: var(--err); }
+.sh-rel { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.sh-dns { overflow-wrap: anywhere; }
+ul.sh-dns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.op-list.sh-dns { list-style: disc; padding-left: 22px; }
+.sh-dns .sub { color: var(--mut2); }
+.sh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sh-move { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--ln); border-radius: var(--r-s); background: var(--sf); min-width: 0; }
+.sh-move-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sh-move-h > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sh-move-h .sub { font-size: 13px; color: var(--mut2); overflow-wrap: anywhere; }
+.sh-move-f { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.sh-move-f .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.sh-run { display: inline-flex; align-items: center; gap: 7px; color: var(--ac); white-space: nowrap; }
+.sh-run::before { display: none; }
+.sh-run .spin { width: 13px; height: 13px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ac) 30%, transparent); border-top-color: var(--ac); }
+@media (prefers-reduced-motion: no-preference) { .sh-run .spin { animation: ls-spin .9s linear infinite; } }
+.sh-log { margin: 0; max-height: 320px; overflow: auto; padding: 10px 12px; border-radius: var(--r-s); background: var(--gl); font: 12.5px/1.5 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.vb-col-p li.sh-drag { cursor: grab; border-radius: 6px; }
+.vb-col-p li.sh-drag:hover { background: var(--hov); }
+.vb-col.sh-over { border-color: var(--ac); border-style: dashed; background: color-mix(in srgb, var(--ac) 6%, var(--sf)); }

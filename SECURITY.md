@@ -58,6 +58,17 @@ Bedient der Leitstand einen Nebenserver (Server-Wahl), hängt die Website die Wa
 weitergehen dürfen; ihre Liste ist dieselbe wie im Dienst (ein Test vergleicht beide). Lädst du ein Backup
 eines Nebenservers herunter, fließt es durch den Hauptserver, ohne dort auf der Platte zu landen.
 
+**Projekt verschieben.** Nebenserver reden nie direkt miteinander; der Datenstrom geht von der Quelle
+über den Hauptserver zum Ziel, durch dieselben SSH-Verbindungen (der Schlüssel bleibt `restrict`, ohne
+Weiterleitung). Verschlüsselt wird mit einem Zufallspasswort, das der Hauptserver nur für diesen Umzug
+erzeugt; das Backup-Passwort und die Backups der Quelle braucht und berührt der Umzug nicht. restic
+schreibt auf der Quelle an einen Empfänger nur auf 127.0.0.1 mit eigenem Zugang; Datenpakete landen
+dort nicht auf der Platte. Jedes Paket trägt seine SHA-256 als Namen, das Ziel prüft sie und die
+Zeilen der Datenbanken. Was die Quelle zusätzlich schickt (Caddy-Dateien, Zertifikate), prüft das Ziel
+auf Dateinamen und Domains und legt Zertifikate nur an, wo noch keine liegen. Die Aufträge des Umzugs
+nimmt ein Server nur vom Hauptserver an und nur, solange dessen Sperre steht (zehn Minuten, jede
+Minute erneuert); läuft sie ab, startet die Quelle die Projekte wieder und das Ziel hält seine Kopie an.
+
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der
 Prüfsummen (`SHA256SUMS`) mit demselben Schlüssel signiert und lässt sich mit `ssh-keygen` prüfen:

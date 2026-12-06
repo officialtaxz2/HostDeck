@@ -3,6 +3,7 @@ package dienst
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -32,6 +33,9 @@ func (f *fakeServers) Has(name string) bool     { return name == "power" }
 func (f *fakeServers) DropOffer(string) error   { return nil }
 func (f *fakeServers) Recheck(name string) bool { return name == "power" }
 func (f *fakeServers) Key() string              { return "SHA256:test" }
+func (f *fakeServers) Open(context.Context, string, string, string, http.Header, io.Reader) (*http.Response, error) {
+	return nil, errors.New("nicht im Test")
+}
 func (f *fakeServers) Command(string, string, int) (PairCommand, error) {
 	return PairCommand{Command: "curl …", Code: "ABCD-EFGH-IJKL", Until: time.Now().Add(time.Minute)}, nil
 }

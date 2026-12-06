@@ -241,6 +241,7 @@
     '/api/versionshinweis',
     '/api/umzug',
     '/api/server',
+    '/api/verschieben',
     '/api/gespraech/',
     '/api/ueberwachung/nachrichten/geraet',
     '/api/ueberwachung/nachrichten/ntfy',

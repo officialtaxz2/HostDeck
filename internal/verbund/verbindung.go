@@ -665,6 +665,49 @@ func (v *Verbund) Call(ctx context.Context, name, method, path string, in, out a
 	return v.call(ctx, c, method, path, nil, body, out)
 }
 
+// Open schickt einen internen Auftrag ohne Zeitgrenze und gibt die Antwort
+// zum Lesen zurück, etwa einen Datenstrom; ctx beendet ihn. Eine Ablehnung
+// (Status ab 300) kommt als *CallError.
+func (v *Verbund) Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error) {
+	c, err := v.ready(name)
+	if err != nil {
+		return nil, err
+	}
+	v.mu.Lock()
+	tr := c.tr
+	v.mu.Unlock()
+	if tr == nil {
+		return nil, errors.New("keine Verbindung")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+c.srv.Name+path, body)
+	if err != nil {
+		return nil, err
+	}
+	for k, vs := range hdr {
+		req.Header[k] = vs
+	}
+	req.Header.Set(HeaderProtocol, strconv.Itoa(Protocol))
+	if body != nil && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return nil, &CallError{Code: resp.StatusCode, Msg: e.Error}
+		}
+		return nil, &CallError{Code: resp.StatusCode, Msg: resp.Status}
+	}
+	return resp, nil
+}
+
 // ready liefert eine stehende Verbindung oder sagt, warum es keine gibt.
 func (v *Verbund) ready(name string) (*conn, error) {
 	v.mu.Lock()

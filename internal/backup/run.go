@@ -113,6 +113,14 @@ type Runner struct {
 	// Exclude bleibt in jedem Ordner draußen, etwa der Backup-Ordner
 	// selbst, falls er unter einem gesicherten Ordner liegt.
 	Exclude []string
+	// NoParent: Jeder Snapshot liest alles neu, ohne Vorgänger (restic
+	// --force). Gleiche Teile überträgt restic trotzdem nur einmal.
+	NoParent bool
+	// Hold: Nach einem erfolgreichen letzten Lauf bleiben die gestoppten
+	// Container als „unterbrochen“ vermerkt statt als endgültig aus. Die
+	// Rettung startet sie dann nach einem Absturz wieder, bis der Aufrufer
+	// sie freigibt (Projekt verschieben: bis das Ziel bestätigt).
+	Hold bool
 
 	StopTimeout time.Duration // Standard 30 s
 	StartWait   time.Duration // so lange auf eine Datenbank warten, Standard 60 s
@@ -159,7 +167,7 @@ func (r *Runner) Run(ctx context.Context) *Result {
 		}
 		r.printf("\nDer Lauf ist abgebrochen: %v\n", err)
 		r.restartAll()
-	} else if r.Plan.Final {
+	} else if r.Plan.Final && !r.Hold {
 		if err := r.State.MarkFinal(r.RunID); err != nil {
 			r.warn("Liste der gestoppten Container: %v", err)
 		}
@@ -554,7 +562,7 @@ func (r *Runner) snapshot(ctx context.Context, it Item, phase string) error {
 	if !strings.Contains(it.Key, ",") {
 		tags = append(tags, "sbm-key="+it.Key)
 	}
-	args := restic.BackupArgs{Tags: tags, Paths: it.Paths, Excludes: it.Excludes}
+	args := restic.BackupArgs{Tags: tags, Paths: it.Paths, Excludes: it.Excludes, Force: r.NoParent}
 	for _, x := range r.Exclude {
 		args.Excludes = append(append([]string{}, args.Excludes...), restic.EscapePattern(x))
 	}

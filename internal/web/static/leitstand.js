@@ -1760,7 +1760,7 @@ window.hostdeckLeitstand = function (core) {
     let side = alert || backup ? el('div', { class: 'ov-need-c' }, alert, backup) : null;
     const out = [header, svc ? rooms() : null, opResult()];
     // Mehrere Server: eine Spalte je Server, gleich unter dem Kopf.
-    if (svc && inRoom('projekte')) out.push(ovServers());
+    if (svc && inRoom('projekte')) out.push(ovServers(), shSection(false));
     // Schmal steht alles untereinander: Meldungen dann ganz oben.
     if (side && narrowOv() && inRoom('projekte', 'domains')) { out.push(side); side = null; }
     let calmCpu = false;
@@ -2331,6 +2331,9 @@ window.hostdeckLeitstand = function (core) {
       s && s.total && s.run < s.total ? act('starten') : null,
       s && s.total && s.run > 0 ? act('stoppen') : null,
       isAlltag() ? null : el('a', { class: 'mi', role: 'menuitem', tabindex: '-1', href: '#/auswahl/bereich/projekte', onclick: () => { ui.pmenu = ''; } }, ic('auswahl', 17), el('span', {}, 'Umzug festlegen')),
+      x.kind === 'p' && shOn() ? el('button', { type: 'button', class: 'mi', role: 'menuitem', tabindex: '-1', 'data-fid': 'sh-row-' + x.name, disabled: !!sh.busy || !!shBusy(x.name, shFrom()),
+        title: shBusy(x.name, shFrom()) ? 'Für ' + x.name + ' steht schon ein Umzug.' : null,
+        onclick: e => { e.stopPropagation(); ui.pmenu = ''; shStart([x.name], shFrom()); } }, ic('umzug', 17), el('span', {}, 'Auf anderen Server verschieben …')) : null,
     ].filter(Boolean);
     const menu = el('div', { class: 'menu ls-rmenu', role: 'menu', id, 'aria-label': 'Aktionen für ' + x.name, onkeydown: e => core.menuKeys(e, () => close(true)), onclick: e => e.stopPropagation() }, items);
     // Fest am Knopf, damit die Tabelle es nicht abschneidet; unten am
@@ -2571,6 +2574,9 @@ window.hostdeckLeitstand = function (core) {
         el('span', { class: 'n', 'aria-live': 'polite' }, pg ? [el('span', { class: 'spin', 'aria-hidden': 'true' }), pg.what + ' ' + pg.i + ' von ' + pg.n + (pg.name ? ' · ' + pg.name : '')]
           : plural(items.length, 'ausgewählt', 'ausgewählt')),
         el('div', { class: 'acts' }, act('neustarten', any(s => s.run > 0)), act('starten', any(s => s.run < s.total)), act('stoppen', any(s => s.run > 0)),
+          shOn() ? el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'psel-verschieben', disabled: !!op.busy || !!sh.busy || !items.every(it => it.x.kind === 'p'),
+            title: items.every(it => it.x.kind === 'p') ? null : 'Verschieben geht nur mit Projekten, nicht mit einzelnen Containern.',
+            onclick: () => shStart(items.map(it => it.x.name), shFrom()) }, ic('umzug', 16), 'Verschieben …') : null,
           el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'psel-clear', disabled: !!op.busy, onclick: () => { ui.psel.clear(); core.rerender(); const f = document.querySelector('[data-fid="p-search"]'); if (f) f.focus({ preventScroll: true }); } }, ic('x', 15), 'Auswahl aufheben')));
     }
     body.append(
@@ -10007,7 +10013,7 @@ window.hostdeckLeitstand = function (core) {
     const k = c.k;
     const gs = vbGroups(k);
     const at = !c.live && c.x && c.x.stand_von ? 'Stand ' + whenT(c.x.stand_von) : '';
-    return el('article', { class: 'vb-col' + (vbIsCur(c) ? ' cur' : '') + (c.live ? '' : ' vb-stale'), 'aria-label': c.name },
+    return shDropZone(el('article', { class: 'vb-col' + (vbIsCur(c) ? ' cur' : '') + (c.live ? '' : ' vb-stale'), 'aria-label': c.name },
       el('header', { class: 'vb-col-h' }, el('span', { class: 'ov-ic vb-ic' + (c.live ? ' c-v' : '') }, ic('server', 16)),
         el('div', {}, el('b', {}, c.haupt ? c.name : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name)), el('span', { class: 'sub' }, [c.haupt ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))),
         c.haupt ? null : vbState(c)),
@@ -10016,11 +10022,11 @@ window.hostdeckLeitstand = function (core) {
         el('div', {}, el('dt', {}, 'Speicher'), el('dd', {}, c.live ? vbLoad(k.ram, k.ram_gesamt) : el('span', { class: 'ls-mut' }, '–'))),
         el('div', {}, el('dt', {}, 'Platte'), el('dd', {}, vbLoad(k.platte, k.platte_gesamt)))),
       at ? el('p', { class: 'ls-mut vb-at' }, at) : null,
-      gs.length ? el('ul', { class: 'vb-col-p' }, gs.slice(0, VB_COL_MAX).map(g => el('li', {},
-        el('span', { class: 'nm' }, g.name), el('span', { class: 'sub' }, c.live ? [st(g.stufe || 'idle', g.wort || '–'), g.cpu != null ? ' ' + cpuText(g.cpu) : ''] : g.wort || '–'))))
+      gs.length ? el('ul', { class: 'vb-col-p' }, gs.slice(0, VB_COL_MAX).map(g => shDraggable(el('li', {},
+        el('span', { class: 'nm' }, g.name), el('span', { class: 'sub' }, c.live ? [st(g.stufe || 'idle', g.wort || '–'), g.cpu != null ? ' ' + cpuText(g.cpu) : ''] : g.wort || '–')), c, g)))
         : el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.'),
       gs.length > VB_COL_MAX ? el('p', { class: 'ls-mut' }, (gs.length - VB_COL_MAX) + ' weitere') : null,
-      el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name)));
+      el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name))), c);
   }
   // Projekte: die Projekte der anderen Server, je Server eine Gruppe. Starten,
   // Stoppen und Logs gehen, sobald du den Server bedienst.
@@ -10089,6 +10095,244 @@ window.hostdeckLeitstand = function (core) {
     }));
   }
 
+  // ---------- Projekt verschieben (Etappe 3) ----------
+  // Der Hauptserver führt jeden Umzug zwischen zwei Servern; die Seite
+  // zeigt die Vorschau, startet ihn und zeigt danach Ablauf, DNS, Zurück und
+  // Abschließen. Wege hinein: das Menü einer Projektzeile, die Auswahl
+  // mehrerer Projekte und Ziehen in den Spalten der Übersicht.
+  const sh = { rep: null, at: 0, loading: false, timer: 0, err: '', drag: null, over: '', busy: '', log: new Set() };
+  const SH_PHASE = {
+    start: ['acc', 'läuft'], freigeben: ['acc', 'läuft'], umgezogen: ['ok', 'umgezogen'], zurueck: ['warn', 'zurückgenommen'],
+    abgeschlossen: ['idle', 'abgeschlossen'], abgebrochen: ['err', 'abgebrochen'], pruefen: ['err', 'braucht dich'],
+  };
+  const SH_LIVE = ['start', 'freigeben'];
+  // Verschieben gibt es auf dem Hauptserver mit mindestens einem Nebenserver.
+  function shOn() { return vbAll().length > 1; }
+  function shFrom() { return core.target() || vbSelf(); }
+  async function loadShifts() {
+    if (sh.loading || !shOn()) return;
+    sh.loading = true;
+    const r = await core.call('/api/verschieben', null, true, false, '');
+    sh.loading = false;
+    sh.at = Date.now();
+    if (r.ok) { sh.rep = r.data; sh.err = ''; } else sh.err = (r.data && r.data.error) || 'Fehler ' + r.status;
+    if ((ui.page === 'lage' || ui.page === 'projekte') && core.work() && !modalOpen() && !selecting()) core.rerender();
+    shTick();
+  }
+  // Solange ein Schritt läuft, alle drei Sekunden frisch, sonst jede Minute.
+  function shTick() {
+    clearTimeout(sh.timer);
+    const live = shMoves().some(m => m.laeuft || SH_LIVE.includes(m.phase));
+    sh.timer = setTimeout(() => {
+      sh.timer = 0;
+      if ((ui.page === 'lage' || ui.page === 'projekte') && document.visibilityState === 'visible') loadShifts(); else shTick();
+    }, live ? 3000 : 60000);
+  }
+  function shMoves() {
+    if (shOn() && !sh.loading && !sh.at) setTimeout(loadShifts, 0);
+    return (sh.rep && sh.rep.umzuege) || [];
+  }
+  function shBusy(name, server) {
+    return shMoves().find(m => !['abgeschlossen', 'abgebrochen'].includes(m.phase) && m.projekte.includes(name) && (m.von === server || m.nach === server));
+  }
+
+  // Vorschau: Ziel wählen, prüfen, dann los. Ohne Ziel bietet sie die
+  // anderen erreichbaren Server an.
+  async function shStart(projects, from, to) {
+    if (sh.busy || !projects.length) return;
+    const others = vbAll().filter(c => c.name !== from && c.live);
+    if (!others.length) { op.result = { ok: false, text: 'Kein anderer Server antwortet gerade; verschieben geht erst wieder, wenn einer verbunden ist.' }; core.rerender(); return; }
+    const want = { projekte: projects.slice(), von: from, nach: to && others.some(c => c.name === to) ? to : others[0].name };
+    let close = null, plan = null, err = '', loading = false;
+    const box = el('div', { class: 'gt-dlg op-dlg sh-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sh-h', 'aria-describedby': 'sh-d' });
+    const done = () => { close(); clearTimeout(sh.timer); shTick(); };
+    const load = async () => {
+      loading = true; err = ''; draw();
+      const r = await core.call('/api/verschieben/vorschau', want, false, false, '');
+      loading = false;
+      if (r.ok) plan = r.data; else { plan = null; err = (r.data && r.data.error) || 'Die Vorschau ging nicht (Fehler ' + r.status + ').'; }
+      draw();
+    };
+    const go = async () => {
+      sh.busy = 'start';
+      draw();
+      const r = await core.call('/api/verschieben/starten', Object.assign({}, want, { stand: plan.stand }), false, false, '');
+      sh.busy = '';
+      if (!r.ok) {
+        if (r.data && r.data.abgebrochen) { draw(); return; }
+        err = (r.data && r.data.error) || 'Das ging nicht (Fehler ' + r.status + ').';
+        plan = null;
+        draw();
+        return;
+      }
+      core.announce('Umzug gestartet: ' + want.projekte.join(', ') + ' nach ' + want.nach);
+      ui.psel.clear();
+      done();
+      sh.at = 0;
+      await loadShifts();
+      if (ui.page !== 'lage' && ui.page !== 'projekte') location.hash = '#/lage';
+      const f = document.getElementById('sh-moves');
+      if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const ckIcon = { ok: 'check', warn: 'warn', err: 'bang' };
+    function draw() {
+      const list = want.projekte.join(', ');
+      const pick = others.length > 1 ? el('fieldset', { class: 'sh-srvs' }, el('legend', {}, 'Wohin?'),
+        others.map(c => el('label', { class: 'ls-chip' + (c.name === want.nach ? ' on' : '') },
+          el('input', { type: 'radio', name: 'sh-to', value: c.name, checked: c.name === want.nach, disabled: loading || !!sh.busy,
+            onchange: () => { want.nach = c.name; plan = null; load(); } }), c.name))) : null;
+      const p = plan;
+      const rel = p && p.zusammen ? Object.keys(p.zusammen).sort() : [];
+      const body = loading ? [el('p', { id: 'sh-d', class: 'ls-mut', 'aria-busy': 'true' }, 'HostDeck prüft ' + want.von + ' und ' + want.nach + ' …')]
+        : !p ? [el('p', { id: 'sh-d', class: 'band b-err', role: 'alert' }, err || 'Keine Vorschau.')]
+          : [
+            el('p', { id: 'sh-d', class: 'gt-lead' }, 'Pause: ' + p.pause + '. ' + (p.problem ? 'So geht es noch nicht (siehe ✗).' : 'Die Projekte sind so lange nicht erreichbar.')),
+            el('ul', { class: 'sh-checks' }, p.pruefungen.map(c => el('li', { class: 'sh-ck ' + c.stufe }, ic(ckIcon[c.stufe] || 'info', 16), el('span', {}, c.text)))),
+            rel.length ? el('section', { class: 'op-part' }, el('h3', {}, 'Hängt damit zusammen'),
+              el('ul', { class: 'op-list' }, rel.map(n => el('li', { class: 'sh-rel' }, el('span', {}, el('b', {}, n), ': ' + p.zusammen[n].join(', ')),
+                el('button', { type: 'button', class: 'btn btn-sm', disabled: !!sh.busy, onclick: () => { want.projekte.push(n); want.projekte.sort(); plan = null; load(); } }, 'Mit verschieben'))))) : null,
+            (p.dns || []).length ? el('section', { class: 'op-part' }, el('h3', {}, 'Domains'),
+              el('ul', { class: 'op-list sh-dns' }, p.dns.map(d => el('li', {}, el('b', {}, d.domain), ': zeigt auf ' + ((d.jetzt || []).join(', ') || 'nichts') + (d.ttl ? ' (TTL ' + d.ttl + ' s)' : '') + (d.fehler ? ' · ' + d.fehler : '') + '; danach auf ' + (d.soll || '–'))))) : null,
+            el('section', { class: 'op-part' }, el('h3', {}, 'In dieser Reihenfolge'), el('ol', { class: 'op-list' }, p.schritte.map(s => el('li', {}, s)))),
+            el('dl', { class: 'op-kv' }, el('dt', {}, 'Rückweg'), el('dd', {}, p.rueckweg))];
+      const can = p && !p.problem && !loading;
+      const goBtn = el('button', { type: 'button', class: 'btn btn-p' + (sh.busy ? ' is-busy' : ''), 'data-fid': 'sh-go', disabled: !can || !!sh.busy, onclick: go }, ic('umzug', 16), sh.busy ? 'Startet …' : 'Jetzt verschieben');
+      box.replaceChildren(
+        el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
+        el('h2', { id: 'sh-h' }, list + ' von ' + want.von + ' nach ' + want.nach + ' verschieben?'),
+        pick, ...body,
+        err && p ? el('p', { class: 'band b-err', role: 'alert' }, err) : null,
+        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-fid': 'sh-cancel', disabled: !!sh.busy, onclick: done }, 'Abbrechen'), goBtn));
+    }
+    draw();
+    close = modal(box, () => { if (!sh.busy) done(); });
+    box.querySelector('.btn').focus();
+    await load();
+    const g = box.querySelector('[data-fid="sh-go"]');
+    if (g && !g.disabled) g.focus();
+  }
+
+  // Zurück und Abschließen: erst die Vorschau, dann los.
+  async function shStep(m, kind) {
+    if (sh.busy) return;
+    const word = kind === 'zurueck' ? 'Zurück' : 'Abschließen';
+    sh.busy = m.id;
+    core.rerender();
+    const r = await core.call('/api/verschieben/' + kind + '/vorschau', { id: m.id }, false, false, '');
+    sh.busy = '';
+    core.rerender();
+    if (!r.ok) { op.result = { ok: false, text: (r.data && r.data.error) || word + ': Die Vorschau ging nicht (Fehler ' + r.status + ').' }; core.rerender(); return; }
+    const p = r.data;
+    const ok = await new Promise(resolve => {
+      let close = null;
+      const fin = v => { close(); resolve(v); };
+      const go = p.problem ? null : el('button', { type: 'button', class: 'btn ' + (kind === 'zurueck' ? 'btn-p' : 'btn-err'), onclick: () => fin(true) }, ic(kind === 'zurueck' ? 'undo' : 'trash', 16), kind === 'zurueck' ? 'Zurück' : 'Endgültig abschließen');
+      const box = el('div', { class: 'gt-dlg op-dlg sh-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sh-sh', 'aria-describedby': 'sh-sd' },
+        el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
+        el('h2', { id: 'sh-sh' }, m.projekte.join(', ') + ': ' + word + '?'),
+        p.problem ? el('p', { id: 'sh-sd', class: 'gt-lead' }, p.problem) : el('section', { class: 'op-part', id: 'sh-sd' }, el('h3', {}, 'In dieser Reihenfolge'), el('ol', { class: 'op-list' }, (p.schritte || []).map(s => el('li', {}, s)))),
+        (p.loeschen || []).length ? el('section', { class: 'op-part' }, el('h3', {}, 'Wird gelöscht'), el('ul', { class: 'op-list' }, p.loeschen.map(s => el('li', {}, s)))) : null,
+        ...(p.hinweise || []).map(h => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, h))),
+        p.rueckweg ? el('dl', { class: 'op-kv' }, el('dt', {}, 'Rückweg'), el('dd', {}, p.rueckweg)) : null,
+        el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', onclick: () => fin(false) }, p.problem ? 'Schließen' : 'Abbrechen'), go));
+      close = modal(box, () => fin(false));
+      (go || box.querySelector('.btn')).focus();
+    });
+    if (!ok) return;
+    sh.busy = m.id;
+    core.rerender();
+    const a = await core.call('/api/verschieben/' + kind, { id: m.id }, false, false, '');
+    sh.busy = '';
+    if (!a.ok && !(a.data && a.data.abgebrochen)) op.result = { ok: false, text: (a.data && a.data.error) || word + ' ging nicht (Fehler ' + a.status + ').' };
+    else if (a.ok) core.announce(word + ' läuft: ' + m.projekte.join(', '));
+    sh.at = 0;
+    await loadShifts();
+  }
+  async function shDNS(m) {
+    if (sh.busy) return;
+    sh.busy = m.id;
+    core.rerender();
+    const r = await core.call('/api/verschieben/dns', { id: m.id }, false, false, '');
+    sh.busy = '';
+    if (!r.ok) op.result = { ok: false, text: (r.data && r.data.error) || 'DNS prüfen ging nicht (Fehler ' + r.status + ').' };
+    await loadShifts();
+  }
+
+  // Umzüge: was läuft oder noch offen ist, darunter die letzten fertigen.
+  function shSection(onlyOpen) {
+    if (!shOn()) return null;
+    const all = shMoves();
+    const open = all.filter(m => !['abgeschlossen', 'abgebrochen'].includes(m.phase));
+    const past = all.filter(m => !open.includes(m)).slice(0, 3);
+    if (!open.length && (onlyOpen || !past.length)) return null;
+    const list = onlyOpen ? open : open.concat(past);
+    return el('div', { id: 'sh-moves' }, sec('Umzüge zwischen Servern', el('ul', { class: 'sh-list' }, list.map(shCard)), {
+      cls: 'c12', sub: open.length ? plural(open.length, 'offener Umzug', 'offene Umzüge') : 'keiner offen',
+    }));
+  }
+  function shCard(m) {
+    const [cls, word] = SH_PHASE[m.phase] || ['idle', m.phase];
+    const live = !!m.laeuft || SH_LIVE.includes(m.phase);
+    const busy = sh.busy === m.id || live;
+    const lines = m.zeilen || [];
+    const logOpen = sh.log.has(m.id);
+    const facts = [
+      'gestartet ' + when(m.start),
+      m.pause_s ? 'Pause ' + (m.pause_s < 60 ? m.pause_s + ' s' : Math.round(m.pause_s / 60) + ' min') : '',
+      m.bytes ? size(m.bytes) + ' übertragen' : '',
+      m.phase === 'umgezogen' && m.faellig ? 'Abschließen ab ' + when(m.faellig) : '',
+    ].filter(Boolean).join(' · ');
+    const acts = [];
+    if (m.phase === 'umgezogen' && (m.domains || []).length) acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-dns-' + m.id, onclick: () => shDNS(m) }, ic('refresh', 15), 'DNS jetzt prüfen'));
+    if (m.phase === 'umgezogen') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-back-' + m.id, onclick: () => shStep(m, 'zurueck') }, ic('undo', 15), 'Zurück …'));
+    if (m.phase === 'umgezogen' || m.phase === 'zurueck') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-fin-' + m.id, onclick: () => shStep(m, 'abschliessen') }, ic('done', 15), 'Abschließen …'));
+    return el('li', { class: 'sh-move' },
+      el('div', { class: 'sh-move-h' },
+        el('div', {}, el('b', {}, m.projekte.join(', ')), el('span', { class: 'sub' }, m.von + ' → ' + m.nach + (facts ? ' · ' + facts : ''))),
+        live ? el('span', { class: 'ls-st acc sh-run' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), m.laeuft || word) : st(cls, word)),
+      m.fehler ? el('p', { class: 'band ' + (m.phase === 'pruefen' ? 'b-err' : 'b-warn'), role: 'status' }, m.fehler) : null,
+      (m.domains || []).length && m.phase === 'umgezogen' ? el('ul', { class: 'sh-dns' }, m.domains.map(d => el('li', {},
+        st(d.umgestellt ? 'ok' : 'warn', d.umgestellt ? 'umgestellt' : 'noch alt'), ' ', el('b', {}, d.domain),
+        el('span', { class: 'sub' }, ' soll ' + d.soll + ', zeigt auf ' + ((d.jetzt || []).join(', ') || '–') + (d.geprueft ? ' (geprüft ' + when(d.geprueft) + ')' : '') + (d.fehler ? ' · ' + d.fehler : ''))))) : null,
+      m.phase === 'umgezogen' && m.weiterleitung ? el('p', { class: 'ls-mut' }, m.von + ' leitet die Domains weiter, bis der DNS-Eintrag umgestellt und die alte Adresse abgelaufen ist; dann schaltet HostDeck die Weiterleitung ab.') : null,
+      el('div', { class: 'sh-move-f' },
+        lines.length ? el('button', { type: 'button', class: 'btn btn-sm btn-g', 'aria-expanded': String(logOpen), 'data-fid': 'sh-log-' + m.id, onclick: () => { if (logOpen) sh.log.delete(m.id); else sh.log.add(m.id); core.rerender(); } }, ic(logOpen ? 'down' : 'right', 15), 'Ablauf') : null,
+        acts.length ? el('div', { class: 'acts' }, acts) : null),
+      logOpen ? el('pre', { class: 'sh-log', 'aria-live': live ? 'polite' : null }, lines.slice(-400).join('\n')) : null);
+  }
+
+  // Ziehen in der Übersicht: ein Projekt auf die Spalte eines anderen
+  // Servers ziehen öffnet die Vorschau. Mit der Tastatur geht dasselbe über
+  // das Menü der Zeile auf der Seite Projekte.
+  function shDraggable(li, c, g) {
+    if (!shOn() || !c.live || !String(g.schluessel || '').startsWith('p:')) return li;
+    li.draggable = true;
+    li.classList.add('sh-drag');
+    li.title = 'Auf die Spalte eines anderen Servers ziehen, um ' + g.name + ' dorthin zu verschieben';
+    li.addEventListener('dragstart', e => { sh.drag = { name: g.name, from: c.name }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.name); });
+    li.addEventListener('dragend', () => { sh.drag = null; sh.over = ''; for (const n of document.querySelectorAll('.vb-col.sh-over')) n.classList.remove('sh-over'); });
+    return li;
+  }
+  function shDropZone(col, c) {
+    if (!shOn() || !c.live) return col;
+    col.addEventListener('dragover', e => {
+      if (!sh.drag || sh.drag.from === c.name) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      col.classList.add('sh-over');
+    });
+    col.addEventListener('dragleave', e => { if (!col.contains(e.relatedTarget)) col.classList.remove('sh-over'); });
+    col.addEventListener('drop', e => {
+      col.classList.remove('sh-over');
+      if (!sh.drag || sh.drag.from === c.name) return;
+      e.preventDefault();
+      const d = sh.drag;
+      sh.drag = null;
+      shStart([d.name], d.from, c.name);
+    });
+    return col;
+  }
+
   // ---------- Einstieg ----------
   function render(r) {
     const m = model();
@@ -10119,7 +10363,11 @@ window.hostdeckLeitstand = function (core) {
     else if (page === 'server') nodes = pageServer(m, r.key);
     else nodes = pageLage(m, r.key);
     // Die anderen Server auf den gemeinsamen Seiten (Entscheidung 4).
-    if (page === 'projekte' && !r.key) nodes.push(vbProjOthers());
+    if (page === 'projekte' && !r.key) {
+      nodes.push(vbProjOthers());
+      const hi = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-head'));
+      nodes.splice(hi + 1, 0, shSection(true));
+    }
     if (page === 'domains') nodes.push(vbDomOthers());
     if (page === 'platz' && !r.key) { const hi = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-head')); nodes.splice(hi + 1, 0, vbDisks()); }
     const pk = page === 'projekte' && r.key ? pvSplit(rowsAll(m), r.key) : null;

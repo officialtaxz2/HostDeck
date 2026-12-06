@@ -194,6 +194,10 @@ type BackupArgs struct {
 	// Datenbank-Dump. Endet es mit einem Fehler, entsteht kein Snapshot.
 	Command  []string
 	Filename string // Dateiname im Snapshot für Command
+	// Force liest alles neu und nimmt keinen früheren Snapshot als
+	// Vorgänger (--force). Beim Verschieben liegen die Daten früherer
+	// Snapshots nicht auf diesem Server.
+	Force bool
 	// Progress bekommt regelmäßig den Fortschritt.
 	Progress func(Status)
 }
@@ -238,6 +242,9 @@ func (r *Repo) Backup(ctx context.Context, a BackupArgs) (Result, error) {
 		// Bei Dumps gibt es nichts zu zählen. Bei Ordnern zählt restic
 		// nebenher, damit der Fortschritt Prozente zeigen kann.
 		args = append(args, "--no-scan")
+	}
+	if a.Force {
+		args = append(args, "--force")
 	}
 	for _, t := range a.Tags {
 		args = append(args, "--tag", t)

@@ -21,8 +21,9 @@ bestätigst ihn mit deinem Passwort. Es braucht keine fremden Dienste und kein K
 - **Umzug:** ein Lotse führt durch Auswahl, Backup, Probe-Umzug auf den neuen Server,
   Generalprobe und Umzugstag.
 - **Mehrere Server:** weitere Server koppeln (im Browser mit Passwort oder mit einem Befehl), im
-  Leitstand des Hauptservers zusammen sehen (Spalte je Server, Protokoll und Warnungen aller Server)
-  und jeden davon dort bedienen wie den Hauptserver.
+  Leitstand des Hauptservers zusammen sehen (Spalte je Server, Protokoll und Warnungen aller Server),
+  jeden davon dort bedienen wie den Hauptserver und Projekte mit Vorschau von einem auf den anderen
+  verschieben, samt Domains, Zertifikaten und Rückweg.
 - **Pflege:** Speicherplatz aufräumen (mit Papierkorb), Leistung, Leistungstest, Server-Tuning,
   offene Ports schließen, Protokoll aller Anmeldungen und Änderungen.
 
@@ -135,6 +136,7 @@ und Benutzer. Deine Projekte, Container und Caddy bleiben, wie sie sind. Die Dat
 | Daten (Einstellungen, Protokoll, Verlauf, Backups) | `/var/lib/hostdeck` |
 | Backup-Passwort | `/root/.hostdeck/passwort` (nur root) |
 | mit Nebenservern (Hauptserver) | `/var/lib/hostdeck/verbund/` (Liste, eigener SSH-Schlüssel) |
+| beim Verschieben eines Projekts | `/var/lib/hostdeck/verschieben/<Umzug>/` (bis Abschließen), auf dem Hauptserver `/var/lib/hostdeck/verschiebungen.json` |
 | als Nebenserver | `/var/lib/hostdeck/nebenserver.json`, eine Zeile mit `hostdeck gespraech` in `/root/.ssh/authorized_keys` |
 | Dienste | `hostdeck-dienst` (root, ohne Netzwerk-Port), `hostdeck-web` (eigener Benutzer `hostdeck-web`, abgeschottet) |
 | nach dem Freischalten | `hostdeck.caddy` neben dem Caddyfile, Socket `hostdeck-web.socket` |

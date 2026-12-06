@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/officialtaxz2/hostdeck/internal/dnscheck"
 	"io"
 	"net"
 	"net/http"
@@ -174,6 +175,15 @@ type Dienst struct {
 	// Secret zeigt das Backup-Passwort im Leitstand (N1). nil: geht hier
 	// nicht.
 	Secret BackupSecret
+	// Shift verschiebt Projekte zwischen Servern (Quelle und Ziel). nil:
+	// geht hier nicht.
+	Shift Shifter
+	// ShiftFile hält auf dem Hauptserver die Umzüge von Projekten
+	// (verschiebungen.json). Leer: nur im Speicher.
+	ShiftFile string
+	// Resolve fragt den zuständigen Nameserver nach einer Domain (DNS-
+	// Prüfung nach dem Verschieben). nil: dnscheck.
+	Resolve func(ctx context.Context, host string) dnscheck.Answer
 
 	lotseMu   sync.Mutex // lotse.json und der Abschluss
 	lookMu    sync.Mutex // darstellung.json
@@ -191,6 +201,8 @@ type Dienst struct {
 	lastBench string     // Kennung des zuletzt hier gestarteten Tests
 	trun      *backupRun // Tuning anwenden oder zurücknehmen
 	srun      *backupRun // Koppeln oder Verbinden eines Servers
+	shift     shiftLocks // Sperren der Umzüge von Projekten auf diesem Server
+	moves     *shiftBook // Umzüge von Projekten, die dieser Hauptserver führt
 	sname     string     // sein Name
 	tcache    tuneCache  // zuletzt gelesener Status von tune.sh
 	treboot   *TuneReboot
@@ -463,6 +475,16 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/tuning/neustart", d.session(true, d.handleTuneReboot))
 		mux.HandleFunc("POST /api/tuning/alter-server/verwerfen", d.session(false, d.handleTuneDropOld))
 	}
+	if d.Shift != nil && d.Verbund != nil {
+		mux.HandleFunc("GET /api/verschieben", d.session(false, d.handleShifts))
+		mux.HandleFunc("POST /api/verschieben/vorschau", d.session(false, d.handleShiftPlan))
+		mux.HandleFunc("POST /api/verschieben/starten", d.session(true, d.handleShiftStart))
+		mux.HandleFunc("POST /api/verschieben/zurueck/vorschau", d.session(false, d.handleShiftBackPlan))
+		mux.HandleFunc("POST /api/verschieben/zurueck", d.session(true, d.handleShiftBack))
+		mux.HandleFunc("POST /api/verschieben/abschliessen/vorschau", d.session(false, d.handleShiftFinishPlan))
+		mux.HandleFunc("POST /api/verschieben/abschliessen", d.session(true, d.handleShiftFinish))
+		mux.HandleFunc("POST /api/verschieben/dns", d.session(false, d.handleShiftDNS))
+	}
 	mux.HandleFunc("GET /api/kurzstand", d.session(false, d.handleKurzstand))
 	mux.HandleFunc("GET /api/server", d.session(false, d.handleServers))
 	if d.Verbund != nil {
@@ -475,6 +497,11 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/server/entkoppeln", d.session(true, d.handleUnpair))
 		mux.HandleFunc("POST /api/server/pruefen", d.session(false, d.handleRecheck))
 		mux.HandleFunc("POST /api/server/update", d.session(true, d.handleServerUpdate))
+	}
+	if d.Shift != nil {
+		mux.HandleFunc("POST "+shiftPath, d.session(false, d.fromLeitstand(d.handleShift)))
+		mux.HandleFunc("POST "+shiftPack, d.session(false, d.fromLeitstand(d.handleShiftPack)))
+		mux.HandleFunc("POST "+shiftIntake, d.session(false, d.fromLeitstand(d.handleShiftIntake)))
 	}
 	if d.NebenSide != nil {
 		mux.HandleFunc("POST "+verbund.InternalPrefix+"mitteilungen", d.session(false, d.fromLeitstand(d.handleAdopt)))
@@ -549,6 +576,10 @@ func (d *Dienst) Serve(ctx context.Context, ln net.Listener) error {
 	if d.Monitor != nil {
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.Monitor.Run(ctx) }()
+	}
+	if d.Shift != nil && d.Verbund != nil {
+		d.wg.Add(1)
+		go func() { defer d.wg.Done(); d.watchShifts(ctx) }()
 	}
 	if n, ok := d.Notify.(interface{ Run(context.Context) }); ok && n != nil {
 		d.wg.Add(1)

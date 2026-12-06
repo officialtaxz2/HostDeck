@@ -657,6 +657,11 @@ func (s *verbundServers) Forward(w http.ResponseWriter, r *http.Request, name, f
 	s.V.Forward(w, r, name, from)
 }
 
+// Open schickt einen internen Auftrag ohne Zeitgrenze (Projekt verschieben).
+func (s *verbundServers) Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error) {
+	return s.V.Open(ctx, name, method, path, hdr, body)
+}
+
 func (s *verbundServers) Key() string {
 	if k := s.Store.PublicKey(); k != nil {
 		return ssh.FingerprintSHA256(k)

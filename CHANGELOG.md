@@ -18,6 +18,14 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   Herunterladen seiner Backups. Die Übersicht zeigt eine Spalte je Server, Projekte und Domains die
   anderen Server als eigene Gruppen, das Protokoll alle Server mit Filter, die Glocke die Warnungen
   aller Server; dazu der Platten-Vergleich unter Speicherplatz und die Version je Server unter Updates.
+- **Mehrere Server, Etappe 3 (Projekt verschieben):** Ein Compose-Projekt zieht auf Knopfdruck auf einen
+  anderen Server, über das Zeilenmenü unter Projekte, die Auswahl mehrerer Projekte oder durch Ziehen in
+  der Übersicht. Die Vorschau prüft Platz, Arbeitsspeicher, Prozessorart, Ports, Namen und Caddy auf dem
+  Ziel, nennt zusammenhängende Projekte, schätzt die Pause und zeigt DNS samt TTL. Die Daten gehen als
+  ein Strom über den Hauptserver, mit einem Wegwerf-Passwort statt des Backup-Passworts; das Ziel spielt
+  zurück, übernimmt Domains samt Zertifikat und öffnet geschlossene Ports, die Quelle leitet per Caddy
+  weiter, bis der DNS-Eintrag umgestellt und abgelaufen ist. Zurück und Abschließen (Erinnerung nach
+  sieben Tagen) mit Vorschau; scheitert ein Schritt, läuft das Projekt sofort wieder auf der Quelle.
 - **Backup-Passwort im Leitstand:** Unter Backup › Backup-Passwort zeigt der Leitstand das
   Passwort, nachdem du dein Leitstand-Passwort noch einmal eingegeben hast. Es bleibt eine Minute
   sichtbar, jedes Anzeigen steht im Protokoll und geht als Mitteilung hinaus. Anlegen und „notiert“
