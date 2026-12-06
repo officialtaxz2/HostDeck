@@ -10060,14 +10060,14 @@ window.hostdeckLeitstand = function (core) {
       const at = !c.live && c.x && c.x.stand_von ? 'Werte von ' + whenT(c.x.stand_von) : '';
       const srv = c.haupt ? '' : c.name;
       const res = op.vres && op.vres.srv === srv ? opResult(op.vres, 'vb-res', () => { op.vres = null; }) : null;
-      const table = gs.length ? el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt' },
+      const table = gs.length ? el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt vb-pa' },
         el('caption', { class: 'sr' }, 'Projekte auf ' + c.name),
         el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Projekt'), el('th', { scope: 'col' }, 'Zustand'), el('th', { scope: 'col', class: 'r' }, 'Prozessor'), el('th', { scope: 'col', class: 'r' }, 'Arbeitsspeicher'), el('th', { scope: 'col' }, el('span', { class: 'sr' }, 'Aktionen')))),
         el('tbody', {}, gs.map(g => el('tr', {},
           el('td', {}, el('b', {}, g.name), g.text ? el('span', { class: 'sub' }, g.text) : null),
           el('td', {}, c.live ? st(g.stufe || 'idle', g.wort || '–') : el('span', { class: 'ls-mut' }, g.wort || '–')),
-          el('td', { class: 'r' }, c.live ? cpuText(g.cpu) : '–'),
-          el('td', { class: 'r' }, c.live && g.speicher ? size(g.speicher) : '–'),
+          el('td', { class: 'r', 'data-k': 'Prozessor' }, c.live ? cpuText(g.cpu) : '–'),
+          el('td', { class: 'r', 'data-k': 'Arbeitsspeicher' }, c.live && g.speicher ? size(g.speicher) : '–'),
           el('td', { class: 'vb-acts' }, vbOpActs(c, g, srv))))))) : null;
       return sec(c.name, gs.length ? el('div', { class: 'ls-stack sm' }, res, table)
         : el('div', { class: 'ls-stack sm' }, res, el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.')),
@@ -10131,11 +10131,10 @@ window.hostdeckLeitstand = function (core) {
       show(r.data.zeilen || [], r.data.stderr);
       stamp.textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE') + (r.data.gekuerzt ? ' · die letzten 200 Zeilen' : '');
     };
+    // Die Knöpfe bleiben stehen, damit der Fokus im Dialog bleibt.
     const choose = n => {
       cur = n;
-      pick.replaceChildren(...(names.length > 1 ? [el('div', { class: 'ls-chips', role: 'group', 'aria-label': 'Container' }, names.map(x =>
-        el('button', { type: 'button', class: 'ls-chip', 'data-fid': 'vb-lg-' + x.name, 'aria-pressed': String(x.name === cur), onclick: () => choose(x.name) },
-          el('span', { class: 'ls-dot ' + (x.stufe === 'idle' ? '' : x.stufe || ''), 'aria-hidden': 'true' }), x.dienst || x.name)))] : []));
+      for (const b of pick.querySelectorAll('.ls-chip')) b.setAttribute('aria-pressed', String(b.dataset.name === cur));
       load();
     };
     const again = el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-lg-again', onclick: () => { if (cur) load(); } }, ic('refresh', 16), 'Neu laden');
@@ -10160,6 +10159,11 @@ window.hostdeckLeitstand = function (core) {
       pre.removeAttribute('aria-busy');
       pre.replaceChildren(el('span', { class: 'ls-mut' }, 'Zu ' + g.name + ' gibt es auf ' + c.name + ' gerade keinen Container.'));
       return;
+    }
+    if (names.length > 1) {
+      pick.append(el('div', { class: 'ls-chips', role: 'group', 'aria-label': 'Container' }, names.map(x =>
+        el('button', { type: 'button', class: 'ls-chip', 'data-fid': 'vb-lg-' + x.name, 'data-name': x.name, 'aria-pressed': 'false', onclick: () => choose(x.name) },
+          el('span', { class: 'ls-dot ' + (x.stufe === 'idle' ? '' : x.stufe || ''), 'aria-hidden': 'true' }), x.dienst || x.name))));
     }
     choose((names.find(x => looping(x)) || names.find(x => x.laeuft) || names[0]).name);
   }
