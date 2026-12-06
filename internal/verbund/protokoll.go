@@ -77,6 +77,9 @@ const InternalPrefix = "/api/gespraech/"
 // (Seitentabelle in Entscheidung 4: „nur Hauptserver“) oder die das
 // Gespräch selbst regelt.
 var localOnly = []string{
+	"/api/einmal",
+	"/api/anmelden",
+	"/api/abmelden",
 	"/api/sitzung",
 	"/api/bestaetigen",
 	"/api/darstellung",
@@ -91,6 +94,11 @@ var localOnly = []string{
 	"/api/ueberwachung/nachrichten/geraet",
 	"/api/ueberwachung/nachrichten/ntfy",
 }
+
+// LocalOnly nennt diese Bereiche; die Website führt dieselbe Liste
+// (app.js, LOCAL_ONLY), damit sie die Server-Wahl nur an Aufträge hängt,
+// die weitergehen dürfen.
+func LocalOnly() []string { return append([]string(nil), localOnly...) }
 
 // Forwardable sagt, ob ein Auftrag aus dem Browser mit Server-Wahl an
 // einen Nebenserver gehen darf. why nennt sonst den Grund.

@@ -223,6 +223,69 @@
   function needsReason(v) { return v === 'skip'; }
   function hasReason(o) { return !!(o.reason || '').trim(); }
 
+  // ---------- Server-Wahl (Mehrere Server) ----------
+
+  // Auf dem Hauptserver bedient der Leitstand auf Wunsch einen Nebenserver:
+  // Aufträge gehen dann mit ?server=NAME an den Dienst, der sie über das
+  // Gespräch weiterreicht. Was nur den Leitstand selbst betrifft, bleibt
+  // hier. Dieselbe Liste führt der Dienst (verbund.LocalOnly; ein Test
+  // vergleicht beide). Die Wahl gilt für diesen Tab.
+  const LOCAL_ONLY = [
+    '/api/einmal',
+    '/api/anmelden',
+    '/api/abmelden',
+    '/api/sitzung',
+    '/api/bestaetigen',
+    '/api/darstellung',
+    '/api/zugang',
+    '/api/versionshinweis',
+    '/api/umzug',
+    '/api/server',
+    '/api/gespraech/',
+    '/api/ueberwachung/nachrichten/geraet',
+    '/api/ueberwachung/nachrichten/ntfy',
+  ];
+  const TARGET_KEY = 'hostdeck-server';
+  const TARGET_NOTE = 'hostdeck-server-hinweis';
+  const SERVER_NAME = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
+  let target = '';
+  try { target = sessionStorage.getItem(TARGET_KEY) || ''; } catch (e) { /* ohne Speicher */ }
+  if (!SERVER_NAME.test(target)) target = '';
+  function forwardable(path) {
+    if (!path.startsWith('/api/') || path.includes('..')) return false;
+    return !LOCAL_ONLY.some(p => path === p || path.startsWith(p.replace(/\/$/, '') + '/') || (p.endsWith('/') && path.startsWith(p)));
+  }
+  // Adresse eines Auftrags für den gewählten Server; srv: ein bestimmter
+  // Server ('' = dieser), sonst die Wahl.
+  function onServer(path, srv) {
+    const s = srv === undefined ? target : srv;
+    if (!s || !forwardable(path.split('?')[0])) return path;
+    return path + (path.includes('?') ? '&' : '?') + 'server=' + encodeURIComponent(s);
+  }
+  // Wechseln lädt die Seite neu: Jede Seite hält ihren Stand für genau
+  // einen Server. Ungespeicherte Auswahl gehört zum bisherigen Server.
+  function setTarget(name, page) {
+    name = name && SERVER_NAME.test(name) ? name : '';
+    if (name === target) return;
+    if (work && edits().length > 0 && !confirm('Deine Auswahl ist noch nicht gespeichert. Trotzdem zum anderen Server wechseln? Die Änderungen gehen dann verloren.')) return;
+    try {
+      if (name) sessionStorage.setItem(TARGET_KEY, name); else sessionStorage.removeItem(TARGET_KEY);
+    } catch (e) { /* ohne Speicher */ }
+    work = null; // kein Nachfragen beim Neuladen
+    history.replaceState(null, '', location.pathname + '#/' + (page || (/^#\/([a-z]+)/.exec(location.hash) || [])[1] || 'lage'));
+    location.reload();
+  }
+  // Antwortet der gewählte Server nicht (mehr), zurück zu diesem.
+  function leaveTarget(msg) {
+    try {
+      sessionStorage.removeItem(TARGET_KEY);
+      sessionStorage.setItem(TARGET_NOTE, msg || 'Der gewählte Server antwortet nicht.');
+    } catch (e) { /* ohne Speicher */ }
+    target = '';
+    work = null;
+    location.reload();
+  }
+
   // ---------- Server ----------
 
   // Angemeldet ist die Seite über ein Cookie (HttpOnly); der Link aus dem
@@ -231,7 +294,7 @@
   // Fehlt die Anmeldung oder will der Dienst den Schritt mit dem Passwort
   // bestätigt haben, fragt die Seite danach und schickt die Anfrage dann
   // noch einmal; once: nicht nachfragen (Anmelden und Bestätigen selbst).
-  async function call(path, body, bg, once) {
+  async function call(path, body, bg, once, srv) {
     const opt = { headers: {}, credentials: 'same-origin' };
     if (bg) opt.headers['X-Hostdeck-Hintergrund'] = '1';
     if (body) {
@@ -241,7 +304,7 @@
     }
     let r;
     try {
-      r = await fetch(path, opt);
+      r = await fetch(onServer(path, srv), opt);
     } catch (e) {
       return { ok: false, status: 0, data: { error: 'Keine Verbindung zu HostDeck. Läuft es noch, und ist der SSH-Tunnel offen?' } };
     }
@@ -251,11 +314,11 @@
     if (once || !LS || !data) return res;
     if (r.status === 401 && data.anmelden) {
       if (!(await LS.signIn())) return res;
-      return call(path, body, bg, true);
+      return call(path, body, bg, true, srv);
     }
     if (r.status === 403 && data.bestaetigen) {
       if (!(await LS.confirmStep(path))) return { ok: false, status: 403, data: { error: 'Nicht bestätigt.', abgebrochen: true } };
-      return call(path, body, bg, true);
+      return call(path, body, bg, true, srv);
     }
     return res;
   }
@@ -264,6 +327,7 @@
   async function load(quiet) {
     const r = await call('/api/state');
     if (!r.ok) {
+      if (target && r.data && (r.data.server_weg || r.data.server || r.status === 400 || r.status === 404)) { leaveTarget(r.data.error); return false; }
       fatal(r.data && r.data.error ? r.data.error : 'Fehler ' + r.status);
       return false;
     }
@@ -278,6 +342,9 @@
     if (!h.startsWith('#/')) history.replaceState(null, '', '#/lage');
     if (quiet) rerender();
     else render(true);
+    let note = '';
+    try { note = sessionStorage.getItem(TARGET_NOTE) || ''; sessionStorage.removeItem(TARGET_NOTE); } catch (e) { /* ohne Speicher */ }
+    if (note) toast(note + ' Der Leitstand zeigt wieder ' + host() + '.');
     return true;
   }
 
@@ -2432,7 +2499,7 @@
         state: () => server, work: () => work, hostName: host, move: moveSummary,
         openCount: () => openList().length, dirty: () => edits().length,
         svc: () => svc, svcError: () => svcUI.error, discoverCtl, setTheme,
-        call, menuKeys, refreshLauf, signedOut, setSvc: v => { svc = v; }, reload: load,
+        call, onServer, target: () => target, setTarget, menuKeys, refreshLauf, signedOut, setSvc: v => { svc = v; }, reload: load,
         setDomainStates: list => { domStates = list ? new Map(list.flatMap(z => (z.domains || [z.domain]).map(h => [h, z]))) : null; },
       });
       LS.init();

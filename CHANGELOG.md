@@ -12,12 +12,19 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   Updates reicht der Hauptserver signiert weiter, Mitteilungs-Einstellungen gelten für alle;
   Entkoppeln entfernt den Schlüssel und auf Wunsch HostDeck dort. Die feste Verbindung kostet im
   Prüflabor rund 6,5 KB pro Minute.
+- **Mehrere Server, Etappe 2 (Verwalten wie auf dem Hauptserver):** In der Seitenleiste wählst du,
+  welchen Server der Leitstand bedient; Projekte, Logs, Backup samt Auswahl, Überwachung,
+  Leistungstest, Tuning, Sicherheit, Speicherplatz und Grenzen gelten dann für ihn, auch das
+  Herunterladen seiner Backups. Die Übersicht zeigt eine Spalte je Server, Projekte und Domains die
+  anderen Server als eigene Gruppen, das Protokoll alle Server mit Filter, die Glocke die Warnungen
+  aller Server; dazu der Platten-Vergleich unter Speicherplatz und die Version je Server unter Updates.
 - **Backup-Passwort im Leitstand:** Unter Backup › Backup-Passwort zeigt der Leitstand das
   Passwort, nachdem du dein Leitstand-Passwort noch einmal eingegeben hast. Es bleibt eine Minute
   sichtbar, jedes Anzeigen steht im Protokoll und geht als Mitteilung hinaus. Anlegen und „notiert“
   bestätigen geht dort ebenfalls. Für Nebenserver auf deren Seite unter „Server“.
 - **Nebenserver einrichten:** `hostdeck einrichten` fragt auf einem Nebenserver nicht mehr nach
-  einem Leitstand-Passwort und verweist auf den Hauptserver.
+  einem Leitstand-Passwort und verweist auf den Hauptserver. Beim Koppeln startet die erste
+  Bestandsaufnahme von selbst, damit sich der Server gleich bedienen lässt.
 
 ## 1.1.0
 

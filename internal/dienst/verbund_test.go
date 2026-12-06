@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
@@ -282,5 +283,40 @@ func TestKurzstandPlatte(t *testing.T) {
 		if got := d.kurzstand().DiskTotal; got != c.want {
 			t.Errorf("%v: Platte %d, erwartet %d", c.disks, got, c.want)
 		}
+	}
+}
+
+// snapContainers liefert einen festen Stand des Betriebs.
+type snapContainers struct {
+	fakeContainers
+	snap betrieb.Snapshot
+	err  error
+}
+
+func (s *snapContainers) List(context.Context) (betrieb.Snapshot, error) { return s.snap, s.err }
+
+func TestKurzstandGruppen(t *testing.T) {
+	cpu := func(v float64) *float64 { return &v }
+	cs := []betrieb.Container{
+		{Name: "shop-web", Project: "shop", CPU: cpu(1.5), Mem: 100},
+		{Name: "shop-db", Project: "shop", CPU: cpu(0.5), Mem: 50},
+		{Name: "solo", Mem: 7},
+	}
+	snap := betrieb.Snapshot{Containers: cs, Groups: []betrieb.Group{
+		{Key: "c:solo", Name: "solo", Word: "gestoppt", Level: "idle", Total: 1},
+		{Key: "p:shop", Name: "shop", Word: "läuft", Level: "ok", Total: 2, Running: 2},
+	}}
+	d := &Dienst{Containers: &snapContainers{snap: snap}}
+	g := d.kurzstand().Groups
+	if len(g) != 2 || g[1].Name != "shop" || g[1].Word != "läuft" || g[1].Mem != 150 || g[1].CPU == nil || *g[1].CPU != 2 {
+		t.Fatalf("Gruppen: %+v", g)
+	}
+	if g[0].CPU != nil || g[0].Mem != 7 {
+		t.Errorf("Container ohne Messung: %+v", g[0])
+	}
+	// Antwortet Docker nicht, fehlen die Gruppen (nil), statt leer zu sein.
+	d = &Dienst{Containers: &snapContainers{err: io.EOF}}
+	if g := d.kurzstand().Groups; g != nil {
+		t.Errorf("ohne Docker: %+v", g)
 	}
 }

@@ -2811,3 +2811,46 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .bp-show .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .bp-pw { display: block; padding: 12px 14px; border-radius: var(--r-s); background-color: var(--gl2); border: 1px solid var(--glb); font-size: 15px; letter-spacing: .02em; overflow-wrap: anywhere; user-select: all; color: var(--ink); }
 .bp-focus { outline: 2px solid color-mix(in srgb, var(--ac) 45%, transparent); outline-offset: 8px; border-radius: var(--r-s); }
+
+/* Mehrere Server, Etappe 2: Server-Wahl und die anderen Server auf den gemeinsamen Seiten */
+.ls-srv { flex-wrap: wrap; }
+.ls-srvpick { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--sf); font-size: 12.5px; font-weight: 600; color: var(--mut2); }
+.ls-srvpick select { flex: 1; min-width: 0; min-height: 32px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ls-srvpick:focus-within { outline: 3px solid var(--ac); outline-offset: 2px; }
+.ls-srvpick select:focus { outline: none; }
+:root[data-leiste="schmal"] .ls-srvpick > span { display: none; }
+:root[data-leiste="schmal"] .ls-srvpick { padding: 0 2px; }
+.ls-tband > p { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ls-tband > p > svg { flex: none; }
+.vb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.vb-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--ln); border-radius: var(--r-s); background: var(--sf); }
+.vb-col.cur { border-color: color-mix(in srgb, var(--ac) 55%, var(--ln)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent); }
+.vb-col-h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vb-col-h > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vb-col-h b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vb-col-h .sub { font-size: 12.5px; color: var(--mut2); }
+.vb-col-m { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.vb-col-m > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: center; gap: 8px; font-size: 13px; }
+.vb-col-m dt { color: var(--mut2); }
+.vb-col-m dd { margin: 0; min-width: 0; }
+.vb-col-p { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--ln); display: flex; flex-direction: column; gap: 6px; }
+.vb-col-p li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; min-width: 0; }
+.vb-col-p .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.vb-col-p .sub { flex: none; display: flex; align-items: center; gap: 6px; color: var(--mut2); font-size: 12.5px; }
+.vb-col > footer { margin-top: auto; display: flex; justify-content: flex-end; }
+.vb-col.vb-stale .vb-col-m, .vb-col.vb-stale .vb-col-p { opacity: .55; }
+.vb-at { margin: 0; font-size: 12.5px; }
+.vb-here { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.vb-pt td .sub { display: block; font-size: 12.5px; color: var(--mut2); }
+.vb-disks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.vb-disks li > button, .vb-disks li > div { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: var(--r-s); background: var(--sf); color: var(--ink); font: inherit; text-align: left; }
+.vb-disks li > button { cursor: pointer; }
+.vb-disks li > button:hover:not(:disabled) { border-color: var(--ctl); }
+.vb-disks li > button:disabled { cursor: not-allowed; opacity: .6; }
+.vb-disks li.cur > div { border-color: color-mix(in srgb, var(--ac) 55%, var(--ln)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent); }
+.vb-disks .sub { font-size: 12.5px; color: var(--mut2); }
+.vb-jsrv { margin-top: 4px; }
+.ls-jsrv select { min-height: 36px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.vb-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vb-vers li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.vb-vers .sub { color: var(--mut2); font-size: 13px; }

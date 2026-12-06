@@ -193,12 +193,20 @@ func TestNebenEinrichten(t *testing.T) {
 	s := testNebenSetup(t)
 	installed := false
 	s.Install = func(context.Context) error { installed = true; return nil }
+	discovered := 0
+	s.Discover = func(context.Context) error { discovered++; return nil }
 	if err := s.check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// Ohne Bestandsaufnahme ließe sich der Server im Leitstand nicht bedienen.
+	if discovered != 1 {
+		t.Fatalf("erste Bestandsaufnahme %d-mal gestartet", discovered)
+	}
+	os.MkdirAll(filepath.Join(s.DataDir, filepath.Base(ort.ResultDir)), 0o700)
+	os.WriteFile(filepath.Join(s.DataDir, filepath.Base(ort.ResultDir), "inventory.json"), []byte("{}"), 0o600)
 	n := verbund.LoadNeben(s.DataDir)
 	if n == nil || n.Haupt != "haupt" || n.Name != "power" || n.Code != "" || !installed {
 		t.Fatalf("Markierung: %+v, eingerichtet %v", n, installed)
@@ -228,6 +236,9 @@ func TestNebenEinrichten(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(pw); string(now) != string(old) {
 		t.Fatal("Backup-Passwort ersetzt")
+	}
+	if discovered != 1 {
+		t.Fatal("Bestandsaufnahme trotz vorhandener noch einmal gestartet")
 	}
 	// Mit einem anderen Hauptserver: nein.
 	s2 := *s
