@@ -272,3 +272,33 @@ func TestWeiterleitungAnDaten(t *testing.T) {
 		t.Fatalf("unbekannter Auftrag: %d", resp.StatusCode)
 	}
 }
+
+// Die erste Bestandsaufnahme nach dem Koppeln eines Nebenservers fragt
+// root, während das Koppeln noch die Sperre hält: Sie startet danach.
+func TestBestandsaufnahmeFuerRootWartet(t *testing.T) {
+	old, oldN := DiscoverRetry, DiscoverTries
+	DiscoverRetry, DiscoverTries = 20*time.Millisecond, 100
+	t.Cleanup(func() { DiscoverRetry, DiscoverTries = old, oldN })
+	var runs atomic.Int32
+	d := &Dienst{WebUID: me(), AdminUID: me(), Discover: func(ctx context.Context) error { runs.Add(1); return nil }}
+	r := start(t, d)
+	l, err := lauf.TakeIn(d.RunDir, "Als Nebenserver koppeln")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.StartDiscover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if runs.Load() != 0 {
+		t.Fatal("Bestandsaufnahme trotz Sperre gestartet")
+	}
+	l.Release()
+	deadline := time.Now().Add(5 * time.Second)
+	for runs.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("Bestandsaufnahme startet nach dem Koppeln nicht")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

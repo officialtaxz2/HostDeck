@@ -54,6 +54,9 @@ bestätigten Fingerabdruck, dazu die Rechner-Kennung. Beim Koppeln mit Befehl gi
 wenn der Hauptserver den Einmal-Code vorweist (beide Seiten heben nur seine SHA-256 auf). Eine zweite
 Hürde nach dem Leitstand-Passwort gibt es nicht; jede Kopplung steht im Protokoll und geht als
 Mitteilung hinaus (Entscheidung E22). Die Weboberfläche eines Nebenservers lässt sich nicht freischalten.
+Bedient der Leitstand einen Nebenserver (Server-Wahl), hängt die Website die Wahl nur an Aufträge, die
+weitergehen dürfen; ihre Liste ist dieselbe wie im Dienst (ein Test vergleicht beide). Lädst du ein Backup
+eines Nebenservers herunter, fließt es durch den Hauptserver, ohne dort auf der Platte zu landen.
 
 **Releases und Updates.** Jede Update-Datei (`.hdu`) ist mit Ed25519 signiert; HostDeck spielt nur
 Dateien ein, die zum eingebauten Schlüssel passen. Für das Installationsskript ist die Liste der

@@ -395,7 +395,8 @@ window.hostdeckLeitstand = function (core) {
     const att = attBadges(m);
     document.getElementById('srv').replaceChildren(
       el('span', { class: 'ls-mark', 'aria-hidden': 'true' }, 'HD'),
-      el('span', {}, el('b', {}, core.hostName()), el('small', {}, [m.s.host.os, m.s.host.docker ? 'Docker ' + m.s.host.docker : ''].filter(Boolean).join(' · ') || 'Leitstand')));
+      el('span', {}, el('b', {}, core.hostName()), el('small', {}, [m.s.host.os, m.s.host.docker ? 'Docker ' + m.s.host.docker : ''].filter(Boolean).join(' · ') || 'Leitstand')),
+      srvPick());
     document.getElementById('nav').replaceChildren(...navItems(m).map(([g, items]) =>
       el('div', { class: 'ls-nav-grp', role: g ? 'group' : null, 'aria-label': g }, g ? el('p', { class: 'ls-nav-g', 'aria-hidden': 'true' }, g) : null, items.map(([id, label, icon, badge, own]) => {
         // Eigene Unterpunkte (Projekt-Gruppen) stehen immer da; die
@@ -513,7 +514,7 @@ window.hostdeckLeitstand = function (core) {
   function refreshChrome() {
     if (!shell.r || !core.work()) return;
     const a = document.activeElement;
-    if (a && a.closest && a.closest('#nav, #set, #bell')) return;
+    if (a && a.closest && a.closest('#srv, #nav, #set, #bell')) return;
     renderShell(shell.r);
   }
   // Fuß der Seitenleiste: nur, was schiefging (Dienst nicht erreichbar,
@@ -1758,6 +1759,8 @@ window.hostdeckLeitstand = function (core) {
     const backup = ovBackup(m);
     let side = alert || backup ? el('div', { class: 'ov-need-c' }, alert, backup) : null;
     const out = [header, svc ? rooms() : null, opResult()];
+    // Mehrere Server: eine Spalte je Server, gleich unter dem Kopf.
+    if (svc && inRoom('projekte')) out.push(ovServers());
     // Schmal steht alles untereinander: Meldungen dann ganz oben.
     if (side && narrowOv() && inRoom('projekte', 'domains')) { out.push(side); side = null; }
     let calmCpu = false;
@@ -1775,7 +1778,9 @@ window.hostdeckLeitstand = function (core) {
       out.push(dayBand());
     }
     if (inRoom('system')) out.push(stats);
-    if (inRoom('projekte')) out.push(side ? el('div', { class: 'ov-g2' }, ovProjects(m), side) : ovProjects(m, { max: 9 }));
+    // Mit mehreren Servern stehen die Projekte in den Spalten je Server.
+    if (inRoom('projekte') && svc && vbAll().length) { if (side) out.push(side); }
+    else if (inRoom('projekte')) out.push(side ? el('div', { class: 'ov-g2' }, ovProjects(m), side) : ovProjects(m, { max: 9 }));
     else if (side && inRoom('domains')) out.push(side);
     if (!calm && inRoom('system')) {
       const cpu = ovCpu();
@@ -1823,7 +1828,7 @@ window.hostdeckLeitstand = function (core) {
   };
   // Der letzte Live-Stand bleibt für diesen Tab gemerkt. Beim Neuladen steht
   // die Seite damit sofort richtig da und frischt sich dann auf.
-  const OPS_KEY = 'hostdeck-ops';
+  const OPS_KEY = 'hostdeck-ops' + (core.target() ? ':' + core.target() : '');
   try { const c = JSON.parse(sessionStorage.getItem(OPS_KEY) || 'null'); if (c && Array.isArray(c.container)) op.rep = c; } catch (e) { /* ohne Speicher */ }
   function skel(cls) { return el('span', { class: 'skel ' + (cls || ''), 'aria-hidden': 'true' }); }
   const OP_VERB = { starten: 'starten', stoppen: 'stoppen', neustarten: 'neu starten' };
@@ -3630,7 +3635,7 @@ window.hostdeckLeitstand = function (core) {
     }
     // Ein Link startet den Download im Browser selbst; er kann ihn nach
     // einem Abbruch fortsetzen.
-    const a = el('a', { href: r.data.pfad, download: '' });
+    const a = el('a', { href: core.onServer(r.data.pfad), download: '' });
     document.body.append(a);
     a.click();
     a.remove();
@@ -4728,7 +4733,10 @@ window.hostdeckLeitstand = function (core) {
   }
   // Abzeichen in der Leiste: derselbe Schritt wie im Lotsen, aus denselben
   // Daten wie „Braucht dich“.
+  // Der Lotse gilt nur für den Hauptserver; bedienst du einen anderen,
+  // passt sein Stand nicht zu dessen Auswahl.
   function lotseStep(m) {
+    if (core.target()) return null;
     lotseLoad(false);
     if (!lo.rep || !mv.rep || !ud.rep) return null;
     const x = lotse(m);
@@ -4739,6 +4747,7 @@ window.hostdeckLeitstand = function (core) {
   }
   // „Braucht dich“: ein einziger Eintrag, solange ein Umzug geplant ist.
   function lotseHint(m) {
+    if (core.target()) return null;
     lotseLoad(false);
     if (!lo.rep || !mv.rep || !ud.rep) return null;
     const x = lotse(m);
@@ -5967,7 +5976,7 @@ window.hostdeckLeitstand = function (core) {
     const c = lt.claim[x.id];
     const win = ltWindow(x);
     const acts = el('div', { class: 'acts lt-acts' },
-      x.zip ? el('a', { class: 'btn btn-sm', href: '/api/leistungstest/zip?id=' + encodeURIComponent(x.id), download: '', 'data-fid': 'lt-zip-' + x.id }, ic('download', 16), 'ZIP (' + size(x.zip) + ')') : null,
+      x.zip ? el('a', { class: 'btn btn-sm', href: core.onServer('/api/leistungstest/zip?id=' + encodeURIComponent(x.id)), download: '', 'data-fid': 'lt-zip-' + x.id }, ic('download', 16), 'ZIP (' + size(x.zip) + ')') : null,
       x.geekbench_link ? el('a', { class: 'btn btn-sm', href: x.geekbench_link, target: '_blank', rel: 'noopener noreferrer' }, ic('right', 16), 'Bei Geekbench ansehen') : null,
       x.claim_link && !c ? el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'lt-claim-' + x.id, onclick: () => ltClaim(x) }, ic('lock', 16), 'Claim-Link zeigen') : null,
       win ? el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'lt-uw-' + x.id, onclick: win }, ic('puls', 16), 'Im Verlauf ansehen') : null,
@@ -8528,14 +8537,30 @@ window.hostdeckLeitstand = function (core) {
     ['system', 'System', ['update', 'dienst', 'zugang']],
     ['warnungen', 'Warnungen', ['ueberwachung']],
   ];
-  const jr = { list: null, error: '', loading: false, filter: 'alle', stale: false, q: '', at: 0 };
+  const jr = { list: null, error: '', loading: false, filter: 'alle', stale: false, q: '', at: 0, srv: '', multi: false, miss: [] };
+  // Mit Nebenservern holt die Seite das Protokoll jedes erreichbaren
+  // Servers und zeigt alles zusammen, je Eintrag mit Server (Entscheidung 4).
   async function loadJournal() {
     if (jr.loading) return;
     jr.loading = true;
-    const r = await core.call('/api/protokoll', null, true);
+    const all = vbAll();
+    const cur = all.find(vbIsCur);
+    const others = all.filter(c => !vbIsCur(c));
+    const [r, ...rs] = await Promise.all([core.call('/api/protokoll', null, true)]
+      .concat(others.map(c => c.live ? core.call('/api/protokoll', null, true, false, c.haupt ? '' : c.name) : null)));
     jr.loading = false;
-    if (r.ok) { jr.list = (r.data && r.data.eintraege) || []; jr.error = ''; jr.at = Date.now(); }
-    else jr.error = (r.data && r.data.error) || 'Das Protokoll ließ sich nicht laden (Fehler ' + r.status + ').';
+    jr.multi = all.length > 1;
+    if (r.ok) {
+      const tag = (list, name) => (list || []).map(e => Object.assign({}, e, { server: name }));
+      let list = tag(r.data && r.data.eintraege, cur ? cur.name : '');
+      jr.miss = [];
+      others.forEach((c, i) => {
+        if (rs[i] && rs[i].ok) list = list.concat(tag(rs[i].data && rs[i].data.eintraege, c.name));
+        else jr.miss.push(c.name);
+      });
+      if (others.length) list.sort((a, b) => Date.parse(b.zeit) - Date.parse(a.zeit));
+      jr.list = list; jr.error = ''; jr.at = Date.now();
+    } else jr.error = (r.data && r.data.error) || 'Das Protokoll ließ sich nicht laden (Fehler ' + r.status + ').';
     if (core.work()) core.rerender();
   }
   function journalFresh() {
@@ -8561,17 +8586,18 @@ window.hostdeckLeitstand = function (core) {
     const o = origin(e);
     return el('li', { class: 'ls-jr' },
       el('time', { class: 'ls-jt', datetime: e.zeit, title: d.toLocaleString('de-DE') }, hm(d)),
-      el('span', { class: 'ls-jk' }, el('span', { class: 'tag ' + k[1] }, k[0])),
+      el('span', { class: 'ls-jk' }, el('span', { class: 'tag ' + k[1] }, k[0]), jrSrv(e)),
       el('div', { class: 'ls-jb' }, el('span', {}, e.text), o ? el('small', {}, o) : null,
         det.length ? el('details', {}, el('summary', {}, plural(det.length, 'Einzelheit', 'Einzelheiten')), el('ul', {}, det.map(x => el('li', {}, x)))) : null));
   }
   // Gleiche Einträge kurz hintereinander (gleiche Art, gleicher Text,
   // gleiche Herkunft, höchstens 30 Minuten Abstand) stehen als eine Zeile
   // „6× …“ mit den Zeiten zum Aufklappen (Idee 15).
+  function jrSrv(e) { return jr.multi && e.server ? el('span', { class: 'tag t-mut vb-jsrv', title: 'Server' }, e.server) : null; }
   function jrRuns(items) {
     const out = [];
     for (const e of items) {
-      const key = e.art + '|' + e.text + '|' + origin(e);
+      const key = e.art + '|' + e.text + '|' + origin(e) + '|' + (e.server || '');
       const last = out[out.length - 1];
       const solo = (e.einzelheiten || []).length > 0;
       const near = last && Math.abs(new Date(last.list[last.list.length - 1].zeit) - new Date(e.zeit)) <= 30 * 60000;
@@ -8587,7 +8613,7 @@ window.hostdeckLeitstand = function (core) {
     const span = hm(a) === hm(b) ? hm(b) : hm(a) + '–' + hm(b);
     return el('li', { class: 'ls-jr many' },
       el('time', { class: 'ls-jt', datetime: e.zeit, title: a.toLocaleString('de-DE') + ' bis ' + b.toLocaleString('de-DE') }, span),
-      el('span', { class: 'ls-jk' }, el('span', { class: 'tag ' + k[1] }, k[0])),
+      el('span', { class: 'ls-jk' }, el('span', { class: 'tag ' + k[1] }, k[0]), jrSrv(e)),
       el('div', { class: 'ls-jb' }, el('span', {}, el('b', { class: 'ls-jn' }, list.length + '×'), ' ', e.text), o ? el('small', {}, o) : null,
         el('details', {}, el('summary', {}, 'Alle Zeiten'), el('ul', { class: 'ls-jtimes' }, list.map(x => el('li', {}, el('time', { datetime: x.zeit }, new Date(x.zeit).toLocaleTimeString('de-DE'))))))));
   }
@@ -8595,6 +8621,8 @@ window.hostdeckLeitstand = function (core) {
     if (!core.svc()) {
       return [head({ i: 'protokoll', k: 'Protokoll', h: 'Das Protokoll gibt es, sobald HostDeck als Dienst läuft.', p: 'Bei hostdeck serve über den SSH-Tunnel schreibt HostDeck keins.' })];
     }
+    // Kommt die Liste der Server erst nach dem Protokoll, noch einmal mit allen.
+    if (jr.list && !jr.loading && (vbAll().length > 1) !== jr.multi) jr.stale = true;
     journalFresh();
     const list = jr.list || [];
     const now = Date.now();
@@ -8606,8 +8634,10 @@ window.hostdeckLeitstand = function (core) {
         : ['Keine ', em('ok', 'falschen Passwörter'), ' in den letzten 24 Stunden.'];
     const group = KIND_GROUPS.find(g => g[0] === jr.filter) || KIND_GROUPS[0];
     const q = jr.q.trim().toLowerCase();
-    const hit = e => !q || [e.text, origin(e), (KIND[e.art] || [e.art])[0], ...(e.einzelheiten || [])].join(' ').toLowerCase().includes(q);
-    const shown = (group[2] ? list.filter(e => group[2].includes(e.art)) : list).filter(hit);
+    const hit = e => !q || [e.text, origin(e), (KIND[e.art] || [e.art])[0], e.server || '', ...(e.einzelheiten || [])].join(' ').toLowerCase().includes(q);
+    const servers = jr.multi ? [...new Set(list.map(e => e.server).filter(Boolean))] : [];
+    if (jr.srv && !servers.includes(jr.srv)) jr.srv = '';
+    const shown = (group[2] ? list.filter(e => group[2].includes(e.art)) : list).filter(e => !jr.srv || e.server === jr.srv).filter(hit);
     const days = [];
     for (const e of shown) {
       const d = new Date(e.zeit);
@@ -8618,6 +8648,9 @@ window.hostdeckLeitstand = function (core) {
     const filter = el('div', { class: 'ls-chips ls-jf', role: 'group', 'aria-label': 'Einträge zeigen' },
       KIND_GROUPS.map(g => el('button', { type: 'button', class: 'ls-chip', 'aria-pressed': String(jr.filter === g[0]), 'data-fid': 'jf-' + g[0], onclick: () => { jr.filter = g[0]; core.rerender(); } },
         g[1], el('span', { class: 'n' }, String(g[2] ? list.filter(e => g[2].includes(e.art)).length : list.length)))));
+    const srvFilter = servers.length > 1 ? el('label', { class: 'ls-field ls-jsrv' }, el('span', {}, 'Server'),
+      el('select', { 'data-fid': 'jr-srv', onchange: e => { jr.srv = e.target.value; core.rerender(); } },
+        el('option', { value: '', selected: !jr.srv }, 'Alle Server'), servers.map(n => el('option', { value: n, selected: jr.srv === n }, n)))) : null;
     let body;
     if (!jr.list && jr.error) body = el('div', { class: 'band b-err', role: 'alert' }, el('p', {}, jr.error));
     else if (!jr.list) body = el('p', { class: 'ls-mut', 'aria-busy': 'true' }, 'Lädt das Protokoll …');
@@ -8635,10 +8668,11 @@ window.hostdeckLeitstand = function (core) {
         + (locks ? 'Gesperrt wurde in dieser Zeit ' + (locks === 1 ? 'einmal' : locks + '-mal') + '. ' : '') + 'Die neuesten 500 Einträge, neueste zuerst.',
       a: el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'jr-reload', disabled: jr.loading, onclick: loadJournal }, ic('refresh', 16), jr.loading ? 'Lädt …' : 'Neu laden'),
     }),
-    sec(null, [el('div', { class: 'ls-jbar' }, filter,
+    sec(null, [el('div', { class: 'ls-jbar' }, filter, srvFilter,
       el('label', { class: 'ls-field ls-jq' }, ic('search', 16), el('span', { class: 'sr' }, 'Im Protokoll suchen'),
         el('input', { type: 'search', value: jr.q, placeholder: 'Suchen, etwa Adresse oder Projekt', autocomplete: 'off', 'data-fid': 'jr-q', oninput: e => { jr.q = e.target.value; core.rerender(); } })),
-      jr.error && jr.list ? el('span', { class: 'ls-jerr', role: 'alert' }, jr.error) : null), body], { cls: 'ls-jsec' })];
+      jr.error && jr.list ? el('span', { class: 'ls-jerr', role: 'alert' }, jr.error) : null),
+      jr.miss.length ? el('p', { class: 'ls-note', role: 'status' }, ic('info', 16), el('span', {}, 'Von ' + jr.miss.join(', ') + ' fehlt das Protokoll: ' + (jr.miss.length === 1 ? 'Der Server antwortet' : 'Die Server antworten') + ' gerade nicht.')) : null, body], { cls: 'ls-jsec' })];
   }
 
   // ---------- Updates ----------
@@ -8673,7 +8707,7 @@ window.hostdeckLeitstand = function (core) {
     core.announce('Lädt die Update-Datei hoch');
     const xhr = new XMLHttpRequest();
     up.xhr = xhr;
-    xhr.open('POST', '/api/update');
+    xhr.open('POST', core.onServer('/api/update'));
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.addEventListener('progress', e => {
       if (!e.lengthComputable) return;
@@ -8870,7 +8904,9 @@ window.hostdeckLeitstand = function (core) {
       el('li', {}, el('b', {}, 'Update-Datei holen'), el('span', {}, 'Zu jeder neuen Version gibt es bei GitHub unter Releases eine Datei für „amd64“ und eine für „arm64“.' + (arch ? ' Dieser Server braucht „' + arch + '“.' : ''))),
       el('li', {}, el('b', {}, 'Hochladen und bestätigen'), el('span', {}, 'mit deinem Leitstand-Passwort. HostDeck prüft die Signatur, die Version und ob die Datei zu diesem Server passt.')),
       el('li', {}, el('b', {}, 'HostDeck spielt ein'), el('span', {}, 'Die laufende Version kommt beiseite, die neue startet. Antwortet sie nicht innerhalb einer Minute, holt HostDeck die alte zurück.')));
-    const hist = (jr.list || []).filter(e => e.art === 'update').slice(0, 8);
+    const curName = (vbAll().find(vbIsCur) || {}).name;
+    const hist = (jr.list || []).filter(e => e.art === 'update' && (!jr.multi || e.server === curName)).slice(0, 8);
+    const all = vbAll();
     return [head({
       i: 'updates', k: 'Updates · Programm auf dem Server', h,
       p: 'Ein Update bringt eine neue Version von HostDeck auf den Server. HostDeck spielt nur Dateien ein, die mit dem Schlüssel von HostDeck unterschrieben sind.',
@@ -8879,6 +8915,14 @@ window.hostdeckLeitstand = function (core) {
       sec('Update einspielen', upBox(sv), { cls: 'c7' }),
       sec('So läuft ein Update', steps, { cls: 'c5' }),
       sec('Neue Versionen', nvBox(), { cls: 'c12' }),
+      all.length ? sec('Version je Server', el('ul', { class: 'vb-vers' }, all.map(c => {
+        const v = c.haupt ? c.k.version : vbVersion(c.x);
+        const same = c.haupt || v === (all[0].k || {}).version;
+        return el('li', {}, c.haupt ? el('b', {}, c.name) : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name),
+          el('span', { class: 'sub' }, c.haupt ? 'Hauptserver' : 'Nebenserver'),
+          v ? el('span', { class: 'tag ' + (same ? 't-ok' : 't-open') }, v) : el('span', { class: 'ls-mut' }, '–'),
+          !same ? el('span', { class: 'ls-mut' }, 'Update auf seiner Seite unter „Server“') : null);
+      })), { cls: 'c12', sub: 'Der Hauptserver reicht sein Update an die Nebenserver weiter.' }) : null,
       sec('Bisherige Updates', hist.length ? el('ul', { class: 'ls-jl' }, hist.map(jrow))
         : el('p', { class: 'ls-mut' }, jr.list ? 'Über den Leitstand kam noch kein Update.' : 'Lädt …'), { cls: 'c12', sub: 'aus dem Protokoll' }))];
   }
@@ -9400,9 +9444,16 @@ window.hostdeckLeitstand = function (core) {
       if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'));
       else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'));
       else if (x.zustand === 'update-noetig') add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'));
-      const w = x.zustand === 'verbunden' && vbStand(x) ? vbStand(x).warnungen || [] : [];
-      if (w.length) add(w.some(a => a.stufe === 'err') ? 'err' : 'warn', 'warn', x.name + ': ' + (w.length === 1 ? w[0].titel : plural(w.length, 'Warnung', 'Warnungen')), w.length === 1 ? w[0].text || '' : w.slice(0, 2).map(a => a.titel).join(', ') + (w.length > 2 ? ' und weitere' : ''), link(href, 'Ansehen'));
+      // Die Warnungen des gewählten Servers kommen mit seinen Hinweisen.
+      if (x.zustand === 'verbunden' && x.name !== core.target()) vbWarnAtt(add, x.name, vbStand(x), href);
     }
+    // Bedienst du einen Nebenserver, kommen die Warnungen des Hauptservers
+    // aus seinem Kurzstand dazu: Die Glocke gilt für alle Server.
+    if (core.target()) vbWarnAtt(add, vbSelf(), r.stand, '#/server');
+  }
+  function vbWarnAtt(add, name, k, href) {
+    const w = (k && k.warnungen) || [];
+    if (w.length) add(w.some(a => a.stufe === 'err') ? 'err' : 'warn', 'warn', name + ': ' + (w.length === 1 ? w[0].titel : plural(w.length, 'Warnung', 'Warnungen')), w.length === 1 ? w[0].text || '' : w.slice(0, 2).map(a => a.titel).join(', ') + (w.length > 2 ? ' und weitere' : ''), link(href, 'Ansehen'));
   }
   async function vbPost(path, body, okText) {
     vb.act = path;
@@ -9460,6 +9511,8 @@ window.hostdeckLeitstand = function (core) {
     const href = '#/server/' + encodeURIComponent(x.name);
     const old = !self && vbVersion(x) && vbVersion(x) !== (vb.rep.stand || {}).version;
     const items = [go(href, 'right', 'Öffnen'), go(href + '/backup-passwort', 'lock', 'Backup-Passwort …')];
+    const cur = self ? !core.target() : core.target() === x.name;
+    if (!cur && (self || vbUsable(x))) items.splice(1, 0, act('server', 'Hier bedienen', () => core.setTarget(self ? '' : x.name, 'lage')));
     if (!self) {
       items.push(act('refresh', 'Erneut verbinden', () => vbRecheck(x.name)));
       if (old) items.push(act('updates', 'Update einspielen', () => vbUpdate(x.name)));
@@ -9722,7 +9775,7 @@ window.hostdeckLeitstand = function (core) {
       ic(a.stufe === 'err' ? 'bang' : 'warn', 16), el('span', {}, el('b', {}, a.titel), a.text ? el('span', {}, a.text) : null, el('small', {}, 'seit ' + when(a.seit)))))),
     { cls: 'c6', sub: stale ? 'letzter Stand, ' + stale : x.name + ' meldet sie auch selbst' }) : null;
     return [el('p', { class: 'vb-crumb' }, el('a', { href: '#/server' }, 'Server'), ic('right', 14), el('span', {}, name)),
-      head({ i: 'server', k: name + (stale ? ' · ' + stale : live ? ' · live' : ''), h }),
+      head({ i: 'server', k: name + (stale ? ' · ' + stale : live ? ' · live' : ''), h, a: vbGoBtn({ name, haupt: self, live, x: self ? null : x }, 'lage', 'Hier bedienen') }),
       el('div', { class: 'ls-kpis' }, kp),
       upd ? el('div', { class: 'band b-warn', role: 'status' }, el('p', {}, el('b', {}, 'Update nötig. '), (x.fehler || x.name + ' spricht eine andere Version des Gesprächs.') + ' Bis dahin zeigt der Leitstand für ' + x.name + ' keine Werte, und nur Update und Entkoppeln gehen.')) : null,
       !self && (x.zustand === 'nicht-erreichbar' || x.zustand === 'abgelehnt') ? el('div', { class: 'band b-err', role: 'alert' }, el('p', {}, el('b', {}, x.zustand === 'abgelehnt' ? 'Verbindung abgelehnt. ' : 'Nicht erreichbar. '),
@@ -9730,7 +9783,7 @@ window.hostdeckLeitstand = function (core) {
       ...vbMsg(),
       el('div', { class: 'ls-grid eq' },
         alerts, conn, version,
-        sec('Backup-Passwort', bpBox(self ? '' : x.name, part === 'backup-passwort'), { cls: 'c6', aria: 'Backup-Passwort von ' + name }),
+        sec('Backup-Passwort', bpBox(x.name, part === 'backup-passwort'), { cls: 'c6', aria: 'Backup-Passwort von ' + name }),
         self ? null : sec('Entkoppeln', el('div', { class: 'ls-row-end' },
           el('span', { class: 'ls-mut' }, 'Nimmt den Schlüssel dieses Servers von ' + x.name + '; seine Projekte laufen weiter. Auf Wunsch entfernt HostDeck sich dort ganz.'),
           el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-unpair', disabled: !!vb.act, onclick: () => vbUnpair(x) }, ic('unlink', 17), 'Entkoppeln …')), { cls: 'c6' }))].filter(Boolean);
@@ -9804,7 +9857,6 @@ window.hostdeckLeitstand = function (core) {
   const BP_SHOW = 60000;
   const bp = {};
   function bpState(name) { return bp[name] || (bp[name] = { pw: '', until: 0, timer: 0, busy: '', error: '', missing: false, unconfirmed: false, noted: false }); }
-  function bpPath(path, name) { return path + (name ? '?server=' + encodeURIComponent(name) : ''); }
   function bpHide(name) {
     const s = bpState(name);
     clearTimeout(s.timer);
@@ -9817,7 +9869,7 @@ window.hostdeckLeitstand = function (core) {
     s.busy = 'zeigen';
     s.error = '';
     core.rerender();
-    const a = await core.call(bpPath('/api/backup/passwort', name), create ? { anlegen: true } : {});
+    const a = await core.call('/api/backup/passwort', create ? { anlegen: true } : {}, false, false, name || undefined);
     s.busy = '';
     if (a.ok) {
       s.pw = a.data.passwort || '';
@@ -9837,7 +9889,7 @@ window.hostdeckLeitstand = function (core) {
     const s = bpState(name);
     s.busy = 'notiert';
     core.rerender();
-    const a = await core.call(bpPath('/api/backup/passwort/notiert', name), {});
+    const a = await core.call('/api/backup/passwort/notiert', {}, false, false, name || undefined);
     s.busy = '';
     if (a.ok) { s.unconfirmed = false; s.noted = true; jr.stale = true; core.announce('Als notiert bestätigt'); if (!name) loadBackup(); } else if (!(a.data && a.data.abgebrochen)) s.error = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').';
     core.rerender();
@@ -9870,6 +9922,173 @@ window.hostdeckLeitstand = function (core) {
     return box;
   }
 
+  // ---------- Server-Wahl ----------
+  // Auf dem Hauptserver wählst du in der Seitenleiste, welchen Server der
+  // Leitstand bedient (Entscheidung 4, „Server-Wahl oben“). Gewählt ist ein
+  // Server für alle Seiten dieses Tabs; Übersicht, Projekte, Domains,
+  // Protokoll und Glocke zeigen die anderen Server dazu. Wechseln lädt die
+  // Seite neu (app.js, setTarget).
+  function vbUsable(x) { return !!x && (x.zustand === 'verbunden'); }
+  function vbWhy(x) { return x ? (VB_ST[x.zustand] || ['', x.zustand])[1] : ''; }
+  function srvPick() {
+    const r = vbRep();
+    const list = (r && r.selbst && r.server) || [];
+    const t = core.target();
+    if (!list.length && !t) return null;
+    const opts = [['', vbSelf() + ' · Hauptserver']].concat(list.map(x => [x.name, x.name + (vbUsable(x) ? '' : ' · ' + vbWhy(x))]));
+    if (t && !list.some(x => x.name === t)) opts.push([t, t]);
+    return el('label', { class: 'ls-srvpick' }, el('span', {}, 'Bedient'),
+      el('select', { 'data-fid': 'srv-pick', onchange: e => core.setTarget(e.target.value) },
+        opts.map(([v, label]) => el('option', { value: v, selected: v === t, disabled: !!v && v !== t && !vbUsable(list.find(x => x.name === v)) }, label))));
+  }
+  // Seiten, die nur den Hauptserver betreffen (Seitentabelle in
+  // Entscheidung 4): Dort sagt das Band, dass sie für ihn gelten.
+  function hauptOnly(page, key) { return page === 'zugang' || page === 'umzug' || (page === 'einstellungen' && !key); }
+  function targetBand(page, key) {
+    const t = core.target();
+    if (!t || page === 'server' || page === 'umzug') return null;
+    const self = vbSelf();
+    const x = ((vb.rep && vb.rep.server) || []).find(y => y.name === t);
+    if (x && !vbUsable(x)) {
+      return el('div', { class: 'band b-err band-row ls-tband', role: 'alert' },
+        el('p', {}, ic('server', 16), ' ', el('b', {}, t + ' ist ' + vbWhy(x) + '.'), ' Was hier steht, ist der letzte geladene Stand; Knöpfe gehen erst wieder, wenn er antwortet.'),
+        el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
+    }
+    return el('div', { class: 'band b-info band-row ls-tband', role: 'note' },
+      el('p', {}, ic('server', 16), ' ', hauptOnly(page, key) ? ['Diese Seite gilt für ', el('b', {}, self), ', den Hauptserver.'] : ['Du bedienst ', el('b', {}, t), '. Alles auf dieser Seite gilt für ', t, '.']),
+      el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'srv-back', onclick: () => core.setTarget('') }, 'Zu ' + self + ' wechseln'));
+  }
+  function pageHauptOnly(icon, title, text) {
+    const self = vbSelf();
+    return [head({ i: icon, k: title, h: ['Gilt nur für ', em('acc', self), '.'] }),
+      el('div', { class: 'ls-grid' }, sec(title, el('div', { class: 'ls-stack sm' }, el('p', {}, text),
+        el('div', { class: 'ls-acts' }, el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'srv-haupt', onclick: () => core.setTarget('', icon) }, 'Zu ' + self + ' wechseln'))), { cls: 'c12' }))];
+  }
+
+  // ---------- Andere Server auf den gemeinsamen Seiten ----------
+  // Alle Server mit ihrem Kurzstand: dieser zuerst, dann die Nebenserver.
+  // Für einen, der nicht antwortet, gilt der letzte Stand.
+  function vbAll() {
+    const r = vbRep();
+    const list = (r && r.selbst && r.server) || [];
+    if (!list.length) return [];
+    return [{ name: vbSelf(), haupt: true, k: r.stand || {}, live: true, x: null }]
+      .concat(list.map(x => ({ name: x.name, haupt: false, k: vbStand(x) || {}, live: x.zustand === 'verbunden', x })));
+  }
+  function vbIsCur(c) { return c.haupt ? !core.target() : c.name === core.target(); }
+  function vbGo(c, page) { return () => core.setTarget(c.haupt ? '' : c.name, page); }
+  // Gruppen eines Servers: was dich braucht zuerst, dann nach Namen.
+  const VB_LEVEL = { err: 0, warn: 1, acc: 2, ok: 3, idle: 4 };
+  function vbGroups(k) {
+    return (k.gruppen || []).slice().sort((a, b) => (VB_LEVEL[a.stufe] ?? 5) - (VB_LEVEL[b.stufe] ?? 5) || a.name.localeCompare(b.name));
+  }
+  function vbState(c) {
+    if (c.haupt) return st('ok', 'Hauptserver');
+    const [cls, word] = VB_ST[c.x.zustand] || ['idle', c.x.zustand];
+    return st(cls, word);
+  }
+  function vbGoBtn(c, page, label) {
+    if (vbIsCur(c)) return el('span', { class: 'ls-mut vb-here' }, ic('check', 14), 'wird hier bedient');
+    const why = c.haupt ? '' : !c.live ? c.name + ' ist ' + vbWhy(c.x) + '.' : '';
+    return el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'vb-go-' + (page || 'x') + '-' + c.name, disabled: !!why, title: why || null, onclick: vbGo(c, page) }, label || c.name + ' bedienen');
+  }
+  // Übersicht: eine Spalte je Server mit Zustand, Auslastung und Projekten.
+  const VB_COL_MAX = 6;
+  function ovServers() {
+    const all = vbAll();
+    if (!all.length) return null;
+    const down = all.filter(c => !c.live);
+    const n = all.reduce((a, c) => a + (c.k.projekte || 0), 0);
+    return sec('Server und ihre Projekte', el('div', { class: 'vb-cols' }, all.map(vbCol)), {
+      cls: 'c12', sub: plural(n, 'Projekt', 'Projekte') + ' auf ' + plural(all.length, 'Server', 'Servern') + (down.length ? ' · ' + down.map(c => c.name).join(', ') + ' ' + (down.length === 1 ? 'antwortet' : 'antworten') + ' nicht' : ''),
+    });
+  }
+  function vbCol(c) {
+    const k = c.k;
+    const gs = vbGroups(k);
+    const at = !c.live && c.x && c.x.stand_von ? 'Stand ' + whenT(c.x.stand_von) : '';
+    return el('article', { class: 'vb-col' + (vbIsCur(c) ? ' cur' : '') + (c.live ? '' : ' vb-stale'), 'aria-label': c.name },
+      el('header', { class: 'vb-col-h' }, el('span', { class: 'ov-ic vb-ic' + (c.live ? ' c-v' : '') }, ic('server', 16)),
+        el('div', {}, el('b', {}, c.haupt ? c.name : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name)), el('span', { class: 'sub' }, [c.haupt ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))),
+        c.haupt ? null : vbState(c)),
+      el('dl', { class: 'vb-col-m' },
+        el('div', {}, el('dt', {}, 'Prozessor'), el('dd', {}, c.live ? vbLoad(k.cpu, 100) : el('span', { class: 'ls-mut' }, '–'))),
+        el('div', {}, el('dt', {}, 'Speicher'), el('dd', {}, c.live ? vbLoad(k.ram, k.ram_gesamt) : el('span', { class: 'ls-mut' }, '–'))),
+        el('div', {}, el('dt', {}, 'Platte'), el('dd', {}, vbLoad(k.platte, k.platte_gesamt)))),
+      at ? el('p', { class: 'ls-mut vb-at' }, at) : null,
+      gs.length ? el('ul', { class: 'vb-col-p' }, gs.slice(0, VB_COL_MAX).map(g => el('li', {},
+        el('span', { class: 'nm' }, g.name), el('span', { class: 'sub' }, c.live ? [st(g.stufe || 'idle', g.wort || '–'), g.cpu != null ? ' ' + cpuText(g.cpu) : ''] : g.wort || '–'))))
+        : el('p', { class: 'ls-mut' }, k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.'),
+      gs.length > VB_COL_MAX ? el('p', { class: 'ls-mut' }, (gs.length - VB_COL_MAX) + ' weitere') : null,
+      el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name)));
+  }
+  // Projekte: die Projekte der anderen Server, je Server eine Gruppe. Starten,
+  // Stoppen und Logs gehen, sobald du den Server bedienst.
+  function vbProjOthers() {
+    const others = vbAll().filter(c => !vbIsCur(c));
+    if (!others.length) return null;
+    return el('div', { class: 'ls-grid' }, others.map(c => {
+      const gs = vbGroups(c.k);
+      const at = !c.live && c.x && c.x.stand_von ? 'Werte von ' + whenT(c.x.stand_von) : '';
+      return sec(c.name, gs.length ? el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt' },
+        el('caption', { class: 'sr' }, 'Projekte auf ' + c.name),
+        el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Projekt'), el('th', { scope: 'col' }, 'Zustand'), el('th', { scope: 'col', class: 'r' }, 'Prozessor'), el('th', { scope: 'col', class: 'r' }, 'Arbeitsspeicher'))),
+        el('tbody', {}, gs.map(g => el('tr', {},
+          el('td', {}, el('b', {}, g.name), g.text ? el('span', { class: 'sub' }, g.text) : null),
+          el('td', {}, c.live ? st(g.stufe || 'idle', g.wort || '–') : el('span', { class: 'ls-mut' }, g.wort || '–')),
+          el('td', { class: 'r' }, c.live ? cpuText(g.cpu) : '–'),
+          el('td', { class: 'r' }, c.live && g.speicher ? size(g.speicher) : '–'))))))
+        : el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.'),
+      { cls: 'c12', sub: [c.haupt ? 'Hauptserver' : 'Nebenserver', at || (c.live ? '' : vbWhy(c.x))].filter(Boolean).join(' · '), end: vbGoBtn(c, 'projekte', 'Hier bedienen') });
+    }));
+  }
+  // Domains: die Domains der anderen Server mit ihrem Zustand. Geprüft
+  // wird auf jedem Server selbst, also gegen dessen Adresse.
+  const vd = { by: new Map(), at: 0, loading: false };
+  async function loadVd() {
+    const others = vbAll().filter(c => !vbIsCur(c) && c.live);
+    if (vd.loading || !others.length) return;
+    vd.loading = true;
+    const rs = await Promise.all(others.map(c => core.call('/api/domains/zustand', null, true, false, c.haupt ? '' : c.name)));
+    vd.loading = false;
+    vd.at = Date.now();
+    vd.by = new Map(others.map((c, i) => [c.name, rs[i].ok ? { list: (rs[i].data && rs[i].data.zustand) || [] } : { err: (rs[i].data && rs[i].data.error) || 'Fehler ' + rs[i].status }]));
+    if (ui.page === 'domains' && core.work() && !modalOpen()) core.rerender();
+  }
+  function vbDomOthers() {
+    const others = vbAll().filter(c => !vbIsCur(c));
+    if (!others.length) return null;
+    if (!vd.loading && Date.now() - vd.at > 60000) setTimeout(loadVd, 0);
+    return el('div', { class: 'ls-grid' }, others.map(c => {
+      const got = vd.by.get(c.name);
+      const zs = got && got.list ? got.list.filter(z => z.zustand !== 'aus') : [];
+      let body;
+      if (!c.live) body = el('p', { class: 'ls-mut' }, c.name + ' ist ' + vbWhy(c.x) + '; seine Domains prüft er weiter selbst.');
+      else if (!got) body = el('p', { class: 'ls-mut', 'aria-busy': 'true' }, 'Lädt …');
+      else if (got.err) body = el('p', { class: 'band b-err', role: 'status' }, 'Nicht erreichbar: ' + got.err);
+      else if (!zs.length) body = el('p', { class: 'ls-mut' }, 'Keine Domains.');
+      else {
+        body = el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt' }, el('caption', { class: 'sr' }, 'Domains auf ' + c.name),
+          el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Domain'), el('th', { scope: 'col' }, 'Zustand'))),
+          el('tbody', {}, zs.map(z => el('tr', {}, el('td', {}, dotBreak((z.domains || [z.domain]).join(', '))), el('td', {}, zSt(z, true)))))));
+      }
+      const bad = zs.filter(z => z.stufe === 'err' || z.stufe === 'warn').length;
+      return sec('Domains auf ' + c.name, body, { cls: 'c12', sub: zs.length ? plural(zs.length, 'Domain', 'Domains') + (bad ? ' · ' + bad + ' mit Problem' : '') : '', end: vbGoBtn(c, 'domains', 'Hier bedienen') });
+    }));
+  }
+  // Speicherplatz: die Platten aller Server im Vergleich.
+  function vbDisks() {
+    const all = vbAll();
+    if (!all.length) return null;
+    return el('ul', { class: 'vb-disks', 'aria-label': 'Platten aller Server' }, all.map(c => {
+      const k = c.k;
+      const free = k.platte_gesamt > 0 ? k.platte_gesamt - k.platte : -1;
+      const body = [el('b', {}, c.name), vbLoad(k.platte, k.platte_gesamt), el('span', { class: 'sub' }, [free >= 0 ? size(free) + ' frei' : '', !c.live && c.x && c.x.stand_von ? 'Stand ' + whenT(c.x.stand_von) : ''].filter(Boolean).join(' · '))];
+      return el('li', { class: vbIsCur(c) ? 'cur' : '' }, vbIsCur(c) ? el('div', { 'aria-current': 'true' }, body)
+        : el('button', { type: 'button', 'data-fid': 'vb-disk-' + c.name, disabled: !c.haupt && !c.live, title: !c.haupt && !c.live ? c.name + ' ist ' + vbWhy(c.x) + '.' : null, onclick: vbGo(c, 'platz') }, body, el('span', { class: 'sr' }, ', bedienen')));
+    }));
+  }
+
   // ---------- Einstieg ----------
   function render(r) {
     const m = model();
@@ -9886,7 +10105,7 @@ window.hostdeckLeitstand = function (core) {
     if (page === 'projekte') nodes = pageProjekte(m, r.key);
     else if (page === 'domains') nodes = pageDomains(m);
     else if (page === 'backup') nodes = pageBackup(m);
-    else if (page === 'umzug') nodes = pageUmzug(m);
+    else if (page === 'umzug') nodes = core.target() ? pageHauptOnly('umzug', 'Umzug', 'Den Umzug mit dem Lotsen gibt es nur für den Hauptserver: Er zieht ihn um und nimmt die Kopplung mit. Einen Nebenserver räumst du, indem du seine Projekte verschiebst und ihn dann entkoppelst.') : pageUmzug(m);
     else if (page === 'platz') nodes = pagePlatz(m, r.key);
     else if (page === 'sicherheit') nodes = pageSicherheit();
     else if (page === 'leistung') nodes = pageLeistung();
@@ -9899,6 +10118,10 @@ window.hostdeckLeitstand = function (core) {
     else if (page === 'einstellungen') nodes = pageEinstellungen(m, r.key);
     else if (page === 'server') nodes = pageServer(m, r.key);
     else nodes = pageLage(m, r.key);
+    // Die anderen Server auf den gemeinsamen Seiten (Entscheidung 4).
+    if (page === 'projekte' && !r.key) nodes.push(vbProjOthers());
+    if (page === 'domains') nodes.push(vbDomOthers());
+    if (page === 'platz' && !r.key) { const hi = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-head')); nodes.splice(hi + 1, 0, vbDisks()); }
     const pk = page === 'projekte' && r.key ? pvSplit(rowsAll(m), r.key) : null;
     const title = pk ? pk.x.name + (pk.tab ? ' · ' + PV_TABS.find(t => t[0] === pk.tab)[1] : '') + ' · Projekte'
       : page === 'server' && r.key ? (r.key === '+' ? 'Server hinzufügen' : r.key.split('/')[0]) + ' · Server' : PAGES[page] || PAGES.lage;
@@ -9909,6 +10132,9 @@ window.hostdeckLeitstand = function (core) {
     if (tabs) { const hi = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-head')); nodes.splice(hi + 1, 0, tabs); }
     const cp = copyBanner();
     if (cp) nodes.unshift(cp);
+    // Das Band steht unter dem Kopf der Seite (oben rechts liegen Glocke und Farbe).
+    const tb = targetBand(page, r.key);
+    if (tb) { const hi = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-head')); nodes.splice(hi < 0 ? 0 : hi + (tabs ? 2 : 1), 0, tb); }
     const i = nodes.findIndex(n => n && n.classList && n.classList.contains('ls-layer'));
     const drawer = i >= 0 ? nodes.splice(i, 1)[0] : null;
     requestAnimationFrame(scrollRegions);

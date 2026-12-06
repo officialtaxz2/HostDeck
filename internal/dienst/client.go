@@ -182,6 +182,11 @@ func (c *Client) NewLink(ctx context.Context) (Link, error) {
 }
 
 // Status fragt den Stand ab (nur als root).
+// StartDiscover startet eine Bestandsaufnahme im Hintergrund (nur root).
+func (c *Client) StartDiscover(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/intern/bestandsaufnahme", nil, nil)
+}
+
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	var s Status
 	err := c.do(ctx, http.MethodGet, "/intern/lauf", nil, &s)

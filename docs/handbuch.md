@@ -267,8 +267,26 @@ Ein Leitstand kann weitere Server mitführen. Der Server, auf dem du ihn öffnes
 **Hauptserver**; jeder gekoppelte heißt **Nebenserver**. Unter **Server** stehen alle mit Verbindung,
 Prozessor, Arbeitsspeicher, Platte, Zahl der Projekte und Version; ein Klick zeigt einen im
 Einzelnen, samt seiner Warnungen und seinem Backup-Passwort. Antwortet ein Nebenserver nicht, steht
-das oben und unter „Braucht dich“, mit den Werten seines letzten Stands. Projekte, Backup und die
-übrigen Seiten zeigen vorerst nur den Hauptserver; das kommt in der nächsten Etappe dazu.
+das oben und unter „Braucht dich“, mit den Werten seines letzten Stands.
+
+**Einen Server bedienen:** Oben in der Seitenleiste wählst du unter **Bedient**, welchen Server der
+Leitstand gerade bedient. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
+stoppen und ihre Logs lesen, Backup und Auswahl (jeder Server sichert für sich, mit eigenem
+Backup-Passwort), Überwachung, Leistungstest, Tuning, Sicherheit, Speicherplatz und Grenzen gelten dann
+für ihn, und ein Band oben auf jeder Seite sagt es. Jeder Auftrag geht über den Hauptserver an den
+Nebenserver; auf dem Hauptserver steht im Protokoll, wer ihn ausgelöst hat, auf dem Nebenserver, was
+geschah. Nicht erreichbare Server lassen sich nicht wählen. Was nur den Leitstand betrifft
+(Darstellung, Zugang von außen, Umzug mit dem Lotsen, Server koppeln, Geräte und ntfy für
+Mitteilungen), gilt immer für den Hauptserver. Ein Backup eines Nebenservers lädst du genauso herunter;
+es fließt durch die Verbindung über den Hauptserver.
+
+**Alle Server zusammen:** Die Übersicht zeigt unter „Server und ihre Projekte“ eine Spalte je Server
+mit Zustand, Auslastung und Projekten; **Projekte auf …** wechselt dorthin. Unter Projekte und Domains
+stehen nach dem gewählten Server die anderen, je Server eine Gruppe mit Zustand; starten und stoppen
+geht, sobald du den Server bedienst. Das Protokoll zeigt die Einträge aller erreichbaren Server mit
+dem Namen des Servers und lässt sich nach Server filtern. Die Glocke und „Braucht dich“ sammeln die
+Warnungen aller Server. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
+Server.
 
 **Koppeln mit Passwort** (der Normalfall): **Server › Server hinzufügen**, Name (Kleinbuchstaben,
 Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Servers, dann **Koppeln**

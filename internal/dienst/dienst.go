@@ -492,6 +492,7 @@ func (d *Dienst) Handler() http.Handler {
 	mux.HandleFunc("GET /intern/passwort", d.admin(d.handlePasswordState))
 	mux.HandleFunc("POST /intern/passwort", d.admin(d.handleSetPassword))
 	mux.HandleFunc("GET /intern/lauf", d.admin(d.handleStatus))
+	mux.HandleFunc("POST /intern/bestandsaufnahme", d.admin(d.handleDiscoverRoot))
 	return d.peer(limitBody(mux))
 }
 
@@ -780,6 +781,59 @@ func (d *Dienst) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	default:
 		gate, addr := visitor(r)
 		d.note(protokoll.Entry{Kind: protokoll.Lauf, Text: "Bestandsaufnahme gestartet", Addr: addr, Gate: gate})
+		writeJSON(w, http.StatusAccepted, d.Status())
+	}
+}
+
+// DiscoverRetry ist der Abstand der Versuche, wenn bei einer Bestandsaufnahme
+// für root gerade ein anderer Lauf die Sperre hält (beim Koppeln eines
+// Nebenservers: das Koppeln selbst); DiscoverTries ihre Zahl.
+var (
+	DiscoverRetry = 10 * time.Second
+	DiscoverTries = 60
+)
+
+// handleDiscoverRoot startet eine Bestandsaufnahme für root am Server,
+// etwa die erste nach dem Koppeln eines Nebenservers. Hält ein anderer Lauf
+// die Sperre, startet sie, sobald er fertig ist.
+func (d *Dienst) handleDiscoverRoot(w http.ResponseWriter, _ *http.Request) {
+	err := d.StartDiscover("am Server")
+	var busy *lauf.BusyError
+	switch {
+	case errors.As(err, &busy):
+		d.mu.Lock()
+		ctx := d.ctx
+		d.mu.Unlock()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			for i := 0; i < DiscoverTries; i++ {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(DiscoverRetry):
+				}
+				err := d.StartDiscover("am Server")
+				if errors.As(err, &busy) {
+					continue
+				}
+				if err != nil {
+					d.logf("Bestandsaufnahme: %v", err)
+				} else {
+					d.note(protokoll.Entry{Kind: protokoll.Lauf, Text: "Bestandsaufnahme gestartet", Addr: AdminAddr})
+				}
+				return
+			}
+			d.logf("Bestandsaufnahme: %v", err)
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]any{"folgt": true})
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, apiError{Error: err.Error()})
+	default:
+		d.note(protokoll.Entry{Kind: protokoll.Lauf, Text: "Bestandsaufnahme gestartet", Addr: AdminAddr})
 		writeJSON(w, http.StatusAccepted, d.Status())
 	}
 }

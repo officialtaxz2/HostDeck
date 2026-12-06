@@ -137,8 +137,12 @@ type nebenSetup struct {
 	// Notausgang). SSHD liefert die Ausgabe von sshd -T.
 	Install func(ctx context.Context) error
 	SSHD    func(ctx context.Context) (string, error)
-	Now     func() time.Time
-	Out     io.Writer
+	// Discover startet die erste Bestandsaufnahme im Dienst, wenn es noch
+	// keine gibt: Ohne sie lässt sich der Server im Leitstand nicht
+	// bedienen. nil: keine.
+	Discover func(ctx context.Context) error
+	Now      func() time.Time
+	Out      io.Writer
 }
 
 func (s *nebenSetup) printf(format string, args ...any) { fmt.Fprintf(s.Out, format, args...) }
@@ -249,6 +253,13 @@ func (s *nebenSetup) apply(ctx context.Context) error {
 		return fmt.Errorf("Schlüssel eintragen: %v", err)
 	}
 	s.printf("  ✓ Schlüssel von %s eingetragen (nur „hostdeck gespraech“)\n", s.Haupt)
+	if _, err := os.Stat(filepath.Join(s.DataDir, filepath.Base(ort.ResultDir), "inventory.json")); errors.Is(err, fs.ErrNotExist) && s.Discover != nil {
+		if err := s.Discover(ctx); err != nil {
+			s.printf("  ! Erste Bestandsaufnahme: %v (sie läuft sonst heute Nacht)\n", err)
+		} else {
+			s.printf("  ✓ Erste Bestandsaufnahme startet gleich im Hintergrund\n")
+		}
+	}
 	way := "mit Passwort"
 	if s.Code != "" {
 		way = "mit Befehl"
@@ -320,6 +331,19 @@ func systemNebenSetup(w io.Writer) (*nebenSetup, error) {
 	return &nebenSetup{
 		DataDir: ort.DataDir, Keys: verbund.RootKeys, StateDir: dir, Out: w,
 		Install: in.install,
+		Discover: func(ctx context.Context) error {
+			// Der Dienst startet nach dem Einrichten gerade neu.
+			c := dienst.NewClient(ort.DienstSocket)
+			var err error
+			for i := 0; i < 20; i++ {
+				var se *dienst.StatusError
+				if err = c.StartDiscover(ctx); err == nil || errors.As(err, &se) {
+					return err
+				}
+				time.Sleep(500 * time.Millisecond)
+			}
+			return err
+		},
 		SSHD: func(ctx context.Context) (string, error) {
 			out, err := exec.CommandContext(ctx, "sh", "-c", "sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null").Output()
 			return string(out), err

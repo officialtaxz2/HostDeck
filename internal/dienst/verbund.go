@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/sitzung"
@@ -203,6 +204,70 @@ type Kurzstand struct {
 	BackupAt   *time.Time `json:"backup_zuletzt,omitempty"`
 	Haupt      string     `json:"hauptserver,omitempty"`
 	MeasuredAt *time.Time `json:"stand_von,omitempty"`
+	// Groups sind die Projekte und Container dieses Servers mit Zustand
+	// und Verbrauch, für Übersicht und Projekte des Hauptservers (Spalte
+	// und Gruppe je Server). nil: Docker antwortet nicht.
+	Groups []KurzGruppe `json:"gruppen,omitempty"`
+}
+
+// KurzGruppe ist ein Projekt, ein Container allein oder die Server eines
+// Panels im Kurzstand: Wort und Stufe aus dem Betrieb (eine Quelle), dazu
+// Prozessor und Arbeitsspeicher jetzt.
+type KurzGruppe struct {
+	Key     string   `json:"schluessel"`
+	Name    string   `json:"name"`
+	Word    string   `json:"wort"`
+	Level   string   `json:"stufe"`
+	Text    string   `json:"text,omitempty"`
+	Total   int      `json:"gesamt"`
+	Running int      `json:"laufen"`
+	CPU     *float64 `json:"cpu,omitempty"`
+	Mem     int64    `json:"speicher,omitempty"`
+	Managed bool     `json:"verwaltet,omitempty"`
+}
+
+// MaxKurzGruppen begrenzt die Gruppen im Kurzstand; der Hauptserver holt
+// ihn alle 30 Sekunden.
+const MaxKurzGruppen = 200
+
+// kurzGruppen liest die Gruppen aus dem Betrieb, mit kurzer Frist.
+func (d *Dienst) kurzGruppen() []KurzGruppe {
+	if d.Containers == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	snap, err := d.Containers.List(ctx)
+	if err != nil {
+		return nil
+	}
+	by := map[string]*KurzGruppe{}
+	out := make([]KurzGruppe, 0, len(snap.Groups))
+	for _, g := range snap.Groups {
+		if len(out) == MaxKurzGruppen {
+			break
+		}
+		out = append(out, KurzGruppe{Key: g.Key, Name: g.Name, Word: g.Word, Level: g.Level, Text: g.Text, Total: g.Total, Running: g.Running, Managed: g.Managed})
+	}
+	for i := range out {
+		by[out[i].Key] = &out[i]
+	}
+	for _, c := range snap.Containers {
+		k, _ := betrieb.GroupKey(c)
+		g := by[k]
+		if g == nil {
+			continue
+		}
+		g.Mem += c.Mem
+		if c.CPU != nil {
+			v := *c.CPU
+			if g.CPU != nil {
+				v += *g.CPU
+			}
+			g.CPU = &v
+		}
+	}
+	return out
 }
 
 // KurzAlert ist eine Warnung im Kurzstand.
@@ -215,7 +280,7 @@ type KurzAlert struct {
 }
 
 func (d *Dienst) kurzstand() Kurzstand {
-	k := Kurzstand{Version: d.Version, Alerts: []KurzAlert{}}
+	k := Kurzstand{Version: d.Version, Alerts: []KurzAlert{}, Groups: d.kurzGruppen()}
 	if d.Machine != nil {
 		m := d.Machine()
 		k.Arch, k.Host, k.System = m.Arch, m.Host, m.System

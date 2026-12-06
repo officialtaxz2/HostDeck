@@ -20,8 +20,9 @@ bestätigst ihn mit deinem Passwort. Es braucht keine fremden Dienste und kein K
 - **Backup:** von Hand erstellen, verschlüsselt mit restic, als eine Datei herunterladen.
 - **Umzug:** ein Lotse führt durch Auswahl, Backup, Probe-Umzug auf den neuen Server,
   Generalprobe und Umzugstag.
-- **Mehrere Server:** weitere Server koppeln (im Browser mit Passwort oder mit einem Befehl) und im
-  Leitstand des Hauptservers mit Werten, Warnungen, Version und Update sehen.
+- **Mehrere Server:** weitere Server koppeln (im Browser mit Passwort oder mit einem Befehl), im
+  Leitstand des Hauptservers zusammen sehen (Spalte je Server, Protokoll und Warnungen aller Server)
+  und jeden davon dort bedienen wie den Hauptserver.
 - **Pflege:** Speicherplatz aufräumen (mit Papierkorb), Leistung, Leistungstest, Server-Tuning,
   offene Ports schließen, Protokoll aller Anmeldungen und Änderungen.
 
