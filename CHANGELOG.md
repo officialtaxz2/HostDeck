@@ -2,6 +2,15 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.3.0
+
+- **Projekte anderer Server direkt bedienen:** Unter Projekte haben die Zeilen der anderen Server jetzt
+  Starten, Stoppen, Neu starten und Logs, ohne dass du den Server wechselst. Vorschau und Bestätigung
+  sind dieselben wie bei diesem Server; ausgeführt wird auf dem Server, dem das Projekt gehört. Die
+  Spielserver eines Panels bleiben Sache des Panels.
+- **Behoben:** Ein seltener Wettlauf beim Schließen einer Verbindung zum Nebenserver. Er fiel nur in
+  den Tests mit Wettlauf-Prüfung auf; HostDeck schließt die Verbindung jetzt ohne halbes Schließen.
+
 ## 1.2.0
 
 - **Mehrere Server, Etappe 1 (Koppeln und Sehen):** Der Leitstand hat den neuen Menüpunkt „Server“.

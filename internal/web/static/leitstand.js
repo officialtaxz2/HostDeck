@@ -2002,47 +2002,61 @@ window.hostdeckLeitstand = function (core) {
     });
   }
 
-  async function opRun(target, action) {
+  // srv: ein anderer Server als der bediente ('' = dieser Hauptserver),
+  // aus der Liste der anderen Server auf der Seite Projekte. Die Meldung
+  // steht dann bei diesem Server, und danach kommt sein Kurzstand neu.
+  async function opRun(target, action, srv) {
     if (op.busy) return;
-    op.busy = target + ' ' + action;
+    const other = srv !== undefined;
+    const key = opKey(target, action, srv);
+    const say = res => { if (other) op.vres = Object.assign({ srv }, res); else op.result = res; };
+    op.busy = key;
     core.rerender();
-    const r = await core.call('/api/container/vorschau', { ziel: target, aktion: action });
+    const r = await core.call('/api/container/vorschau', { ziel: target, aktion: action }, false, false, srv);
     op.busy = '';
     if (!r.ok) {
-      op.result = { ok: false, text: (r.data && r.data.error) || 'Die Vorschau ging nicht (Fehler ' + r.status + ').' };
+      if (!(r.data && r.data.abgebrochen)) say({ ok: false, text: (r.data && r.data.error) || 'Die Vorschau ging nicht (Fehler ' + r.status + ').' });
       core.rerender();
       return;
     }
     const p = r.data;
-    if (!(await opPreview(p))) { core.rerender(); return; }
-    op.busy = target + ' ' + action;
-    op.result = null;
+    const on = other ? ' auf ' + (srv || vbSelf()) : '';
+    if (!(await opPreview(Object.assign({}, p, { titel: p.titel + on })))) { core.rerender(); return; }
+    op.busy = key;
+    if (other) op.vres = null; else op.result = null;
     core.rerender();
-    core.announce(p.titel + ': ' + OP_VERB[action] + ' läuft');
-    const a = await core.call('/api/container/aktion', { ziel: target, aktion: action, container: p.container });
+    core.announce(p.titel + on + ': ' + OP_VERB[action] + ' läuft');
+    const a = await core.call('/api/container/aktion', { ziel: target, aktion: action, container: p.container }, false, false, srv);
     op.busy = '';
-    dzFresh(true);
+    if (!other) dzFresh(true);
     if (a.ok) {
       const bad = (a.data.schritte || []).filter(s => !s.ok);
-      op.result = bad.length
-        ? { ok: false, text: 'Nicht alles hat geklappt.', steps: bad }
-        : { ok: true, text: p.titel + ' ' + OP_DONE[action] + (p.ziel.startsWith('container:') || p.container.join() === p.ziel.slice(8) ? '.' : ': ' + p.container.join(', ') + '.') };
-      core.announce(op.result.text);
+      say(bad.length
+        ? { ok: false, text: 'Nicht alles hat geklappt' + on + '.', steps: bad }
+        : { ok: true, text: p.titel + on + ' ' + OP_DONE[action] + (p.ziel.startsWith('container:') || p.container.join() === p.ziel.slice(8) ? '.' : ': ' + p.container.join(', ') + '.') });
+      core.announce((other ? op.vres : op.result).text);
     } else if (!(a.data && a.data.abgebrochen)) {
-      op.result = { ok: false, text: (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').' };
+      say({ ok: false, text: (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').' });
     }
-    op.at = 0;
-    await loadOps();
+    if (other) {
+      // Ein Nebenserver meldet seinen Kurzstand sonst erst nach bis zu 30 Sekunden.
+      if (srv) await core.call('/api/server/pruefen', { name: srv }, true, true);
+      setTimeout(loadServers, srv ? 1500 : 0);
+    } else {
+      op.at = 0;
+      await loadOps();
+    }
     core.rerender();
     // Der gedrückte Knopf ist danach oft ein anderer (Stoppen wird
     // Starten); der Fokus bleibt bei der Meldung statt auf der Seite.
-    const f = document.querySelector('#page .op-x');
+    const f = document.querySelector(other ? '#page .vb-res .op-x' : '#page .op-x');
     if (f && !modalOpen() && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });
   }
+  function opKey(target, action, srv) { return (srv !== undefined ? 'srv:' + srv + '|' : '') + target + ' ' + action; }
 
   // quiet: als Textknopf, etwa in jeder Zeile der Tabelle.
   function opButton(target, action, quiet, label) {
-    const busy = op.busy === target + ' ' + action;
+    const busy = op.busy === opKey(target, action);
     return el('button', {
       type: 'button', class: 'btn btn-sm' + (quiet ? ' btn-g' : '') + (busy ? ' is-busy' : ''), 'data-fid': 'op-' + action + '-' + target,
       disabled: !!op.busy, 'aria-busy': busy ? 'true' : null,
@@ -2058,12 +2072,12 @@ window.hostdeckLeitstand = function (core) {
     if (s.run > 0) out.push(opButton(target, 'stoppen'));
     return out;
   }
-  function opResult() {
-    const r = op.result;
+  function opResult(r, cls, clear) {
+    if (!r) r = op.result;
     if (!r) return null;
-    return el('div', { class: 'ls-note op-res ' + (r.ok ? 'is-ok' : 'is-err'), role: 'status' }, ic(r.ok ? 'done' : 'warn', 16),
+    return el('div', { class: 'ls-note op-res ' + (r.ok ? 'is-ok' : 'is-err') + (cls ? ' ' + cls : ''), role: 'status' }, ic(r.ok ? 'done' : 'warn', 16),
       el('span', {}, r.text, r.steps ? el('ul', {}, r.steps.map(s => el('li', {}, el('span', { class: 'mono' }, s.name), ': ' + s.fehler))) : null),
-      el('button', { type: 'button', class: 'ls-ibtn op-x', 'aria-label': 'Meldung schließen', onclick: () => { op.result = null; core.rerender(); } }, ic('x', 16)));
+      el('button', { type: 'button', class: 'ls-ibtn op-x', 'aria-label': 'Meldung schließen', onclick: () => { if (clear) clear(); else op.result = null; core.rerender(); } }, ic('x', 16)));
   }
 
   // ---------- Mehrere auf einmal ----------
@@ -10034,25 +10048,127 @@ window.hostdeckLeitstand = function (core) {
       gs.length > VB_COL_MAX ? el('p', { class: 'ls-mut' }, (gs.length - VB_COL_MAX) + ' weitere') : null,
       el('footer', {}, vbGoBtn(c, 'projekte', vbIsCur(c) ? null : 'Projekte auf ' + c.name))), c);
   }
-  // Projekte: die Projekte der anderen Server, je Server eine Gruppe. Starten,
-  // Stoppen und Logs gehen, sobald du den Server bedienst.
+  // Projekte: die Projekte der anderen Server, je Server eine Gruppe, mit
+  // Starten, Stoppen, Neu starten und Logs wie bei diesem Server: dieselbe
+  // Vorschau, dieselbe Bestätigung, ausgeführt auf dem Server selbst. Die
+  // Spielserver eines Panels bedienst du im Panel.
   function vbProjOthers() {
     const others = vbAll().filter(c => !vbIsCur(c));
     if (!others.length) return null;
     return el('div', { class: 'ls-grid' }, others.map(c => {
       const gs = vbGroups(c.k);
       const at = !c.live && c.x && c.x.stand_von ? 'Werte von ' + whenT(c.x.stand_von) : '';
-      return sec(c.name, gs.length ? el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt' },
+      const srv = c.haupt ? '' : c.name;
+      const res = op.vres && op.vres.srv === srv ? opResult(op.vres, 'vb-res', () => { op.vres = null; }) : null;
+      // Die Rollen bleiben gesetzt, weil die schmale Ansicht Zeilen und Zellen als Blöcke zeigt.
+      const th = (t, cls) => el('th', { scope: 'col', role: 'columnheader', class: cls || null }, t);
+      const td = (attrs, ...kids) => el('td', Object.assign({ role: 'cell' }, attrs), ...kids);
+      const table = gs.length ? el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t vb-pt vb-pa', role: 'table' },
         el('caption', { class: 'sr' }, 'Projekte auf ' + c.name),
-        el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Projekt'), el('th', { scope: 'col' }, 'Zustand'), el('th', { scope: 'col', class: 'r' }, 'Prozessor'), el('th', { scope: 'col', class: 'r' }, 'Arbeitsspeicher'))),
-        el('tbody', {}, gs.map(g => el('tr', {},
-          el('td', {}, el('b', {}, g.name), g.text ? el('span', { class: 'sub' }, g.text) : null),
-          el('td', {}, c.live ? st(g.stufe || 'idle', g.wort || '–') : el('span', { class: 'ls-mut' }, g.wort || '–')),
-          el('td', { class: 'r' }, c.live ? cpuText(g.cpu) : '–'),
-          el('td', { class: 'r' }, c.live && g.speicher ? size(g.speicher) : '–'))))))
-        : el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.'),
+        el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, th('Projekt'), th('Zustand'), th('Prozessor', 'r'), th('Arbeitsspeicher', 'r'), th(el('span', { class: 'sr' }, 'Aktionen')))),
+        el('tbody', { role: 'rowgroup' }, gs.map(g => el('tr', { role: 'row' },
+          td({}, el('b', {}, g.name), g.text ? el('span', { class: 'sub' }, g.text) : null),
+          td({}, c.live ? st(g.stufe || 'idle', g.wort || '–') : el('span', { class: 'ls-mut' }, g.wort || '–')),
+          td({ class: 'r', 'data-k': 'Prozessor' }, c.live ? cpuText(g.cpu) : '–'),
+          td({ class: 'r', 'data-k': 'Arbeitsspeicher' }, c.live && g.speicher ? size(g.speicher) : '–'),
+          td({ class: 'vb-acts' }, vbOpActs(c, g, srv))))))) : null;
+      return sec(c.name, gs.length ? el('div', { class: 'ls-stack sm' }, res, table)
+        : el('div', { class: 'ls-stack sm' }, res, el('p', { class: 'ls-mut' }, c.k.gruppen ? 'Keine Projekte.' : c.live ? 'Docker antwortet dort nicht.' : 'Keine Projekte bekannt.')),
       { cls: 'c12', sub: [c.haupt ? 'Hauptserver' : 'Nebenserver', at || (c.live ? '' : vbWhy(c.x))].filter(Boolean).join(' · '), end: vbGoBtn(c, 'projekte', 'Hier bedienen') });
     }));
+  }
+  // Knöpfe einer Zeile: wie opActs, nur auf dem Server srv. Gezählt wird
+  // ohne erledigte Jobs und nie gelaufene Container (relevant); ältere
+  // Nebenserver melden das nicht, dann gilt gesamt.
+  function vbOpActs(c, g, srv) {
+    const kind = g.schluessel.slice(0, 2);
+    if (!c.live || g.verwaltet || (kind !== 'p:' && kind !== 'c:')) return null;
+    const target = (kind === 'p:' ? 'projekt:' : 'container:') + g.name;
+    const total = g.relevant != null ? g.relevant : g.gesamt;
+    const who = g.name + ' auf ' + c.name;
+    const btn = action => {
+      const busy = op.busy === opKey(target, action, srv);
+      return el('button', {
+        type: 'button', class: 'btn btn-sm btn-g' + (busy ? ' is-busy' : ''), 'data-fid': 'vb-op-' + action + '-' + c.name + '-' + g.name,
+        disabled: !!op.busy, 'aria-busy': busy ? 'true' : null, 'aria-label': OP_BTN[action] + ': ' + who,
+        onclick: () => opRun(target, action, srv),
+      }, ic(OP_ICON[action], 16), OP_BTN[action] + (busy ? ' …' : ''));
+    };
+    const out = [];
+    if (total > 0) {
+      if (g.laufen > 0) out.push(btn('neustarten'));
+      if (g.laufen < total) out.push(btn('starten'));
+      if (g.laufen > 0) out.push(btn('stoppen'));
+    }
+    if (g.gesamt > 0) {
+      out.push(el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'vb-logs-' + c.name + '-' + g.name, 'aria-label': 'Logs: ' + who,
+        onclick: () => vbLogs(c, g, srv) }, ic('doc', 16), 'Logs'));
+    }
+    return out.length ? el('div', { class: 'vb-acts-in' }, out) : null;
+  }
+  // Logs eines Projekts auf einem anderen Server, als Dialog: die letzten
+  // 200 Zeilen eines Containers, zum Nachsehen ohne Wechsel des Servers.
+  async function vbLogs(c, g, srv) {
+    let close = null, names = [], cur = '', seq = 0;
+    const pick = el('div', { class: 'vb-lgpick' });
+    const pre = el('pre', { class: 'pv-log vb-log', tabindex: '0', 'aria-label': 'Logs', 'aria-busy': 'true' }, el('span', { class: 'ls-mut' }, 'Lädt …'));
+    const stamp = el('p', { class: 'ls-mut vb-at', 'aria-live': 'polite' });
+    const show = (lines, err) => {
+      const se = new Set(err || []);
+      pre.replaceChildren(...(lines.length ? lines.map((l, i) => el('span', { class: 'ln' + (se.has(i) ? ' se' : '') + (logLevel(l) ? ' lv-' + logLevel(l) : '') }, logLine(l), '\n'))
+        : [el('span', { class: 'ls-mut' }, 'Dieser Container hat noch nichts ausgegeben.')]));
+      requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+    };
+    const load = async () => {
+      const n = ++seq;
+      pre.setAttribute('aria-busy', 'true');
+      pre.setAttribute('aria-label', 'Logs von ' + cur);
+      const r = await core.call('/api/container/logs?name=' + encodeURIComponent(cur) + '&zeilen=200', null, true, false, srv);
+      if (n !== seq || !pre.isConnected) return;
+      pre.removeAttribute('aria-busy');
+      if (!r.ok) {
+        pre.replaceChildren(el('span', { class: 'ls-mut' }, (r.data && r.data.error) || 'Die Logs ließen sich nicht laden (Fehler ' + r.status + ').'));
+        stamp.textContent = '';
+        return;
+      }
+      show(r.data.zeilen || [], r.data.stderr);
+      stamp.textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE') + ((r.data.zeilen || []).length >= 200 || r.data.gekuerzt ? ' · die letzten 200 Zeilen' : '');
+    };
+    // Die Knöpfe bleiben stehen, damit der Fokus im Dialog bleibt.
+    const choose = n => {
+      cur = n;
+      for (const b of pick.querySelectorAll('.ls-chip')) b.setAttribute('aria-pressed', String(b.dataset.name === cur));
+      load();
+    };
+    const again = el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-lg-again', onclick: () => { if (cur) load(); } }, ic('refresh', 16), 'Neu laden');
+    const box = el('div', { class: 'gt-dlg vb-lgdlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'vb-lg-h' },
+      el('p', { class: 'ls-eyb' }, ic('server', 16), el('span', {}, c.name)),
+      el('h2', { id: 'vb-lg-h' }, 'Logs von ' + g.name),
+      pick, pre, stamp,
+      el('div', { class: 'gt-acts' }, again, el('button', { type: 'button', class: 'btn btn-p', onclick: () => close() }, 'Schließen')));
+    close = modal(box, () => close());
+    box.querySelector('.btn-p').focus();
+    // Welche Container dazugehören, weiß nur der Server selbst.
+    const r = await core.call('/api/container', null, true, false, srv);
+    if (!pre.isConnected) return;
+    if (!r.ok) {
+      pre.removeAttribute('aria-busy');
+      pre.replaceChildren(el('span', { class: 'ls-mut' }, (r.data && r.data.error) || 'Docker antwortete nicht (Fehler ' + r.status + ').'));
+      return;
+    }
+    const all = (r.data && r.data.container) || [];
+    names = g.schluessel.startsWith('p:') ? all.filter(x => x.projekt === g.name && !x.verwaltet_von) : all.filter(x => x.name === g.name);
+    if (!names.length) {
+      pre.removeAttribute('aria-busy');
+      pre.replaceChildren(el('span', { class: 'ls-mut' }, 'Zu ' + g.name + ' gibt es auf ' + c.name + ' gerade keinen Container.'));
+      return;
+    }
+    if (names.length > 1) {
+      pick.append(el('div', { class: 'ls-chips', role: 'group', 'aria-label': 'Container' }, names.map(x =>
+        el('button', { type: 'button', class: 'ls-chip', 'data-fid': 'vb-lg-' + x.name, 'data-name': x.name, 'aria-pressed': 'false', onclick: () => choose(x.name) },
+          el('span', { class: 'ls-dot ' + (x.stufe === 'idle' ? '' : x.stufe || ''), 'aria-hidden': 'true' }), x.dienst || x.name))));
+    }
+    choose((names.find(x => looping(x)) || names.find(x => x.laeuft) || names[0]).name);
   }
   // Domains: die Domains der anderen Server mit ihrem Zustand. Geprüft
   // wird auf jedem Server selbst, also gegen dessen Adresse.

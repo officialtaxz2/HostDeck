@@ -217,16 +217,19 @@ type Kurzstand struct {
 // Panels im Kurzstand: Wort und Stufe aus dem Betrieb (eine Quelle), dazu
 // Prozessor und Arbeitsspeicher jetzt.
 type KurzGruppe struct {
-	Key     string   `json:"schluessel"`
-	Name    string   `json:"name"`
-	Word    string   `json:"wort"`
-	Level   string   `json:"stufe"`
-	Text    string   `json:"text,omitempty"`
-	Total   int      `json:"gesamt"`
-	Running int      `json:"laufen"`
-	CPU     *float64 `json:"cpu,omitempty"`
-	Mem     int64    `json:"speicher,omitempty"`
-	Managed bool     `json:"verwaltet,omitempty"`
+	Key     string `json:"schluessel"`
+	Name    string `json:"name"`
+	Word    string `json:"wort"`
+	Level   string `json:"stufe"`
+	Text    string `json:"text,omitempty"`
+	Total   int    `json:"gesamt"`
+	Running int    `json:"laufen"`
+	// Relevant zählt die Container, die laufen sollen (ohne erledigte Jobs
+	// und nie gelaufene); danach richten sich Starten und Stoppen.
+	Relevant int      `json:"relevant"`
+	CPU      *float64 `json:"cpu,omitempty"`
+	Mem      int64    `json:"speicher,omitempty"`
+	Managed  bool     `json:"verwaltet,omitempty"`
 }
 
 // MaxKurzGruppen begrenzt die Gruppen im Kurzstand; der Hauptserver holt
@@ -250,7 +253,7 @@ func (d *Dienst) kurzGruppen() []KurzGruppe {
 		if len(out) == MaxKurzGruppen {
 			break
 		}
-		out = append(out, KurzGruppe{Key: g.Key, Name: g.Name, Word: g.Word, Level: g.Level, Text: g.Text, Total: g.Total, Running: g.Running, Managed: g.Managed})
+		out = append(out, KurzGruppe{Key: g.Key, Name: g.Name, Word: g.Word, Level: g.Level, Text: g.Text, Total: g.Total, Running: g.Running, Relevant: g.Relevant(), Managed: g.Managed})
 	}
 	for i := range out {
 		by[out[i].Key] = &out[i]

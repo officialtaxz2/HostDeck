@@ -288,8 +288,11 @@ Nebenserver ganz ausfällt, während auch der Hauptserver weg ist.
 
 **Alle Server zusammen:** Die Übersicht zeigt unter „Server und ihre Projekte“ eine Spalte je Server
 mit Zustand, Auslastung und Projekten; **Projekte auf …** wechselt dorthin. Unter Projekte und Domains
-stehen nach dem gewählten Server die anderen, je Server eine Gruppe mit Zustand; starten und stoppen
-geht, sobald du den Server bedienst. Das Protokoll zeigt die Einträge aller erreichbaren Server mit
+stehen nach dem gewählten Server die anderen, je Server eine Gruppe mit Zustand. Unter Projekte hat
+jede Zeile dort **Starten**, **Stoppen**, **Neu starten** und **Logs**, ohne dass du den Server wechselst:
+Es kommt dieselbe Vorschau wie bei diesem Server, ausgeführt wird auf dem anderen. Die Spielserver eines
+Panels bedienst du weiter im Panel; mehr, etwa die Einstellungen eines Projekts, geht, sobald du den
+Server bedienst. Das Protokoll zeigt die Einträge aller erreichbaren Server mit
 dem Namen des Servers und lässt sich nach Server filtern. Die Glocke und „Braucht dich“ sammeln die
 Warnungen aller Server. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
 Server.
