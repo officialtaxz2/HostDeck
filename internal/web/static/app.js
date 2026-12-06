@@ -105,9 +105,19 @@
       else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
       else if (k === 'checked' || k === 'selected' || k === 'disabled' || k === 'open' || k === 'hidden') e[k] = Boolean(v);
       else if (k === 'value') e.value = v;
+      else if (k === 'href' && !safeHref(String(v))) continue;
       else e.setAttribute(k, v === true ? '' : String(v));
     }
     return put(e, kids);
+  }
+
+  // safeHref: Links kommen auch aus Daten anderer Server. Nie ein Skript-
+  // oder Datenlink, nie ein fremder Server ohne Schema („//…“); blob: nur
+  // von dieser Seite (Downloads, die die Seite selbst baut).
+  function safeHref(s) {
+    const v = s.trim().toLowerCase();
+    if (v.startsWith('blob:')) return v.startsWith('blob:' + location.origin.toLowerCase() + '/');
+    return !/^(javascript|data|vbscript|file):/.test(v.replace(/[\s\u0000-\u001f]/g, '')) && !/^[\/\\]{2}/.test(v);
   }
 
   // put hängt nur vorhandene Kinder an; Node.append(null) schriebe „null“.

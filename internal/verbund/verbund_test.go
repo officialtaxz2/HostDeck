@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -224,6 +225,15 @@ func (f *fakeDienst) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	case "/api/kurzstand":
 		writeJSON(w, http.StatusOK, map[string]any{"version": "t", "cpu": 12.5})
+	case "/api/boese":
+		// Ein übernommener Nebenserver versucht es mit Seite, Cookie und
+		// Umleitung.
+		w.Header().Set("Content-Type", r.URL.Query().Get("art"))
+		w.Header().Set("Set-Cookie", "hostdeck=angreifer; Path=/")
+		w.Header().Set("Refresh", "0; url=https://evil.example")
+		w.Header().Set("Content-Security-Policy", "script-src *")
+		w.Header().Set("Content-Disposition", r.URL.Query().Get("dispo"))
+		_, _ = io.WriteString(w, "<script>alert(1)</script>")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{
 			"pfad": r.URL.Path, "query": r.URL.RawQuery, "leitstand": r.Header.Get(HeaderLeitstand),
@@ -636,4 +646,35 @@ func TestVerbundNeuVerbindenNachUpdate(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("nicht neu verbunden (erneuert %v)", renewed)
+}
+
+// Ein übernommener Nebenserver kann über das Weiterreichen keine Seite,
+// kein Skript und kein Cookie auf den Leitstand bringen.
+func TestWeiterreichenFiltertAntwort(t *testing.T) {
+	r := newRig(t, "m-power")
+	r.run(t)
+	r.wait(t, StateUp)
+	cases := []struct{ art, dispo, wantType, wantDispo string }{
+		{"text/html; charset=utf-8", "", "application/octet-stream", "attachment"},
+		{"text/javascript", "inline", "application/octet-stream", "attachment"},
+		{"image/svg+xml", "", "application/octet-stream", "attachment"},
+		{"", "", "application/octet-stream", "attachment"},
+		{"application/json; charset=utf-8", "attachment", "application/json", ""},
+		{"application/x-ndjson", "", "application/x-ndjson", ""},
+		{"application/zip", `attachment; filename="../../lt.zip"`, "application/zip", `attachment; filename=lt.zip`},
+		{"text/plain", "", "text/plain", "attachment"},
+	}
+	for _, c := range cases {
+		q := url.Values{"server": {"power"}, "art": {c.art}, "dispo": {c.dispo}}
+		rec := httptest.NewRecorder()
+		r.v.Forward(rec, httptest.NewRequest(http.MethodGet, "/api/boese?"+q.Encode(), nil), "power", "")
+		h := rec.Header()
+		if rec.Code != http.StatusOK || h.Get("Content-Type") != c.wantType || h.Get("Content-Disposition") != c.wantDispo {
+			t.Errorf("%q: %d, Art %q, Disposition %q", c.art, rec.Code, h.Get("Content-Type"), h.Get("Content-Disposition"))
+		}
+		if h.Get("Set-Cookie") != "" || h.Get("Refresh") != "" || len(h.Values("Content-Security-Policy")) != 1 ||
+			h.Get("Content-Security-Policy") != "sandbox; default-src 'none'" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get(HeaderServer) != "power" {
+			t.Errorf("%q: Kopfzeilen %v", c.art, h)
+		}
+	}
 }

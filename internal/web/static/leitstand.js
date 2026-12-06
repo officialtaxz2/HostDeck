@@ -184,6 +184,9 @@ window.hostdeckLeitstand = function (core) {
         hp ? hp[1] : null),
       o.a ? el('div', { class: 'ls-acts' }, o.a) : null);
   }
+  // inLink: Hinweise, Ereignisse und Warnungen (auch anderer Server) führen
+  // nur auf Seiten des Leitstands.
+  function inLink(h) { return typeof h === 'string' && h.startsWith('#/'); }
   function link(href, text, cls, icon) {
     return el('a', { class: cls || 'btn btn-sm', href }, icon ? ic(icon, 16) : null, text);
   }
@@ -687,7 +690,7 @@ window.hostdeckLeitstand = function (core) {
     if (core.svc()) {
       if (!hn.loading && (!hn.at || Date.now() - hn.at > 60000)) setTimeout(loadHints, 0);
       for (const h of hn.list || []) {
-        add(h.stufe, h.symbol, h.titel, h.text, h.link ? link(h.link, h.knopf || 'Ansehen') : null);
+        add(h.stufe, h.symbol, h.titel, h.text, inLink(h.link) ? link(h.link, h.knopf || 'Ansehen') : null);
         if (h.so_lassen) out[out.length - 1].so = h.schluessel;
       }
       vbAttention(add);
@@ -1126,7 +1129,7 @@ window.hostdeckLeitstand = function (core) {
   }
   function evRow(e) {
     return el('li', { class: 'ov-ev' }, evTag(e),
-      el('div', { class: 't' }, el('b', {}, e.link ? el('a', { href: e.link }, e.titel) : e.titel), e.text ? el('span', {}, e.text) : null),
+      el('div', { class: 't' }, el('b', {}, inLink(e.link) ? el('a', { href: e.link }, e.titel) : e.titel), e.text ? el('span', {}, e.text) : null),
       el('span', { class: 'w' }, evTime(e)));
   }
   function ovEvents(o) {
@@ -7048,7 +7051,7 @@ window.hostdeckLeitstand = function (core) {
     const run = w.aktiv.filter(a => !a.so_gelassen), kept = w.aktiv.filter(a => a.so_gelassen);
     const items = run.map(a => ({ k: a.gut_seit ? 'acc' : a.stufe, icon: a.gut_seit ? 'done' : a.symbol, t: a.titel,
       d: a.text + ' Seit ' + when(a.seit) + '.' + (a.gut_seit ? ' Seit ' + when(a.gut_seit) + ' wieder in Ordnung; die Entwarnung kommt nach 10 Minuten.' : ''),
-      a: a.link ? link(a.link, a.knopf || 'Ansehen') : null, so: a.so_lassen && !a.gut_seit ? a.schluessel : '' }));
+      a: inLink(a.link) ? link(a.link, a.knopf || 'Ansehen') : null, so: a.so_lassen && !a.gut_seit ? a.schluessel : '' }));
     // Bewusst so gelassen: grau, mit Auge-durchgestrichen und dem Wort, nie
     // nur über die Farbe; „Wieder warnen“ nimmt es zurück.
     const keptList = kept.length ? el('div', { class: 'uw-kept' }, el('h3', {}, ic('eyeoff', 16), 'Bewusst so gelassen'),
