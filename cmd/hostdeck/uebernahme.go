@@ -28,6 +28,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/outdir"
 	"github.com/officialtaxz2/hostdeck/internal/remote"
 	"github.com/officialtaxz2/hostdeck/internal/restore"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 )
 
 // HostDeck zieht mit um. Nach dem Zurückspielen richtet der alte
@@ -42,7 +43,10 @@ import (
 // takeoverFiles ziehen mit, relativ zum Datenordner.
 // Die Domains von Hand (Spielserver, Mail) gehören dazu: Der neue Leitstand
 // prüft sie nach der Übernahme mit und kennt sie beim nächsten Umzug (Labor S4).
-var takeoverFiles = []string{ort.PasswordFile, ort.JournalFile, ort.AccessFile, ort.DomainsFile, "ergebnis/manifest.yaml", ort.MoveDir + "/" + dnsExtraFile}
+// Die Kopplung mit den Nebenservern zieht mit (Plan „Mehrere Server“):
+// Schlüssel des Hauptservers und Liste mit den geprüften Fingerabdrücken.
+var takeoverFiles = []string{ort.PasswordFile, ort.JournalFile, ort.AccessFile, ort.DomainsFile, "ergebnis/manifest.yaml", ort.MoveDir + "/" + dnsExtraFile,
+	verbund.Dir + "/" + verbund.ListFile, verbund.Dir + "/" + verbund.KeyFile}
 
 // takeoverMonitorSkip bleibt in ueberwachung/: Welche Warnung gerade gilt,
 // misst jeder Server selbst.

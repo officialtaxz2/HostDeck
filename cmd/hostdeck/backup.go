@@ -690,6 +690,8 @@ func agentCmd(ctx context.Context, stdin io.Reader, stdout io.Writer) int {
 		code = takeoverCmd(ctx, cfg, w)
 	case remote.ActionServer:
 		code = serverLevelCmd(ctx, cfg, w)
+	case remote.ActionPair:
+		code = pairAgentCmd(ctx, cfg, in, w)
 	default:
 		fmt.Fprintf(w, "Unbekannte Aktion %q\n", cfg.Action)
 		code = 2

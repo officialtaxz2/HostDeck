@@ -20,6 +20,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/runlog"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/zustand"
 )
 
@@ -143,7 +144,16 @@ func monitorRules(d *dienst.Dienst, cont *betrieb.Service, dm *domains.Service, 
 		// Stille Hinweise (etwa: eine Warnung endet, weil du das Projekt
 		// gestoppt hast) stehen nur im Verlauf und im Protokoll.
 		if out != nil && !e.Quiet {
-			out.Send(eventMessage(e, out.Base, host))
+			m := eventMessage(e, out.Base, host)
+			if n := verbund.LoadNeben(data); n != nil && n.Name != "" {
+				// Nebenserver: Der Name aus dem Leitstand steht vorn, und
+				// der Link führt dort zu diesem Server.
+				m.Title = n.Name + ": " + m.Title
+				if m.Click != "" {
+					m.Click = strings.TrimSuffix(n.Base, "/") + "/#/server/" + n.Name
+				}
+			}
+			out.Send(m)
 		}
 		if d.Journal == nil {
 			return

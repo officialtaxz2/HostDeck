@@ -123,6 +123,10 @@ type Service struct {
 	// neuen Server). Warnungen und Herzschlag gehen dann nicht hinaus, nur
 	// eine Probe-Nachricht auf Knopfdruck. nil: nie still.
 	Quiet func() bool
+	// Changed läuft nach jeder gespeicherten Änderung der Einstellungen
+	// (im Hintergrund). Der Hauptserver gibt sie damit an seine
+	// Nebenserver weiter. nil: nichts.
+	Changed func()
 
 	mu       sync.Mutex
 	devState map[string]deviceState
@@ -213,7 +217,85 @@ func (s *Service) save() error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.File)
+	if err := os.Rename(tmp, s.File); err != nil {
+		return err
+	}
+	if s.Changed != nil {
+		go s.Changed()
+	}
+	return nil
+}
+
+// Shared sind die Einstellungen, die ein Hauptserver an seine Nebenserver
+// weitergibt: Web Push mit Schlüssel und Geräten und der ntfy-Kanal. Den
+// Herzschlag richtet jeder Server selbst ein.
+func (s *Service) Shared() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	c := Config{Ntfy: s.cfg.Ntfy}
+	if p := s.cfg.Push; p != nil && p.Key != "" {
+		cp := *p
+		cp.Devices = append([]*Device(nil), p.Devices...)
+		c.Push = &cp
+	}
+	return c
+}
+
+// Adopt übernimmt auf einem Nebenserver Web Push und ntfy vom
+// Hauptserver; der eigene Herzschlag bleibt. Ein leeres c nimmt beides
+// weg (beim Entkoppeln).
+func (s *Service) Adopt(c Config) error {
+	if c.Beat != nil {
+		return errors.New("den Herzschlag richtet jeder Server selbst ein")
+	}
+	if c.Ntfy != nil {
+		if _, err := CheckServer(c.Ntfy.Server); err != nil {
+			return err
+		}
+		if c.Ntfy.Topic == "" || strings.ContainsAny(c.Ntfy.Topic, "/ \r\n") {
+			return errors.New("ntfy: Thema ungültig")
+		}
+	}
+	if c.Push != nil {
+		if c.Push.Key == "" {
+			return errors.New("Web Push: Schlüssel fehlt")
+		}
+		for _, d := range c.Push.Devices {
+			if d == nil || CheckEndpoint(d.Endpoint) != nil {
+				return errors.New("Web Push: Gerät mit ungültiger Adresse")
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	old := s.cfg
+	s.cfg.Ntfy, s.cfg.Push = c.Ntfy, c.Push
+	if s.cfg.Push != nil {
+		if _, err := s.vapidKey(); err != nil {
+			s.cfg = old
+			return fmt.Errorf("Web Push: Schlüssel unlesbar (%v)", err)
+		}
+	}
+	if err := s.save(); err != nil {
+		s.cfg = old
+		return err
+	}
+	// Wartende Nachrichten an Ziele, die es nicht mehr gibt, fallen weg.
+	want := map[string]bool{}
+	for _, t := range s.targets() {
+		want[t] = true
+	}
+	keep := s.queue[:0]
+	for _, it := range s.queue {
+		if want[it.to] || it.name != "" {
+			keep = append(keep, it)
+		}
+	}
+	s.queue = keep
+	s.poke()
+	return nil
 }
 
 func (s *Service) poke() {

@@ -134,17 +134,18 @@ func pruneLogs(dir string, keep int) {
 	}
 }
 
-// problem sagt, warum gerade kein Backup starten kann. Der Browser zeigt
-// das Backup-Passwort nie an: Fehlt es oder ist es nicht bestätigt, gibt es
-// das nur am Server.
+// problem sagt, warum gerade kein Backup starten kann. Fehlt das
+// Backup-Passwort oder ist es nicht bestätigt, geht das unter Backup ›
+// Backup-Passwort (nach erneuter Eingabe des Leitstand-Passworts) oder am
+// Server.
 func (b *serverBackups) problem() string {
 	pw := backupPasswordFile(b.State)
 	backup.RemoveDanglingPassword(pw)
 	if _, err := os.Stat(pw); err != nil {
-		return "Es gibt noch kein Backup-Passwort. Lege es einmal am Server fest: sudo hostdeck backup-passwort"
+		return "Es gibt noch kein Backup-Passwort. Lege es im Leitstand unter Backup › Backup-Passwort an oder am Server: sudo hostdeck backup-passwort"
 	}
 	if _, err := os.Stat(backup.UnconfirmedPath(pw)); err == nil {
-		return "Du hast noch nicht bestätigt, dass du das Backup-Passwort notiert hast. Am Server: sudo hostdeck backup-passwort"
+		return "Du hast noch nicht bestätigt, dass du das Backup-Passwort notiert hast. Zeig es im Leitstand unter Backup › Backup-Passwort und bestätige dort, oder am Server: sudo hostdeck backup-passwort"
 	}
 	return ""
 }
@@ -412,8 +413,9 @@ func safeName(s string) string {
 	return s
 }
 
-// backupPasswortCmd zeigt das Backup-Passwort oder legt es fest. Das geht
-// nur hier, als root auf dem Server: Der Browser zeigt es nie an.
+// backupPasswortCmd zeigt das Backup-Passwort oder legt es fest, als root
+// auf dem Server. Im Leitstand geht das auch, aber nur nach erneuter
+// Eingabe des Leitstand-Passworts (dienst.handleBackupSecret).
 func backupPasswortCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("backup-passwort", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -486,8 +488,9 @@ func confirmBackupPassword(p prompt, file, pw, title string) error {
 
 Damit sind alle Backups verschlüsselt, auch die, die du herunterlädst.
 Ohne dieses Passwort lässt sich kein Backup je wieder öffnen, auch von
-niemand anderem. Der Leitstand zeigt es nie an; nur für den Probe-Umzug
-tippst du es dort ein, und HostDeck vergleicht es bloß.
+niemand anderem. Der Leitstand zeigt es nur, wenn du dort dein
+Leitstand-Passwort noch einmal eingibst; jedes Anzeigen steht im Protokoll
+und geht als Mitteilung hinaus.
 
     %s
 

@@ -20,6 +20,8 @@ bestätigst ihn mit deinem Passwort. Es braucht keine fremden Dienste und kein K
 - **Backup:** von Hand erstellen, verschlüsselt mit restic, als eine Datei herunterladen.
 - **Umzug:** ein Lotse führt durch Auswahl, Backup, Probe-Umzug auf den neuen Server,
   Generalprobe und Umzugstag.
+- **Mehrere Server:** weitere Server koppeln (im Browser mit Passwort oder mit einem Befehl) und im
+  Leitstand des Hauptservers mit Werten, Warnungen, Version und Update sehen.
 - **Pflege:** Speicherplatz aufräumen (mit Papierkorb), Leistung, Leistungstest, Server-Tuning,
   offene Ports schließen, Protokoll aller Anmeldungen und Änderungen.
 
@@ -131,6 +133,8 @@ und Benutzer. Deine Projekte, Container und Caddy bleiben, wie sie sind. Die Dat
 | Programm und Befehl | `/usr/local/lib/hostdeck/hostdeck`, `/usr/local/bin/hostdeck` |
 | Daten (Einstellungen, Protokoll, Verlauf, Backups) | `/var/lib/hostdeck` |
 | Backup-Passwort | `/root/.hostdeck/passwort` (nur root) |
+| mit Nebenservern (Hauptserver) | `/var/lib/hostdeck/verbund/` (Liste, eigener SSH-Schlüssel) |
+| als Nebenserver | `/var/lib/hostdeck/nebenserver.json`, eine Zeile mit `hostdeck gespraech` in `/root/.ssh/authorized_keys` |
 | Dienste | `hostdeck-dienst` (root, ohne Netzwerk-Port), `hostdeck-web` (eigener Benutzer `hostdeck-web`, abgeschottet) |
 | nach dem Freischalten | `hostdeck.caddy` neben dem Caddyfile, Socket `hostdeck-web.socket` |
 | nach dem Schließen von Ports | nftables-Tabelle `hostdeck_schutz`, Dienst `hostdeck-schutz` |

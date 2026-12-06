@@ -119,11 +119,11 @@ window.hostdeckLeitstand = function (core) {
   };
   const PAGES = {
     lage: 'Übersicht', projekte: 'Projekte', domains: 'Domains', ueberwachung: 'Überwachung', backup: 'Backup', umzug: 'Umzug', platz: 'Speicherplatz',
-    sicherheit: 'Sicherheit', leistung: 'Leistung', leistungstest: 'Leistungstest', tuning: 'Tuning', protokoll: 'Protokoll', updates: 'Updates', zugang: 'Zugang von außen',
+    sicherheit: 'Sicherheit', leistung: 'Leistung', leistungstest: 'Leistungstest', tuning: 'Tuning', protokoll: 'Protokoll', updates: 'Updates', zugang: 'Zugang von außen', server: 'Server',
     einstellungen: 'Einstellungen',
   };
   // Nur als Dienst: Protokoll, Updates und Zugang von außen.
-  const SVC_PAGES = ['ueberwachung', 'sicherheit', 'leistung', 'leistungstest', 'tuning', 'protokoll', 'updates', 'zugang'];
+  const SVC_PAGES = ['ueberwachung', 'sicherheit', 'leistung', 'leistungstest', 'tuning', 'protokoll', 'updates', 'zugang', 'server'];
   const ui = { pf: 'alle', pq: '', palette: null, ps: 'st', pdir: 1, pexp: new Set(), psel: new Set(), pmenu: '', want: null };
 
   // ---------- Kleine Bausteine ----------
@@ -357,6 +357,7 @@ window.hostdeckLeitstand = function (core) {
         ['domains', 'Domains', 'domains', dLive === undefined ? att('domains') : dLive],
         sv ? ['ueberwachung', 'Überwachung', 'puls', ltBadge() || tnBadge() || sumBadge(att, 'ueberwachung', 'leistung')] : null,
         sv ? ['protokoll', 'Protokoll', 'protokoll', null] : null,
+        sv ? ['server', 'Server', 'server', att('server')] : null,
       ].filter(Boolean)],
       ['Verwaltung', [
         ['backup', 'Backup', 'backup', backupBadge() || (m.dirty ? cnt('geändert', 'acc') : m.alltag ? att('backup') : sumBadge(att, 'backup', 'auswahl'))],
@@ -688,6 +689,7 @@ window.hostdeckLeitstand = function (core) {
         add(h.stufe, h.symbol, h.titel, h.text, h.link ? link(h.link, h.knopf || 'Ansehen') : null);
         if (h.so_lassen) out[out.length - 1].so = h.schluessel;
       }
+      vbAttention(add);
     }
     if (m.mstate === 'ungueltig') add('err', 'warn', 'Deine Auswahl ist beschädigt', 'manifest.yaml lässt sich nicht lesen. In der Auswahl siehst du, was nicht stimmt; Speichern legt eine neue an.', link('#/auswahl', 'Auswahl prüfen'));
     // Als Dienst meldet die Überwachung Domains, die nicht antworten (eine
@@ -3702,7 +3704,7 @@ window.hostdeckLeitstand = function (core) {
       el('p', { class: 'ls-note' }, ic('info', 16), el('span', {},
         m.alltag ? 'Kurz nach dem vollständigen Download löscht HostDeck das Backup vom Server; eine halbe Stunde wartet es, falls dein Browser noch einmal ansetzt. '
           : ['Solange ein Umzug ansteht, bleibt das Backup auf dem Server; der Umzug spielt es von dort ein (', el('a', { href: '#/umzug', 'data-fid': 'bk-mode' }, 'kein Umzug geplant?'), '). '],
-        'Zum Öffnen brauchst du dein Backup-Passwort; am Server zeigt es ', el('code', {}, 'sudo hostdeck backup-passwort --zeigen'), '.')));
+        'Zum Öffnen brauchst du dein Backup-Passwort; es steht unten unter „Backup-Passwort“.')));
   }
   // Was an der Auswahl fehlt, in wenigen Worten (Kacheln von Backup und Umzug).
   function auswahlState(m) {
@@ -3786,6 +3788,7 @@ window.hostdeckLeitstand = function (core) {
       off ? null : st ? sec('Backup starten', backupStart(st, sv, m), { cls: 'c6' }) : sec('Backup starten', el('p', { class: 'ls-mut' }, bk.error || 'Lädt …'), { cls: 'c6' }),
       st && st.laeufe ? sec('Auf dem Server', backupStored(st, sv, m), { cls: 'c6' }) : null,
       off === 'kopie' ? null : what,
+      off === 'kopie' ? null : sec('Backup-Passwort', bpBox(''), { cls: 'c6' }),
       runs ? sec('Verlauf', runs, { cls: 'c6 flush', sub: 'die letzten Läufe, neueste zuerst' }) : null)];
   }
 
@@ -8439,10 +8442,20 @@ window.hostdeckLeitstand = function (core) {
     '/api/ueberwachung/nachrichten/herzschlag': 'Danach meldet sich HostDeck alle 5 Minuten bei dieser Adresse.',
     '/api/ueberwachung/nachrichten/aus': 'Danach geht über diesen Weg nichts mehr hinaus.',
     '/api/zugang/zuruecknehmen': 'Zurücknehmen schließt den Zugang von außen; danach geht der Leitstand nur noch über den Notausgang.',
+    '/api/server/koppeln': 'Koppeln installiert HostDeck auf dem anderen Server und hinterlegt dort einen Schlüssel, mit dem dieser Server ihn steuert.',
+    '/api/server/befehl': 'Der Befehl koppelt den anderen Server mit diesem; wer ihn hat, kann ihn 30 Minuten lang benutzen.',
+    '/api/server/verbinden': 'Verbinden schließt die Kopplung ab; danach steuert dieser Server den anderen.',
+    '/api/server/entkoppeln': 'Entkoppeln nimmt den Schlüssel dieses Servers vom anderen.',
+    '/api/server/update': 'Das Update spielt auf dem anderen Server eine neue Version von HostDeck ein.',
+    '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
+    '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
   };
+  // Schritte, für die HostDeck eine frische Eingabe verlangt (gilt nicht fünf Minuten).
+  const CONFIRM_FRESH = ['/api/backup/passwort'];
   // Bestätigen mit dem Passwort vor Schritten, die etwas ändern. Gilt fünf
   // Minuten; mit Link Angemeldete fragt der Dienst gar nicht erst.
   function confirmStep(path) {
+    path = String(path || '').split('?')[0];
     if (gate.confirming) return gate.confirming;
     gate.confirming = new Promise(resolve => {
       const f = pwField('gt-cf', 'Leitstand-Passwort');
@@ -8460,7 +8473,7 @@ window.hostdeckLeitstand = function (core) {
       const box = el('div', { class: 'gt-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gt-cf-h', 'aria-describedby': 'gt-cf-d' },
         el('p', { class: 'ls-eyb' }, ic('lock', 16), el('span', {}, 'Bestätigen')),
         el('h2', { id: 'gt-cf-h' }, 'Mit Passwort bestätigen'),
-        el('p', { id: 'gt-cf-d', class: 'gt-lead' }, (CONFIRM_WHAT[path] || 'Dieser Schritt ändert etwas auf dem Server.') + ' Gib dazu dein Leitstand-Passwort ein; die Bestätigung gilt dann fünf Minuten.'),
+        el('p', { id: 'gt-cf-d', class: 'gt-lead' }, (CONFIRM_WHAT[path] || 'Dieser Schritt ändert etwas auf dem Server.') + (CONFIRM_FRESH.includes(path) ? '' : ' Gib dazu dein Leitstand-Passwort ein; die Bestätigung gilt dann fünf Minuten.')),
         el('form', { class: 'gt-form', novalidate: true, onsubmit: e => { e.preventDefault(); s.submit(); } }, userField(), f.wrap,
           el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, 'Abbrechen'), btn)));
       close = modal(box, () => finish(false));
@@ -8506,12 +8519,12 @@ window.hostdeckLeitstand = function (core) {
     passwort: ['Passwort', 't-open'], auswahl: ['Auswahl', 't-sug'], lauf: ['Lauf', 't-sug'], update: ['Update', 't-open'], dienst: ['Dienst', 't-mut'],
     zugang: ['Von außen', 't-open'], download: ['Download', 't-open'], container: ['Container', 't-sug'], projekt: ['Projekt', 't-sug'], domain: ['Domain', 't-sug'],
     aufraeumen: ['Aufräumen', 't-sug'], speicher: ['Speicherplatz', 't-sug'], sicherheit: ['Sicherheit', 't-open'], leistung: ['Leistung', 't-sug'],
-    ueberwachung: ['Überwachung', 't-open'],
+    ueberwachung: ['Überwachung', 't-open'], verbund: ['Server', 't-sug'], geheimnis: ['Backup-Passwort', 't-open'],
   };
   const KIND_GROUPS = [
     ['alle', 'Alle', null],
-    ['zugang', 'Zugang', ['anmeldung', 'fehlversuch', 'gesperrt', 'abmeldung', 'link', 'bestaetigung', 'passwort']],
-    ['aenderungen', 'Änderungen', ['auswahl', 'lauf', 'download', 'container', 'projekt', 'domain', 'aufraeumen', 'speicher', 'sicherheit', 'leistung']],
+    ['zugang', 'Zugang', ['anmeldung', 'fehlversuch', 'gesperrt', 'abmeldung', 'link', 'bestaetigung', 'passwort', 'geheimnis']],
+    ['aenderungen', 'Änderungen', ['auswahl', 'lauf', 'download', 'container', 'projekt', 'domain', 'aufraeumen', 'speicher', 'sicherheit', 'leistung', 'verbund']],
     ['system', 'System', ['update', 'dienst', 'zugang']],
     ['warnungen', 'Warnungen', ['ueberwachung']],
   ];
@@ -9337,6 +9350,526 @@ window.hostdeckLeitstand = function (core) {
       'Hier probierst du aus, wie alles auf dem neuen Server läuft. Backups, Umzüge und Mitteilungen sind aus; was du hier änderst, bleibt auf diesem Server und ist weg, wenn du die Kopie entfernst.'));
   }
 
+  // ---------- Server (Haupt- und Nebenserver) ----------
+  // Der Hauptserver führt die Liste und hält zu jedem Nebenserver eine
+  // SSH-Verbindung; die Seite zeigt nur, was /api/server sagt. Koppeln und
+  // Verbinden laufen als Lauf des Dienstes wie Backup und Probe-Umzug: Fragen
+  // kommen als Knopf, die Ausgabe steht darunter.
+  const vb = jobState('/api/server', 'vb', job => vbDone(job));
+  Object.assign(vb, { mode: 'passwort', form: null, pw: '', show: false, check: '', cmd: null, cmdBusy: false, cmdErr: '', act: '', actErr: '', actOk: '', timer2: 0 });
+  const VB_ST = {
+    verbunden: ['ok', 'verbunden'], verbindet: ['idle', 'verbindet …'], 'nicht-erreichbar': ['err', 'nicht erreichbar'],
+    'update-noetig': ['warn', 'Update nötig'], abgelehnt: ['err', 'abgelehnt'], ruht: ['idle', 'ruht'],
+  };
+  const VB_WAY = { passwort: 'mit Passwort gekoppelt', befehl: 'mit Befehl gekoppelt' };
+  function loadServers() { return loadJob(vb); }
+  // Ohne Dienst gibt es keine Server; auf jeder Seite einmal laden, damit
+  // Seitenleiste und „Braucht dich“ wissen, ob einer nicht antwortet.
+  function vbRep() {
+    if (!core.svc()) return null;
+    if (!vb.loading && !vb.watching && (!vb.at || Date.now() - vb.at > 60000)) setTimeout(loadServers, 0);
+    return vb.rep;
+  }
+  // Auf der Seite Server alle 15 Sekunden frisch, solange sie offen ist.
+  function vbTick() {
+    clearTimeout(vb.timer2);
+    vb.timer2 = setTimeout(() => {
+      vb.timer2 = 0;
+      if (ui.page !== 'server') return;
+      if (document.visibilityState === 'visible' && !modalOpen() && !vb.watching) loadServers();
+      vbTick();
+    }, 15000);
+  }
+  function vbSelf() { const r = vb.rep; return (r && r.selbst) || core.hostName(); }
+  function vbStand(x) { return x && x.stand && typeof x.stand === 'object' ? x.stand : null; }
+  function vbVersion(x) { return (x.hallo && x.hallo.version) || (vbStand(x) || {}).version || ''; }
+  function vbDone(job) {
+    jr.stale = true;
+    const name = vb.rep && vb.rep.auftrag_server;
+    if (job.abgebrochen) core.announce('Kopplung abgebrochen');
+    else if (job.code === 0) { core.announce(name + ' ist gekoppelt'); vb.form = null; vb.cmd = null; }
+    else core.announce('Kopplung nicht geklappt');
+  }
+  // Was dich braucht: Server, die nicht antworten oder ein Update brauchen,
+  // und die Warnungen der Nebenserver (je Server ein Eintrag).
+  function vbAttention(add) {
+    const r = vbRep();
+    if (!r) return;
+    for (const x of r.server || []) {
+      const href = '#/server/' + encodeURIComponent(x.name);
+      if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'));
+      else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'));
+      else if (x.zustand === 'update-noetig') add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'));
+      const w = x.zustand === 'verbunden' && vbStand(x) ? vbStand(x).warnungen || [] : [];
+      if (w.length) add(w.some(a => a.stufe === 'err') ? 'err' : 'warn', 'warn', x.name + ': ' + (w.length === 1 ? w[0].titel : plural(w.length, 'Warnung', 'Warnungen')), w.length === 1 ? w[0].text || '' : w.slice(0, 2).map(a => a.titel).join(', ') + (w.length > 2 ? ' und weitere' : ''), link(href, 'Ansehen'));
+    }
+  }
+  async function vbPost(path, body, okText) {
+    vb.act = path;
+    vb.actErr = '';
+    vb.actOk = '';
+    core.rerender();
+    const a = await core.call(path, body);
+    vb.act = '';
+    if (!a.ok) { if (!(a.data && a.data.abgebrochen)) vb.actErr = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').'; }
+    else { vb.actOk = (a.data && a.data.text) || okText || ''; if (vb.actOk) core.announce(vb.actOk); jr.stale = true; }
+    await loadServers();
+    return a.ok;
+  }
+  function vbRecheck(name) { return vbPost('/api/server/pruefen', { name }, 'Verbindung zu ' + name + ' wird neu aufgebaut.'); }
+  function vbUpdate(name) { return vbPost('/api/server/update', { name }); }
+  async function vbUnpair(x) {
+    let remove = false;
+    const ok = await clDialog(done => [
+      el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
+      el('h2', { id: 'cl-h' }, x.name + ' entkoppeln?'),
+      el('section', { class: 'op-part', id: 'cl-d' }, el('h3', {}, 'Was passiert'),
+        el('ul', { class: 'op-list' },
+          el('li', {}, 'Auf ' + x.name + ' fällt der Schlüssel dieses Servers weg; danach erreicht ihn dieser Leitstand nicht mehr.'),
+          el('li', {}, x.name + ' verschwindet aus der Liste. Antwortet er gerade nicht, sagt HostDeck, was du an ihm noch selbst tun musst.'))),
+      el('section', { class: 'op-part' }, el('h3', {}, 'Was bleibt'),
+        el('ul', { class: 'op-list' }, el('li', {}, 'Projekte, Container, Daten und Caddy auf ' + x.name + ' laufen weiter wie bisher.'), el('li', {}, 'Backups auf ' + x.name + ' und sein Backup-Passwort.'))),
+      el('label', { class: 'vb-chk' }, el('input', { type: 'checkbox', 'data-fid': 'vb-rm', onchange: e => { remove = e.target.checked; } }),
+        el('span', {}, 'HostDeck auf ' + x.name + ' danach ganz entfernen (Dienst und Programm; Daten von HostDeck bleiben im Ordner /var/lib/hostdeck)')),
+      el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
+        el('button', { type: 'button', class: 'btn btn-p', onclick: () => done(true) }, ic('unlink', 16), 'Entkoppeln'))]);
+    if (!ok) { core.rerender(); return; }
+    if (await vbPost('/api/server/entkoppeln', { name: x.name, entfernen: remove }) && location.hash !== '#/server') location.hash = '#/server';
+  }
+  function vbLoad(v, total) {
+    if (v == null || !(total > 0)) return el('span', { class: 'ls-mut' }, '–');
+    const p = Math.max(0, Math.min(100, v / total * 100));
+    const bar = el('span', { class: 'ls-bar', 'aria-hidden': 'true' }, el('i', { class: p >= 95 ? 'err' : p >= 85 ? 'warn' : '' }));
+    bar.firstChild.style.width = p.toFixed(1) + '%';
+    return el('span', { class: 'ls-load' }, bar, el('span', { class: 'n' }, pctText(p, 0)));
+  }
+  function vbSub(k) {
+    return [k.system, k.kerne ? plural(k.kerne, 'Kern', 'Kerne') : '', k.ram_gesamt ? size(k.ram_gesamt) : ''].filter(Boolean).join(' · ');
+  }
+  // Ein Zeilenmenü wie bei den Projekten (gleiches Öffnen und Schließen).
+  function vbMenu(x, self) {
+    const key = 'srv:' + x.name;
+    const id = 'vm-' + x.name;
+    const open = ui.pmenu === key;
+    const close = focus => { ui.pmenu = ''; core.rerender(); if (focus) { const b = document.querySelector('[data-fid="vm-b-' + x.name + '"]'); if (b) b.focus(); } };
+    const btn = el('button', { type: 'button', class: 'ls-ibtn ls-rbtn', 'data-fid': 'vm-b-' + x.name, 'aria-label': 'Weitere Aktionen für ' + x.name, 'aria-haspopup': 'menu', 'aria-expanded': String(open), 'aria-controls': open ? id : null,
+      onclick: e => { e.stopPropagation(); ui.pmenu = open ? '' : key; core.rerender(); if (!open) { const f = document.querySelector('#' + CSS.escape(id) + ' [role="menuitem"]'); if (f) f.focus({ preventScroll: true }); } } }, ic('dots', 18));
+    if (!open) return el('div', { class: 'ls-rmenu-w' }, btn);
+    const go = (href, icon, label) => el('a', { class: 'mi', role: 'menuitem', tabindex: '-1', href, onclick: () => { ui.pmenu = ''; } }, ic(icon, 17), el('span', {}, label));
+    const act = (icon, label, fn) => el('button', { type: 'button', class: 'mi', role: 'menuitem', tabindex: '-1', disabled: !!vb.act, onclick: e => { e.stopPropagation(); ui.pmenu = ''; fn(); } }, ic(icon, 17), el('span', {}, label));
+    const href = '#/server/' + encodeURIComponent(x.name);
+    const old = !self && vbVersion(x) && vbVersion(x) !== (vb.rep.stand || {}).version;
+    const items = [go(href, 'right', 'Öffnen'), go(href + '/backup-passwort', 'lock', 'Backup-Passwort …')];
+    if (!self) {
+      items.push(act('refresh', 'Erneut verbinden', () => vbRecheck(x.name)));
+      if (old) items.push(act('updates', 'Update einspielen', () => vbUpdate(x.name)));
+      items.push(act('unlink', 'Entkoppeln …', () => vbUnpair(x)));
+    }
+    const menu = el('div', { class: 'menu ls-rmenu', role: 'menu', id, 'aria-label': 'Aktionen für ' + x.name, onkeydown: e => core.menuKeys(e, () => close(true)), onclick: e => e.stopPropagation() }, items);
+    requestAnimationFrame(() => {
+      if (!btn.isConnected) return;
+      const r = btn.getBoundingClientRect(), mh = menu.offsetHeight;
+      menu.style.position = 'fixed';
+      menu.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+      menu.style.top = (r.bottom + 6 + mh > window.innerHeight - 8 && r.top - 6 - mh > 8 ? r.top - 6 - mh : r.bottom + 6) + 'px';
+    });
+    return el('div', { class: 'ls-rmenu-w' }, btn, menu);
+  }
+  function vbRow(x, self) {
+    const k = vbStand(x) || {};
+    const [cls, word] = self ? ['ok', 'verbunden'] : VB_ST[x.zustand] || ['idle', x.zustand || '?'];
+    const live = self || x.zustand === 'verbunden';
+    const href = '#/server/' + encodeURIComponent(x.name);
+    const ver = self ? k.version : vbVersion(x);
+    const same = self || ver === (vb.rep.stand || {}).version;
+    const sub = self ? 'dieser Server' : x.zustand === 'verbunden' ? (x.antwortzeit_ms ? 'über SSH, ' + x.antwortzeit_ms + ' ms' : 'über SSH')
+      : x.zustand_seit ? 'seit ' + when(x.zustand_seit) : '';
+    return el('tr', { class: 'click' + (live ? '' : ' vb-stale'), onclick: e => { if (!e.target.closest('a, button, .ls-rmenu-w')) location.hash = href; } },
+      el('td', { class: 'c-name' }, el('div', { class: 'nm' }, el('span', { class: 'ov-ic vb-ic' + (live ? ' c-v' : '') }, ic('server', 16)),
+        el('div', {}, el('a', { class: 'rowlink', href }, x.name), el('span', { class: 'sub' }, [self ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))))),
+      el('td', { class: 'c-st' }, st(cls, self ? 'dieser Server' : word), sub && !self ? el('span', { class: 'sub' }, sub) : null),
+      el('td', { class: 'c-cpu' }, live ? vbLoad(k.cpu, 100) : el('span', { class: 'ls-mut' }, '–')),
+      el('td', { class: 'c-mem' }, live ? vbLoad(k.ram, k.ram_gesamt) : el('span', { class: 'ls-mut' }, '–')),
+      el('td', { class: 'c-size' }, vbLoad(k.platte, k.platte_gesamt)),
+      el('td', { class: 'r c-proj' }, k.projekte != null ? String(k.projekte) : '–'),
+      el('td', { class: 'r c-ver' }, ver ? el('span', { class: 'tag ' + (same ? 't-ok' : 't-open'), title: same ? null : 'Der Hauptserver hat ' + (vb.rep.stand || {}).version }, ver) : '–'),
+      el('td', { class: 'c-act r' }, vbMenu(x, self)));
+  }
+  const VB_TEXT = {
+    name: 'Kopplung',
+    cancelled: 'Unten steht, wie weit sie kam. Ein neuer Versuch mit demselben Namen macht dort weiter.',
+    done: () => {
+      const n = (vb.rep && vb.rep.auftrag_server) || 'Der Server';
+      return [n + ' ist gekoppelt.', 'Er steht jetzt in der Liste. Notiere als Nächstes sein Backup-Passwort: Öffne ' + n + ' und nimm „Backup-Passwort anzeigen“.'];
+    },
+    blocked: has => has ? 'Die Prüfung hat das gefunden:' : 'Unten steht, was die Prüfung gefunden hat.',
+    failedHead: () => 'Kopplung nicht geklappt. ',
+    failed: has => has ? 'Das ging schief:' : 'Unten steht, was schiefging.',
+    stopAsk: 'Kopplung abbrechen? Was am neuen Server schon eingerichtet ist, bleibt; ein neuer Versuch macht dort weiter.',
+    stopping: 'Wird abgebrochen.',
+  };
+  function vbJob() {
+    const job = vb.rep && vb.rep.auftrag;
+    if (!job) return null;
+    const n = vb.rep.auftrag_server;
+    const done = !job.laeuft && job.code === 0 && !job.abgebrochen;
+    return sec(job.laeuft ? 'Kopplung mit ' + n : 'Letzte Kopplung: ' + n, [jobView(job, vb, VB_TEXT),
+      done && n ? el('div', { class: 'ls-row-end' }, el('span', {}, ''), link('#/server/' + encodeURIComponent(n) + '/backup-passwort', 'Backup-Passwort von ' + n, 'btn btn-sm btn-p', 'lock')) : null],
+    { cls: 'c12', sub: job.laeuft ? 'aktualisiert sich von selbst' : 'seit dem letzten Start des Dienstes' });
+  }
+  function vbBlocked() {
+    const sv = core.svc() || {};
+    if (sv.kopie) return 'Auf der Probe-Kopie koppelst du keine Server.';
+    if (sv.abgeloest) return 'Dieser Server ist abgelöst. Server koppelst du im Leitstand des neuen.';
+    return '';
+  }
+  function vbMsg() {
+    return [vb.actErr ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vb.actErr)) : null,
+      vb.actOk ? el('p', { class: 'ls-note', role: 'status' }, ic('check', 16), el('span', {}, vb.actOk)) : null];
+  }
+  // Seite auf einem Nebenserver (Notausgang): nur, wem er gehört.
+  function vbNeben(r) {
+    const n = r.nebenserver;
+    return [head({ i: 'server', k: 'Server', h: n.offen ? ['Kopplung mit ', em('acc', n.hauptserver), ' wartet auf die Bestätigung im Leitstand von ' + n.hauptserver + '.'] : ['Dieser Server ist ', em('ok', 'Nebenserver'), ' von ' + n.hauptserver + '.'] }),
+      el('div', { class: 'ls-grid eq' },
+        sec('Gekoppelt', el('div', { class: 'ls-stack sm' },
+          el('div', { class: 'ls-kvs' },
+            el('div', { class: 'ls-kv' }, el('span', {}, 'Hauptserver'), el('span', {}, n.hauptserver)),
+            n.name ? el('div', { class: 'ls-kv' }, el('span', {}, 'Name dort'), el('span', {}, n.name)) : null,
+            el('div', { class: 'ls-kv' }, el('span', {}, 'Seit'), el('span', {}, when(n.seit)))),
+          el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'Bedient wird dieser Server im Leitstand von ' + n.hauptserver + '. Hier am Notausgang siehst du nur ihn selbst; seine Weboberfläche wird nie von außen freigeschaltet. Entkoppeln geht dort unter Server oder hier am Server: ', el('code', {}, 'sudo hostdeck entkoppeln'), '.'))), { cls: 'c6' }),
+        sec('Backup-Passwort', bpBox(''), { cls: 'c6' }))];
+  }
+  function pageServer(m, key) {
+    const r = vbRep();
+    if (!vb.timer2) vbTick();
+    if (!r) return [head({ i: 'server', k: 'Server', h: vb.error || 'Lädt …' })];
+    if (r.nebenserver) return vbNeben(r);
+    if (key === '+') return vbNew();
+    if (key) {
+      const [name, part] = key.split('/');
+      return vbDetail(name, part);
+    }
+    const list = r.server || [];
+    const self = { name: vbSelf(), stand: r.stand };
+    const down = list.filter(x => x.zustand === 'nicht-erreichbar' || x.zustand === 'abgelehnt');
+    const up = list.filter(x => x.zustand === 'verbunden');
+    const proj = [self, ...list].reduce((n, x) => n + ((vbStand(x) || {}).projekte || 0), 0);
+    const why = vbBlocked();
+    const h = !list.length ? ['Nur ', em('acc', 'dieser Server'), '. Weitere koppelst du mit „Server hinzufügen“.']
+      : down.length ? [plural(list.length + 1, 'Server', 'Server') + ' gekoppelt. ', em('err', down.map(x => x.name).join(', ')), down.length === 1 ? ' antwortet nicht.' : ' antworten nicht.']
+        : [plural(list.length + 1, 'Server', 'Server') + ', ', em('ok', up.length === list.length ? 'alle verbunden' : plural(up.length, 'Nebenserver', 'Nebenserver') + ' verbunden'), '.'];
+    const first = down[0];
+    return [head({ i: 'server', k: 'Server · live', h,
+      p: 'Der Hauptserver (dieser) hält zu jedem Nebenserver eine SSH-Verbindung mit einem eigenen, eng begrenzten Schlüssel. Jeder Server misst und warnt weiter selbst, auch wenn dieser hier ausfällt. Koppeln, Entkoppeln und Updates stehen im Protokoll und gehen als Mitteilung hinaus.',
+      a: why ? el('span', { class: 'ls-mut' }, why) : link('#/server/+', 'Server hinzufügen', 'btn btn-sm btn-p', 'server') }),
+    el('div', { class: 'ls-kpis' },
+      kpi({ l: 'Server', v: String(list.length + 1), s: list.length ? '1 Hauptserver, ' + plural(list.length, 'Nebenserver', 'Nebenserver') : 'nur dieser', spark: false }),
+      kpi({ l: 'Verbunden', v: String(up.length), s: up.map(x => x.name).join(', ') || (list.length ? 'keiner' : 'noch keine Nebenserver'), spark: false }),
+      kpi({ l: 'Nicht erreichbar', v: String(down.length), kind: down.length ? 'err' : '', s: down.map(x => x.name + (x.zustand_seit ? ', seit ' + when(x.zustand_seit) : '')).join(' · ') || 'keiner', spark: false }),
+      kpi({ l: 'Projekte', v: String(proj), s: list.length ? 'auf allen Servern' : 'auf diesem Server', spark: false })),
+    first ? el('section', { class: 'ov-alert err vb-alert', 'aria-labelledby': 'vb-al-h' },
+      el('p', { class: 'ov-eyb' }, el('span', { class: 'ov-ic2' }, ic('bang', 18)), el('span', {}, 'Gestört'), down.length > 1 ? el('span', { class: 'n' }, '1 von ' + down.length) : null),
+      el('h2', { id: 'vb-al-h' }, first.zustand === 'abgelehnt' ? first.name + ' lehnt die Verbindung ab' : first.name + ' antwortet nicht'),
+      el('p', {}, (first.fehler ? first.fehler + '. ' : '') + (first.zustand_seit ? 'Seit ' + when(first.zustand_seit) + '. ' : '') + first.name + ' misst und warnt weiter selbst; hier fehlen seine Werte' + (first.stand_von ? ' (letzter Stand ' + when(first.stand_von) + ')' : '') + ', bis er wieder antwortet.'),
+      el('div', { class: 'fx' }, el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-re', disabled: !!vb.act, onclick: () => vbRecheck(first.name) }, ic('refresh', 16), vb.act ? 'Verbindet …' : 'Erneut verbinden'),
+        link('#/server/' + encodeURIComponent(first.name), 'Einzelheiten', 'btn'))) : null,
+    ...vbMsg(),
+    vbJob(),
+    (r.offen || []).length ? sec('Wartet auf den Befehl', el('ul', { class: 'vb-offers' }, r.offen.map(o => el('li', {},
+      el('span', {}, el('b', {}, o.name), ' · ' + o.adresse + (o.port && o.port !== 22 ? ':' + o.port : '') + ' · Befehl gilt bis ' + when(o.gilt_bis)),
+      el('span', { class: 'acts' },
+        el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'vb-go-' + o.name, disabled: vb.watching || !!vb.busy, onclick: () => startJob(vb, false, { name: o.name }, 'Verbinden', 'verbinden') }, 'Verbinden'),
+        el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'vb-drop-' + o.name, disabled: !!vb.act, onclick: () => vbPost('/api/server/verwerfen', { name: o.name }, 'Befehl für ' + o.name + ' verworfen.') }, 'Verwerfen'))))),
+    { cls: 'c12', sub: 'Erst den Befehl auf dem neuen Server ausführen, dann Verbinden' }) : null,
+    sec('', el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t ls-pt vb-t' },
+      el('caption', { class: 'sr' }, 'Gekoppelte Server'),
+      el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'c-name' }, 'Server'), el('th', { scope: 'col', class: 'c-st' }, 'Verbindung'), el('th', { scope: 'col', class: 'c-cpu' }, 'Prozessor'),
+        el('th', { scope: 'col', class: 'c-mem' }, 'Arbeitsspeicher'), el('th', { scope: 'col', class: 'c-size' }, 'Platte'), el('th', { scope: 'col', class: 'r' }, 'Projekte'), el('th', { scope: 'col', class: 'r' }, 'HostDeck'),
+        el('th', { scope: 'col', class: 'c-act' }, el('span', { class: 'sr' }, 'Aktionen')))),
+      el('tbody', {}, vbRow(self, true), list.map(x => vbRow(x, false))))), { cls: 'flush' })].filter(Boolean);
+  }
+  // Server hinzufügen: mit Passwort (Normalfall) oder mit Befehl, wenn der
+  // Server keine Anmeldung per Passwort zulässt.
+  function vbNew() {
+    if (!vb.form) vb.form = { name: '', adresse: '', port: '', benutzer: '' };
+    const f = vb.form;
+    const run = vb.watching;
+    const why = vbBlocked();
+    const set = k => e => { f[k] = e.target.value; if (vb.check) { vb.check = ''; core.rerender(); } };
+    const bad = k => vb.check === k;
+    const fld = (id, label, attrs, help, err) => el('div', { class: 'gt-fld ' + id }, el('label', { for: 'vb-' + id }, label),
+      el('input', Object.assign({ class: 'fld mono', id: 'vb-' + id, 'data-fid': 'vb-' + id, type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', disabled: run,
+        'aria-invalid': bad(id) ? 'true' : null, 'aria-describedby': [help ? 'vb-' + id + '-h' : '', bad(id) ? 'vb-' + id + '-e' : ''].filter(Boolean).join(' ') || null }, attrs)),
+      help ? el('p', { class: 'zg-help', id: 'vb-' + id + '-h' }, help) : null,
+      bad(id) ? el('p', { class: 'gt-err', id: 'vb-' + id + '-e', role: 'alert' }, ic('warn', 16), el('span', {}, err)) : null);
+    const common = [
+      fld('name', 'Name', { value: f.name, placeholder: 'power', maxlength: 32, oninput: set('name') }, 'Wie der Server im Leitstand heißt: Kleinbuchstaben, Ziffern und Bindestriche.', 'Bitte einen Namen aus Kleinbuchstaben, Ziffern und Bindestrichen, etwa power.'),
+      fld('adresse', 'Adresse', { value: f.adresse, inputmode: 'url', placeholder: '203.0.113.20', oninput: set('adresse') }, null, 'Bitte die Adresse eingeben, wie in der Mail deines Anbieters.'),
+      fld('port', 'SSH-Port', { value: f.port, inputmode: 'numeric', placeholder: '22', maxlength: 5, oninput: set('port') }),
+    ];
+    const check = () => {
+      if (!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(f.name.trim())) vb.check = 'name';
+      else if (!f.adresse.trim()) vb.check = 'adresse';
+      else if (vb.mode === 'passwort' && !vb.pw) vb.check = 'pw';
+      else return true;
+      core.rerender();
+      return false;
+    };
+    const body = () => ({ name: f.name.trim(), adresse: f.adresse.trim(), port: Number(f.port) || 0 });
+    const pair = async () => {
+      if (!check()) return;
+      const pw = vb.pw;
+      vb.pw = '';
+      await startJob(vb, false, Object.assign(body(), { benutzer: f.benutzer.trim(), passwort: pw }), 'Kopplung', 'koppeln');
+    };
+    const makeCmd = async () => {
+      if (!check()) return;
+      vb.cmdBusy = true;
+      vb.cmdErr = '';
+      core.rerender();
+      const a = await core.call('/api/server/befehl', body());
+      vb.cmdBusy = false;
+      if (a.ok) { vb.cmd = Object.assign({ name: body().name }, a.data); core.announce('Befehl erzeugt'); loadServers(); } else if (!(a.data && a.data.abgebrochen)) vb.cmdErr = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').';
+      core.rerender();
+    };
+    const pwIn = el('input', {
+      class: 'fld', id: 'vb-pw', 'data-fid': 'vb-pw', type: vb.show ? 'text' : 'password', name: 'hostdeck-ziel-zugang', autocomplete: 'off', 'data-lpignore': 'true',
+      spellcheck: 'false', autocapitalize: 'off', value: vb.pw, disabled: run, 'aria-invalid': bad('pw') ? 'true' : null, 'aria-describedby': 'vb-pw-h' + (bad('pw') ? ' vb-pw-e' : ''),
+      oninput: e => { vb.pw = e.target.value; if (vb.check) { vb.check = ''; core.rerender(); } },
+    });
+    const seg = el('div', { class: 'ls-seg', role: 'group', 'aria-label': 'Wie koppeln' }, [['passwort', 'Mit Passwort'], ['befehl', 'Mit Befehl']].map(([id, t]) =>
+      el('button', { type: 'button', 'data-fid': 'vb-mode-' + id, 'aria-pressed': String(vb.mode === id), disabled: run, onclick: () => { vb.mode = id; vb.check = ''; core.rerender(); } }, t)));
+    const form = vb.mode === 'passwort'
+      ? el('form', { class: 'mv-form', novalidate: true, autocomplete: 'off', onsubmit: e => { e.preventDefault(); pair(); } }, ...common,
+        fld('user', 'Benutzer', { value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }),
+        el('div', { class: 'gt-fld pw' }, el('label', { for: 'vb-pw' }, 'Passwort des Servers'),
+          el('div', { class: 'gt-pw' }, pwIn, el('button', { type: 'button', class: 'gt-eye', 'aria-label': 'Passwort zeigen', 'aria-pressed': String(vb.show), 'aria-controls': 'vb-pw', 'data-fid': 'vb-eye', disabled: run, onclick: () => { vb.show = !vb.show; core.rerender(); } }, ic(vb.show ? 'eyeoff' : 'eye', 19))),
+          el('p', { class: 'zg-help', id: 'vb-pw-h' }, 'Nur für diese eine Anmeldung; HostDeck speichert es nirgends. Danach spricht dieser Server mit einem eigenen, eng begrenzten Schlüssel.'),
+          bad('pw') ? el('p', { class: 'gt-err', id: 'vb-pw-e', role: 'alert' }, ic('warn', 16), el('span', {}, 'Bitte das Passwort eingeben.')) : null),
+        el('button', { type: 'submit', hidden: true, tabindex: '-1', 'aria-hidden': 'true' }))
+      : el('form', { class: 'mv-form', novalidate: true, autocomplete: 'off', onsubmit: e => { e.preventDefault(); makeCmd(); } }, ...common, el('button', { type: 'submit', hidden: true, tabindex: '-1', 'aria-hidden': 'true' }));
+    const cmd = vb.mode === 'befehl' && vb.cmd ? el('div', { class: 'ls-stack sm vb-cmd' },
+      el('p', {}, el('b', {}, '1. '), 'Melde dich per SSH an ' + vb.cmd.name + ' an und führe diesen Befehl aus (als root oder mit sudo):'),
+      el('div', { class: 'vb-cmdline' }, el('code', { class: 'mono', 'data-fid': 'vb-cmd-t' }, vb.cmd.befehl), copyBtn(vb.cmd.befehl, 'Befehl')),
+      el('p', { class: 'ls-mut' }, 'Einmal-Code ' + vb.cmd.code + ', gilt bis ' + when(vb.cmd.gilt_bis) + '. Am Ende zeigt der Befehl die Fingerabdrücke des Servers; die vergleichst du gleich.'),
+      el('div', { class: 'ls-row-end' }, el('span', {}, el('b', {}, '2. '), 'Ist der Befehl durch, verbinde:'),
+        el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-connect', disabled: run || !!vb.busy, onclick: () => startJob(vb, false, { name: vb.cmd.name }, 'Verbinden', 'verbinden') }, ic('server', 18), vb.busy === 'verbinden' ? 'Startet …' : 'Verbinden'))) : null;
+    return [head({ i: 'server', k: 'Server hinzufügen', h: ['Koppeln macht ihn zum ', em('acc', 'Nebenserver'), ' dieses Servers.'],
+      p: el('ol', { class: 'ls-steps' },
+        el('li', {}, el('b', {}, 'Mit Passwort'), el('span', {}, 'HostDeck meldet sich einmal per SSH an, zeigt den Fingerabdruck, installiert HostDeck dort (ohne Weboberfläche) und hinterlegt einen eigenen Schlüssel, der nur „hostdeck gespraech“ darf.')),
+        el('li', {}, el('b', {}, 'Mit Befehl'), el('span', {}, 'wenn der Server keine Anmeldung per Passwort zulässt: Du führst dort einen Befehl mit Einmal-Code aus, dann verbindet sich dieser Server.')),
+        el('li', {}, el('b', {}, 'Danach'), el('span', {}, 'erscheint er hier mit Werten und Warnungen und meldet sich auch allein aufs Handy. Projekte, Container und Caddy dort bleiben, wie sie sind.'))) }),
+    el('div', { class: 'ls-grid eq' },
+      vbJob(),
+      sec('Neuer Server', el('div', { class: 'ls-stack sm' },
+        why ? el('div', { class: 'band b-warn', role: 'status' }, el('p', {}, why)) : null,
+        seg, form,
+        vb.error ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vb.error)) : null,
+        vb.cmdErr ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vb.cmdErr)) : null,
+        el('div', { class: 'ls-row-end' },
+          el('span', { class: 'ls-mut' }, run ? 'Eine Kopplung läuft gerade.' : vb.mode === 'passwort' ? 'Du bestätigst mit deinem Leitstand-Passwort.' : 'Der Befehl gilt 30 Minuten.'),
+          el('div', { class: 'acts' }, link('#/server', 'Zurück', 'btn'),
+            vb.mode === 'passwort'
+              ? el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-pair', disabled: !!why || run || !!vb.busy, onclick: pair }, ic('server', 18), vb.busy === 'koppeln' ? 'Startet …' : 'Koppeln')
+              : el('button', { type: 'button', class: vb.cmd ? 'btn' : 'btn btn-p', 'data-fid': 'vb-mkcmd', disabled: !!why || run || vb.cmdBusy, onclick: makeCmd }, ic('doc', 18), vb.cmdBusy ? 'Erzeugt …' : vb.cmd ? 'Neuen Befehl erzeugen' : 'Befehl erzeugen'))),
+        cmd), { cls: 'c12' }))];
+  }
+  // Ein Server im Einzelnen: Verbindung, letzte Werte, Warnungen, Version,
+  // Backup-Passwort, Entkoppeln.
+  function vbDetail(name, part) {
+    const r = vb.rep;
+    const self = name === vbSelf();
+    const x = self ? { name, stand: r.stand } : (r.server || []).find(s => s.name === name);
+    if (!x) return [head({ i: 'server', k: 'Server', h: 'Einen Server „' + name + '“ gibt es hier nicht (mehr).', a: link('#/server', 'Alle Server', 'btn btn-sm') })];
+    const k = vbStand(x) || {};
+    const [cls, word] = self ? ['ok', 'dieser Server'] : VB_ST[x.zustand] || ['idle', x.zustand];
+    const live = self || x.zustand === 'verbunden';
+    const upd = !self && x.zustand === 'update-noetig';
+    const mine = (r.stand || {}).version;
+    const ver = self ? k.version : vbVersion(x);
+    const arch = self ? k.arch : (x.hallo && x.hallo.arch) || x.arch || k.arch;
+    const old = !self && ver && ver !== mine;
+    const stale = !live && x.stand_von ? 'Stand ' + when(x.stand_von) : '';
+    const h = self ? ['Hauptserver, ', em('ok', 'dieser Server'), '.']
+      : x.zustand === 'verbunden' ? ['Nebenserver, ', em('ok', 'verbunden'), x.antwortzeit_ms ? ', Antwort in ' + x.antwortzeit_ms + ' ms.' : '.']
+        : ['Nebenserver, ', em(cls, word), x.zustand_seit ? ' seit ' + when(x.zustand_seit) : '', stale ? '; die Werte sind vom ' + stale.replace('Stand ', '') + '.' : '.'];
+    const warns = k.warnungen || [];
+    const kp = [
+      kpi({ l: 'Prozessor', v: live && k.cpu != null ? cpuText(k.cpu).replace(' %', '') : '–', u: live && k.cpu != null ? '%' : '', s: k.kerne ? plural(k.kerne, 'Kern', 'Kerne') : ' ', spark: false }),
+      kpi({ l: 'Arbeitsspeicher', v: live && k.ram_gesamt ? pctText(k.ram / k.ram_gesamt * 100, 0).replace(' %', '') : '–', u: live && k.ram_gesamt ? '%' : '', s: k.ram_gesamt ? size(k.ram) + ' von ' + size(k.ram_gesamt) : ' ', spark: false }),
+      kpi({ l: 'Platte', v: k.platte_gesamt ? pctText(k.platte / k.platte_gesamt * 100, 0).replace(' %', '') : '–', u: k.platte_gesamt ? '%' : '', s: k.platte_gesamt ? size(k.platte_gesamt - k.platte) + ' frei' + (stale ? ' · ' + stale : '') : ' ', spark: false }),
+      kpi({ l: 'Projekte', v: k.projekte != null ? String(k.projekte) : '–', s: k.container != null ? k.laufen + ' von ' + plural(k.container, 'Container', 'Containern') + ' laufen' : ' ', spark: false }),
+    ];
+    const conn = self ? null : sec('Verbindung', el('div', { class: 'ls-stack sm' },
+      el('div', { class: 'ls-kvs' },
+        el('div', { class: 'ls-kv' }, el('span', {}, 'Zustand'), el('span', {}, st(cls, word), x.fehler ? ' ' + x.fehler : '')),
+        el('div', { class: 'ls-kv' }, el('span', {}, 'Adresse'), el('span', { class: 'mono' }, x.adresse + (x.port && x.port !== 22 ? ':' + x.port : ''))),
+        el('div', { class: 'ls-kv' }, el('span', {}, 'Gekoppelt'), el('span', {}, when(x.seit) + (VB_WAY[x.weg] ? ', ' + VB_WAY[x.weg] : ''))),
+        x.server_schluessel ? el('div', { class: 'ls-kv' }, el('span', {}, 'Server-Schlüssel'), el('span', { class: 'mono', title: x.server_schluessel }, (x.server_schluessel_art || '') + ' gemerkt')) : null),
+      el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Prüft die Verbindung sofort, statt auf den nächsten Versuch zu warten.'),
+        el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-re', disabled: !!vb.act, onclick: () => vbRecheck(x.name) }, ic('refresh', 17), vb.act === '/api/server/pruefen' ? 'Verbindet …' : 'Erneut verbinden'))), { cls: 'c6' });
+    const version = sec('HostDeck', el('div', { class: 'ls-stack sm' },
+      el('div', { class: 'ls-kvs' },
+        el('div', { class: 'ls-kv' }, el('span', {}, 'Version'), el('span', {}, ver || '–', old ? el('span', { class: 'tag t-open vb-tag' }, 'Hauptserver: ' + mine) : null)),
+        el('div', { class: 'ls-kv' }, el('span', {}, 'System'), el('span', {}, [k.system, arch].filter(Boolean).join(' · ') || '–'))),
+      self ? el('p', { class: 'ls-mut' }, 'Updates für diesen Server spielst du unter ', el('a', { href: '#/updates' }, 'Einstellungen › Updates'), ' ein. HostDeck hebt die Datei auf und reicht sie an Nebenserver gleicher Bauart weiter.')
+        : old || upd ? [el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, upd ? 'Bis zum Update gehen für ' + x.name + ' nur Update und Entkoppeln.' : x.name + ' prüft die Signatur selbst und hat einen Rückweg.'),
+          el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-upd', disabled: !!vb.act || !(live || upd), onclick: () => vbUpdate(x.name) }, ic('updates', 17), vb.act === '/api/server/update' ? 'Spielt ein …' : 'Update auf ' + mine)),
+        vbUpload(x.name, arch)]
+          : el('p', { class: 'ls-mut' }, 'Gleiche Version wie der Hauptserver.')), { cls: 'c6' });
+    const alerts = warns.length ? sec('Warnungen', el('ul', { class: 'vb-warns' }, warns.map(a => el('li', { class: a.stufe },
+      ic(a.stufe === 'err' ? 'bang' : 'warn', 16), el('span', {}, el('b', {}, a.titel), a.text ? el('span', {}, a.text) : null, el('small', {}, 'seit ' + when(a.seit)))))),
+    { cls: 'c6', sub: stale ? 'letzter Stand, ' + stale : x.name + ' meldet sie auch selbst' }) : null;
+    return [el('p', { class: 'vb-crumb' }, el('a', { href: '#/server' }, 'Server'), ic('right', 14), el('span', {}, name)),
+      head({ i: 'server', k: name + (stale ? ' · ' + stale : live ? ' · live' : ''), h }),
+      el('div', { class: 'ls-kpis' }, kp),
+      upd ? el('div', { class: 'band b-warn', role: 'status' }, el('p', {}, el('b', {}, 'Update nötig. '), (x.fehler || x.name + ' spricht eine andere Version des Gesprächs.') + ' Bis dahin zeigt der Leitstand für ' + x.name + ' keine Werte, und nur Update und Entkoppeln gehen.')) : null,
+      !self && (x.zustand === 'nicht-erreichbar' || x.zustand === 'abgelehnt') ? el('div', { class: 'band b-err', role: 'alert' }, el('p', {}, el('b', {}, x.zustand === 'abgelehnt' ? 'Verbindung abgelehnt. ' : 'Nicht erreichbar. '),
+        (x.fehler ? x.fehler + '. ' : '') + x.name + ' misst und warnt weiter selbst. ' + (x.stand_von ? 'Die Werte hier sind vom ' + when(x.stand_von) + '.' : 'Werte hat dieser Server von ' + x.name + ' noch keine.'))) : null,
+      ...vbMsg(),
+      el('div', { class: 'ls-grid eq' },
+        alerts, conn, version,
+        sec('Backup-Passwort', bpBox(self ? '' : x.name, part === 'backup-passwort'), { cls: 'c6', aria: 'Backup-Passwort von ' + name }),
+        self ? null : sec('Entkoppeln', el('div', { class: 'ls-row-end' },
+          el('span', { class: 'ls-mut' }, 'Nimmt den Schlüssel dieses Servers von ' + x.name + '; seine Projekte laufen weiter. Auf Wunsch entfernt HostDeck sich dort ganz.'),
+          el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-unpair', disabled: !!vb.act, onclick: () => vbUnpair(x) }, ic('unlink', 17), 'Entkoppeln …')), { cls: 'c6' }))].filter(Boolean);
+  }
+  // Update-Datei für einen Nebenserver anderer Bauart: geht über die
+  // Server-Wahl an ihn, er prüft die Signatur selbst.
+  const vu = { name: '', file: null, error: '', pct: 0, phase: 'idle' };
+  function vbUpload(name, arch) {
+    if (vu.name !== name) Object.assign(vu, { name, file: null, error: '', pct: 0, phase: 'idle' });
+    const pick = file => {
+      vu.file = file || null;
+      vu.error = '';
+      vu.phase = 'idle';
+      if (file && !/\.hdu$/i.test(file.name)) vu.error = 'Das ist keine Update-Datei von HostDeck. Gesucht ist eine Datei, die auf .hdu endet.';
+      else if (file && file.size > MAX_UPDATE) vu.error = 'Die Datei ist zu groß für ein Update von HostDeck.';
+      else if (file && arch && archOf(file.name) && archOf(file.name) !== arch) vu.error = 'Diese Datei ist für „' + archOf(file.name) + '“, ' + name + ' braucht „' + arch + '“.';
+      core.rerender();
+    };
+    const send = () => {
+      vu.phase = 'sending';
+      vu.pct = 0;
+      core.rerender();
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/update?server=' + encodeURIComponent(name));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.addEventListener('progress', e => {
+        if (!e.lengthComputable) return;
+        vu.pct = Math.min(100, Math.floor(e.loaded / e.total * 100));
+        const t = document.getElementById('vu-pct');
+        if (t) t.textContent = vu.pct + ' %';
+      });
+      xhr.addEventListener('load', async () => {
+        let d = {};
+        try { d = JSON.parse(xhr.responseText) || {}; } catch (e) { d = {}; }
+        if (xhr.status === 202) {
+          Object.assign(vu, { phase: 'done', file: null });
+          vb.actOk = name + ' hat die Signatur geprüft und spielt Version ' + (d.version || '') + ' ein. In einer Minute steht hier die neue Version.';
+          core.announce(vb.actOk);
+          jr.stale = true;
+          setTimeout(loadServers, 20000);
+          core.rerender();
+          return;
+        }
+        vu.phase = 'idle';
+        if (xhr.status === 403 && d.bestaetigen) { core.rerender(); if (await confirmStep('/api/update')) send(); return; }
+        vu.error = d.error || 'Das Update ging nicht (Fehler ' + xhr.status + '). Nichts wurde eingespielt.';
+        core.rerender();
+      });
+      xhr.addEventListener('error', () => { vu.phase = 'idle'; vu.error = 'Die Verbindung brach beim Hochladen ab. Nichts wurde eingespielt.'; core.rerender(); });
+      xhr.send(vu.file);
+    };
+    const busy = vu.phase === 'sending';
+    return el('details', { class: 'ls-more vb-up', open: vu.file || vu.error ? true : null },
+      el('summary', { 'data-fid': 'vu-sum' }, 'Update-Datei für ' + name + ' hochladen'),
+      el('div', { class: 'ls-stack sm' },
+        el('p', { class: 'ls-mut' }, 'Weiterreichen geht nur mit einer Update-Datei, die dieser Server selbst eingespielt hat und die zur Bauart von ' + name + ' passt. Sonst lade sie hier hoch: die .hdu-Datei mit „' + (arch || '…') + '“ im Namen von der Release-Seite.'),
+        el('div', { class: 'ls-row-end' },
+          el('input', { type: 'file', accept: '.hdu', 'data-fid': 'vu-file', disabled: busy, 'aria-label': 'Update-Datei für ' + name, onchange: e => pick(e.target.files[0]) }),
+          el('button', { type: 'button', class: 'btn', 'data-fid': 'vu-send', disabled: busy || !vu.file || !!vu.error, onclick: async () => {
+            const s = await core.call('/api/sitzung', null, true);
+            if (s.ok && !s.data.bestaetigt && !(await confirmStep('/api/update'))) return;
+            send();
+          } }, ic('upload', 17), busy ? el('span', { id: 'vu-pct' }, vu.pct + ' %') : 'Hochladen und einspielen')),
+        vu.error ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vu.error)) : null));
+  }
+
+  // ---------- Backup-Passwort im Leitstand (N1) ----------
+  // Nur nach frischer Eingabe des Leitstand-Passworts, bis zum Klick
+  // verdeckt, nach einer Minute wieder weg. Jedes Anzeigen steht im
+  // Protokoll des Servers und geht als Mitteilung hinaus.
+  const BP_SHOW = 60000;
+  const bp = {};
+  function bpState(name) { return bp[name] || (bp[name] = { pw: '', until: 0, timer: 0, busy: '', error: '', missing: false, unconfirmed: false, noted: false }); }
+  function bpPath(path, name) { return path + (name ? '?server=' + encodeURIComponent(name) : ''); }
+  function bpHide(name) {
+    const s = bpState(name);
+    clearTimeout(s.timer);
+    s.pw = '';
+    s.until = 0;
+    if (core.work()) core.rerender();
+  }
+  async function bpReveal(name, create) {
+    const s = bpState(name);
+    s.busy = 'zeigen';
+    s.error = '';
+    core.rerender();
+    const a = await core.call(bpPath('/api/backup/passwort', name), create ? { anlegen: true } : {});
+    s.busy = '';
+    if (a.ok) {
+      s.pw = a.data.passwort || '';
+      s.unconfirmed = !!a.data.unbestaetigt;
+      s.missing = false;
+      s.noted = false;
+      s.until = Date.now() + BP_SHOW;
+      clearTimeout(s.timer);
+      s.timer = setTimeout(() => bpHide(name), BP_SHOW);
+      jr.stale = true;
+      core.announce('Backup-Passwort wird eine Minute lang angezeigt');
+    } else if (a.data && a.data.fehlt) s.missing = true;
+    else if (!(a.data && a.data.abgebrochen)) s.error = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').';
+    core.rerender();
+  }
+  async function bpNoted(name) {
+    const s = bpState(name);
+    s.busy = 'notiert';
+    core.rerender();
+    const a = await core.call(bpPath('/api/backup/passwort/notiert', name), {});
+    s.busy = '';
+    if (a.ok) { s.unconfirmed = false; s.noted = true; jr.stale = true; core.announce('Als notiert bestätigt'); if (!name) loadBackup(); } else if (!(a.data && a.data.abgebrochen)) s.error = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').';
+    core.rerender();
+  }
+  // name: '' für diesen Server. focus: Seite kam über „Backup-Passwort …“.
+  function bpBox(name, focus) {
+    const s = bpState(name);
+    const who = name || 'diesem Server';
+    const link = gate.sess && gate.sess.weg && gate.sess.weg !== 'Passwort';
+    const shown = !!s.pw;
+    const copy = el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'bp-copy-' + name, onclick: async e => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(s.pw); b.classList.add('is-done'); core.announce('Backup-Passwort kopiert'); setTimeout(() => b.classList.remove('is-done'), 1500); } catch (x) { core.announce('Kopieren ging nicht; bitte von Hand markieren.'); }
+    } }, ic('copy', 15), 'Kopieren');
+    const box = el('div', { class: 'ls-stack sm' + (focus ? ' bp-focus' : ''), id: 'bp-' + (name || 'hier') },
+      el('p', { class: 'ls-mut' }, 'Es öffnet jedes Backup von ' + who + ', auch heruntergeladene und ältere. ' + (link ? 'Am Notausgang genügt deine Anmeldung per Link; sonst fragt HostDeck nach deinem Leitstand-Passwort.' : 'Anzeigen geht nur mit deinem Leitstand-Passwort.') + ' Jedes Anzeigen steht im Protokoll und geht als Mitteilung hinaus.'),
+      shown ? el('div', { class: 'bp-show' },
+        el('code', { class: 'mono bp-pw', 'data-fid': 'bp-pw-' + name, 'aria-label': 'Backup-Passwort' }, s.pw),
+        el('div', { class: 'acts' }, copy, el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'bp-hide-' + name, onclick: () => bpHide(name) }, ic('eyeoff', 15), 'Verbergen')),
+        el('p', { class: 'ls-mut' }, 'Verschwindet um ' + new Date(s.until).toLocaleTimeString('de-DE') + ' Uhr von selbst. Speichere es in deinem Passwort-Manager.')) : null,
+      shown && s.unconfirmed ? el('div', { class: 'band b-warn band-row', role: 'status' }, el('p', {}, el('b', {}, 'Noch nicht als notiert bestätigt. '), 'Bis dahin startet auf ' + who + ' kein Backup.'),
+        el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'bp-noted-' + name, disabled: !!s.busy, onclick: () => bpNoted(name) }, ic('check', 15), s.busy === 'notiert' ? 'Speichert …' : 'Ich habe es notiert')) : null,
+      s.noted ? el('p', { class: 'ls-note', role: 'status' }, ic('check', 16), el('span', {}, 'Als notiert bestätigt.')) : null,
+      s.missing ? el('div', { class: 'band b-warn band-row', role: 'status' }, el('p', {}, 'Auf ' + who + ' gibt es noch kein Backup-Passwort.'),
+        el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'bp-make-' + name, disabled: !!s.busy, onclick: () => bpReveal(name, true) }, s.busy ? 'Legt an …' : 'Anlegen und anzeigen')) : null,
+      s.error ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, s.error)) : null,
+      shown || s.missing ? null : el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Am Server geht es auch: ', el('code', {}, 'sudo hostdeck backup-passwort --zeigen')),
+        el('button', { type: 'button', class: 'btn', 'data-fid': 'bp-show-' + name, disabled: !!s.busy, onclick: () => bpReveal(name, false) }, ic('eye', 17), s.busy ? 'Lädt …' : 'Backup-Passwort anzeigen …')));
+    if (focus) requestAnimationFrame(() => { const b = document.getElementById(box.id); if (b && !b.dataset.seen) { b.dataset.seen = '1'; b.scrollIntoView({ block: 'center' }); } });
+    return box;
+  }
+
   // ---------- Einstieg ----------
   function render(r) {
     const m = model();
@@ -9364,9 +9897,11 @@ window.hostdeckLeitstand = function (core) {
     else if (page === 'updates') nodes = pageUpdates();
     else if (page === 'zugang') nodes = pageZugang();
     else if (page === 'einstellungen') nodes = pageEinstellungen(m, r.key);
+    else if (page === 'server') nodes = pageServer(m, r.key);
     else nodes = pageLage(m, r.key);
     const pk = page === 'projekte' && r.key ? pvSplit(rowsAll(m), r.key) : null;
-    const title = pk ? pk.x.name + (pk.tab ? ' · ' + PV_TABS.find(t => t[0] === pk.tab)[1] : '') + ' · Projekte' : PAGES[page] || PAGES.lage;
+    const title = pk ? pk.x.name + (pk.tab ? ' · ' + PV_TABS.find(t => t[0] === pk.tab)[1] : '') + ' · Projekte'
+      : page === 'server' && r.key ? (r.key === '+' ? 'Server hinzufügen' : r.key.split('/')[0]) + ' · Server' : PAGES[page] || PAGES.lage;
     // Die Schublade gehört nicht in die Seite: app.js legt sie in #layer und
     // macht den Rest der Seite inert.
     // Unterseiten (Backup/Auswahl, Überwachung/Leistung): Reiter unter dem Kopf.

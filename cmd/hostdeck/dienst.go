@@ -46,6 +46,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/umzugstag"
 	"github.com/officialtaxz2/hostdeck/internal/update"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
 	"github.com/officialtaxz2/hostdeck/internal/zustand"
 )
@@ -270,6 +271,10 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return isCopy() != nil || (umzugstag.Store{Dir: filepath.Join(*data, ort.MoveDir)}).Done() != nil
 		},
 		Base: func() string {
+			if n := verbund.LoadNeben(*data); n != nil {
+				// Ein Nebenserver verlinkt in den Leitstand des Hauptservers.
+				return n.Base
+			}
 			if d.Access != nil {
 				if dom := d.Access.Domain(); dom != "" {
 					return "https://" + dom
@@ -331,6 +336,8 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		d.Access = p
 		recoverCaddy(ctx, p, d, stdout)
 	}
+	moves, _ := d.Moves.(*serverMoves)
+	withVerbund(ctx, d, *data, notify, moves, log)
 	go tidyBench(ctx, bench, d, stdout)
 	watchMove(ctx, d, *data, log)
 	fmt.Fprintf(stdout, "hostdeck dienst %s läuft (%s, Daten in %s)\n", version, *socket, *result)

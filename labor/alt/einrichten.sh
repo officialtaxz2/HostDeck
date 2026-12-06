@@ -12,7 +12,16 @@ mkdir -p $P
 wait_docker() { for i in $(seq 1 60); do docker info >/dev/null 2>&1 && return; sleep 1; done; echo "Docker startet nicht" >&2; exit 1; }
 wait_docker
 
-pull() { docker image inspect "$1" >/dev/null 2>&1 && return; for i in 1 2 3 4 5; do docker pull -q "$1" >/dev/null 2>&1 && return; sleep $((i * 3)); done; docker pull "$1"; }
+# ECR antwortet aus Cloud-Umgebungen manchmal mit „Data limit exceeded“; dann
+# kommt dasselbe offizielle Image vom Spiegel von Google und bekommt den Namen
+# von ECR, damit die Projekte unverändert bleiben.
+pull() {
+  docker image inspect "$1" >/dev/null 2>&1 && return
+  for i in 1 2 3; do docker pull -q "$1" >/dev/null 2>&1 && return; sleep $((i * 3)); done
+  local m=mirror.gcr.io/library/${1#"$R"/}
+  for i in 1 2 3; do docker pull -q "$m" >/dev/null 2>&1 && docker tag "$m" "$1" && return; sleep $((i * 3)); done
+  docker pull "$1"
+}
 for img in nginx:alpine postgres:17-alpine mariadb:lts busybox:1.37 alpine:3.22; do
   docker image inspect "$R/$img" >/dev/null 2>&1 || pull "$R/$img"
 done

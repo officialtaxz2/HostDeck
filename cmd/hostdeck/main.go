@@ -41,7 +41,7 @@ Auf dem Server als Dienst (empfohlen):
   sudo hostdeck passwort       Leitstand-Passwort festlegen oder ändern
   sudo hostdeck backup-passwort
                           Backup-Passwort festlegen oder zeigen (--zeigen);
-                          der Leitstand zeigt es nie an
+                          im Leitstand unter Backup nach erneuter Passworteingabe
   sudo hostdeck freischalten ADRESSE
                           Leitstand über Caddy von außen erreichbar machen,
                           etwa hostdeck.example.de (geht auch im Leitstand)
@@ -188,6 +188,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return webCmd(ctx, args[1:], stdout, stderr)
 	case "agent":
 		return agentCmd(ctx, os.Stdin, stdout)
+	case "gespraech":
+		return gespraechCmd(ctx, os.Stdin, os.Stdout, stderr)
+	case "nebenserver":
+		return nebenserverCmd(ctx, args[1:], stdout, stderr)
+	case "entkoppeln":
+		return entkoppelnCmd(ctx, args[1:], stdout, stderr)
 	case "intern-dump":
 		return internDumpCmd(ctx, args[1:], stdout, stderr)
 	case "intern-image":
