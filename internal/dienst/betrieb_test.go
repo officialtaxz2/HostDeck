@@ -198,3 +198,23 @@ type recheckLimits struct{ rechecks int }
 
 func (l *recheckLimits) SetLimits(ueberwachung.Limits) ([]string, error) { return nil, nil }
 func (l *recheckLimits) RecheckSites()                                   { l.rechecks++ }
+
+type fakeGroups struct{ fakeContainers }
+
+func (f *fakeGroups) List(context.Context) (betrieb.Snapshot, error) {
+	return betrieb.Snapshot{Groups: []betrieb.Group{{Key: "p:pensum", Name: "pensum", Total: 4, Running: 2, Jobs: 1, Created: 1}}}, nil
+}
+
+// Der Kurzstand nennt je Gruppe, wie viele Container laufen sollen: Danach
+// zeigt die Seite Projekte bei anderen Servern Starten und Stoppen.
+func TestKurzGruppenRelevant(t *testing.T) {
+	d := &Dienst{Containers: &fakeGroups{}}
+	gs := d.kurzGruppen()
+	if len(gs) != 1 || gs[0].Total != 4 || gs[0].Running != 2 || gs[0].Relevant != 2 {
+		t.Fatalf("Gruppen: %+v", gs)
+	}
+	b, _ := json.Marshal(KurzGruppe{})
+	if !strings.Contains(string(b), `"relevant":0`) {
+		t.Errorf("relevant fehlt bei 0: %s", b)
+	}
+}

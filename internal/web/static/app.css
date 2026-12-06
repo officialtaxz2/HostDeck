@@ -2842,6 +2842,13 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .vb-at { margin: 0; font-size: 12.5px; }
 .vb-here { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .vb-pt td .sub { display: block; font-size: 12.5px; color: var(--mut2); }
+.vb-pt td.vb-acts { width: 1%; white-space: nowrap; }
+.vb-acts-in { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+.vb-res { margin: 0; }
+.vb-lgdlg { width: min(880px, calc(100vw - 32px)); }
+.vb-lgpick:empty { display: none; }
+.vb-log { height: min(56vh, 30rem); min-height: 10rem; }
+@media (max-width: 720px) { .vb-pt td.vb-acts { white-space: normal; } .vb-acts-in { justify-content: flex-start; } }
 .vb-disks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .vb-disks li > button, .vb-disks li > div { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: var(--r-s); background: var(--sf); color: var(--ink); font: inherit; text-align: left; }
 .vb-disks li > button { cursor: pointer; }
