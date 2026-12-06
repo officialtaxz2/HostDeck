@@ -269,8 +269,10 @@ Prozessor, Arbeitsspeicher, Platte, Zahl der Projekte und Version; ein Klick zei
 Einzelnen, samt seiner Warnungen und seinem Backup-Passwort. Antwortet ein Nebenserver nicht, steht
 das oben und unter „Braucht dich“, mit den Werten seines letzten Stands.
 
-**Einen Server bedienen:** Oben in der Seitenleiste wählst du unter **Bedient**, welchen Server der
-Leitstand gerade bedient. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
+**Einen Server bedienen:** Ganz oben in der Seitenleiste steht der Server, den der Leitstand gerade
+bedient, mit Name und Rolle. Ein Klick darauf (oder Pfeil nach unten) öffnet die Liste aller Server;
+dort wechselst du, und **Server verwalten** führt zu Server. Bedienst du einen Nebenserver, ist der Kopf
+farbig abgesetzt. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
 stoppen und ihre Logs lesen, Backup und Auswahl (jeder Server sichert für sich, mit eigenem
 Backup-Passwort), Überwachung, Leistungstest, Tuning, Sicherheit, Speicherplatz und Grenzen gelten dann
 für ihn, und ein Band oben auf jeder Seite sagt es. Jeder Auftrag geht über den Hauptserver an den
@@ -282,7 +284,7 @@ es fließt durch die Verbindung über den Hauptserver.
 
 **Mitteilungen und Herzschlag:** Geräte und ntfy richtest du einmal am Hauptserver ein; jeder
 Nebenserver schickt seine Mitteilungen an dieselben Geräte. Den Herzschlag dagegen richtet jeder Server
-für sich ein, weil jeder eine eigene Adresse beim Dienst braucht: Wähle unter **Bedient** den
+für sich ein, weil jeder eine eigene Adresse beim Dienst braucht: Wähle oben in der Seitenleiste den
 Nebenserver und richte unter **Überwachung › Mitteilungen** (Weitere Wege) seinen Herzschlag ein. Sonst merkt niemand, wenn ein
 Nebenserver ganz ausfällt, während auch der Hauptserver weg ist.
 
@@ -296,6 +298,14 @@ Server bedienst. Das Protokoll zeigt die Einträge aller erreichbaren Server mit
 dem Namen des Servers und lässt sich nach Server filtern. Die Glocke und „Braucht dich“ sammeln die
 Warnungen aller Server. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
 Server.
+
+**Docker einrichten:** Antwortet auf einem Server Docker nicht (etwa weil es beim Koppeln keinen Weg ins
+Internet gab oder jemand den Dienst gestoppt hat), steht in seiner Spalte der Übersicht „Docker antwortet
+dort nicht.“ mit dem Knopf **Docker einrichten**; für den bedienten Server steht er auch unter
+Projekte. Nach einer Vorschau und dem Leitstand-Passwort startet HostDeck dort den Docker-Dienst oder
+installiert Docker samt Compose mit dem offiziellen Skript von get.docker.com; die Ausgabe läuft im
+Dialog mit, das Ergebnis steht im Protokoll. Projekte, Dateien und Einstellungen bleiben, wie sie sind.
+Ohne Docker mit Compose lassen sich keine Projekte auf den Server verschieben.
 
 **Projekte verschieben:** Jedes Compose-Projekt lässt sich von einem Server auf einen anderen
 verschieben, nur wenn du es anstößt: unter **Projekte** im Menü „…“ einer Zeile mit **Auf anderen Server
@@ -354,13 +364,16 @@ Ziffern, Bindestriche), Adresse, SSH-Port, Benutzer und Passwort des neuen Serve
 und mit dem Leitstand-Passwort bestätigen. HostDeck meldet sich einmal per SSH an, zeigt den
 Fingerabdruck des Servers zum Vergleich, bringt sich selbst dorthin (als Dienst, die Weboberfläche nur
 für den Notausgang), legt dort ein eigenes Backup-Passwort an und trägt einen eigenen Schlüssel des
-Hauptservers in `/root/.ssh/authorized_keys` ein. Das Passwort speichert es nirgends.
+Hauptservers in `/root/.ssh/authorized_keys` ein. Fehlt dort Docker (oder antwortet es nicht), richtet
+HostDeck es gleich mit ein: Einen gestoppten Docker-Dienst startet es, sonst installiert es Docker samt
+Compose mit dem offiziellen Skript von get.docker.com (ein bis drei Minuten, braucht Internet). Die
+Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
 Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;
 er installiert HostDeck mit Einmal-Code (gilt 30 Minuten) und zeigt am Ende die Fingerabdrücke des
-Servers. Danach **Verbinden**: Der Leitstand zeigt den Fingerabdruck, den er sieht, und du bestätigst,
-dass er unter den gezeigten ist. Erst dann gilt die Kopplung; bis dahin nimmt der Nebenserver keine
+Servers; Docker richtet er wie beim Koppeln mit Passwort mit ein. Danach **Verbinden**: Der Leitstand
+zeigt den Fingerabdruck, den er sieht, und du bestätigst, dass er unter den gezeigten ist. Erst dann gilt die Kopplung; bis dahin nimmt der Nebenserver keine
 Aufträge an.
 
 Der Schlüssel darf auf dem Nebenserver nur einen Befehl starten (`restrict,command="/usr/local/bin/hostdeck
@@ -542,7 +555,8 @@ dazu eine Verbindungskarte: welche Domain zu welchem Projekt und welchen Daten f
 **Speicherplatz**. Ohne Dienst stammen alle Zahlen aus der letzten Bestandsaufnahme und den
 Backup-Läufen; die Seite zeigt, von wann sie sind. Als Dienst (`hostdeck einrichten`) ist vieles live:
 Projekte mit Zustand und Last, eine eigene Seite je Projekt mit Logs, Verlauf, Prozessen und
-Konfiguration, Überwachung mit Diagrammen, Starten und Stoppen mit Vorschau. Strg+K sucht nach
+Konfiguration, Überwachung mit Diagrammen, Starten und Stoppen mit Vorschau. Die Lupe oben rechts
+(oder Strg+K) sucht nach
 Projekten, Domains und Seiten und kennt Befehle wie „Logs von …“ oder „Backup starten“.
 
 In der **Auswahl** (unter Backup) entscheidest du, was mitkommt. Beim ersten Öffnen stellt sie nur
