@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -182,7 +183,7 @@ func installCompose(ctx context.Context, w io.Writer) error {
 	}
 	for _, pkg := range []string{"docker-compose-plugin", "docker-compose-v2", "docker-compose"} {
 		out, err := exec.CommandContext(ctx, "apt-cache", "policy", pkg).Output()
-		if err != nil || !strings.Contains(string(out), "Candidate:") || strings.Contains(string(out), "Candidate: (none)") {
+		if err != nil || !composeCandidate(pkg, string(out)) {
 			continue
 		}
 		fmt.Fprintf(w, "    Paket %s\n", pkg)
@@ -216,4 +217,30 @@ func dockerFromDebian(osRelease, debianVersion string) bool {
 	}
 	v := strings.TrimSpace(debianVersion)
 	return id == "debian" && v != "" && (v[0] < '0' || v[0] > '9')
+}
+
+// composeCandidate sagt, ob apt-cache policy für pkg eine Fassung mit
+// Compose-Plugin anbietet. docker-compose vor 2 (Debian 12) ist das alte
+// Programm ohne Plugin.
+func composeCandidate(pkg, policy string) bool {
+	for _, l := range strings.Split(policy, "\n") {
+		v, ok := strings.CutPrefix(strings.TrimSpace(l), "Candidate:")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if v == "" || v == "(none)" {
+			return false
+		}
+		if pkg != "docker-compose" {
+			return true
+		}
+		if i := strings.Index(v, ":"); i >= 0 { // Epoche
+			v = v[i+1:]
+		}
+		major, _, _ := strings.Cut(v, ".")
+		n, err := strconv.Atoi(major)
+		return err == nil && n >= 2
+	}
+	return false
 }

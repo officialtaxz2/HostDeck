@@ -171,3 +171,25 @@ func TestDockerPlan(t *testing.T) {
 		}
 	}
 }
+
+// Debian 12 bietet docker-compose 1.29 ohne Plugin an; das zählt nicht.
+func TestComposeKandidat(t *testing.T) {
+	pol := func(v string) string {
+		return "docker-compose:\n  Installed: (none)\n  Candidate: " + v + "\n  Version table:\n"
+	}
+	for _, c := range []struct {
+		pkg, policy string
+		want        bool
+	}{
+		{"docker-compose", pol("1.29.2-3"), false},
+		{"docker-compose", pol("2.26.1-4"), true},
+		{"docker-compose", pol("1:2.40.3-1"), true},
+		{"docker-compose", pol("(none)"), false},
+		{"docker-compose-plugin", pol("5.8.1-1~debian.13~trixie"), true},
+		{"docker-compose-v2", "", false},
+	} {
+		if got := composeCandidate(c.pkg, c.policy); got != c.want {
+			t.Errorf("%s %q: %v", c.pkg, c.policy, got)
+		}
+	}
+}
