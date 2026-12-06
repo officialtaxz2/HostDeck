@@ -468,7 +468,7 @@ func Transport(client *ssh.Client) *http.Transport {
 					ch <- res{nil, err}
 					return
 				}
-				ch <- res{PipeConn(out, in, s.Close), nil}
+				ch <- res{PipeConn(out, noHalfClose{in}, s.Close), nil}
 			}()
 			select {
 			case r := <-ch:
@@ -842,6 +842,14 @@ func cleanForwarded(h http.Header) {
 	}
 	h.Set("Content-Disposition", disp)
 }
+
+// noHalfClose: Schließen der Verbindung schickt kein EOF (CloseWrite),
+// s.Close schließt den Kanal ganz. In x/crypto/ssh läuft CloseWrite ohne
+// Sperre und wettläuft mit einem Write, den der HTTP-Transport gerade
+// schreibt; Close des Kanals ist dagegen gesperrt.
+type noHalfClose struct{ io.Writer }
+
+func (noHalfClose) Close() error { return nil }
 
 // List liefert den Stand aller Server, nach Namen.
 func (v *Verbund) List() []Status {
