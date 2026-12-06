@@ -33,6 +33,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/umzugstag"
 	"github.com/officialtaxz2/hostdeck/internal/update"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/zustand"
 )
 
@@ -159,6 +160,21 @@ type Dienst struct {
 	// gerade bedient (etwa die Testadresse der Probe-Kopie); nil: keine.
 	TestAddresses func() []string
 
+	// Verbund führt auf dem Hauptserver die Nebenserver (Seite Server,
+	// Aufträge mit ?server=). nil: Dieser Server koppelt keine Server.
+	Verbund Servers
+	// Neben liefert die Markierung, wenn dieser Server ein Nebenserver
+	// ist; nil-Ergebnis: keiner. nil: nie.
+	Neben func() *verbund.Neben
+	// NebenSide tut auf dem Nebenserver, was der Hauptserver aufträgt.
+	NebenSide NebenSide
+	// Machine beschreibt diesen Rechner (Rechnerart, Name, Kennung,
+	// System) für Kurzstand und Hallo. nil: nur die Version.
+	Machine func() verbund.Hello
+	// Secret zeigt das Backup-Passwort im Leitstand (N1). nil: geht hier
+	// nicht.
+	Secret BackupSecret
+
 	lotseMu   sync.Mutex // lotse.json und der Abschluss
 	lookMu    sync.Mutex // darstellung.json
 	mu        sync.Mutex
@@ -174,6 +190,8 @@ type Dienst struct {
 	lrun      *backupRun // Leistungstest
 	lastBench string     // Kennung des zuletzt hier gestarteten Tests
 	trun      *backupRun // Tuning anwenden oder zurücknehmen
+	srun      *backupRun // Koppeln oder Verbinden eines Servers
+	sname     string     // sein Name
 	tcache    tuneCache  // zuletzt gelesener Status von tune.sh
 	treboot   *TuneReboot
 	tlock     *lauf.Lock // Sperre bis zum Neustart
@@ -444,6 +462,27 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/tuning/vorrang", d.session(true, d.handleTunePrio))
 		mux.HandleFunc("POST /api/tuning/neustart", d.session(true, d.handleTuneReboot))
 		mux.HandleFunc("POST /api/tuning/alter-server/verwerfen", d.session(false, d.handleTuneDropOld))
+	}
+	mux.HandleFunc("GET /api/kurzstand", d.session(false, d.handleKurzstand))
+	mux.HandleFunc("GET /api/server", d.session(false, d.handleServers))
+	if d.Verbund != nil {
+		mux.HandleFunc("POST /api/server/koppeln", d.session(true, d.handlePair))
+		mux.HandleFunc("POST /api/server/befehl", d.session(true, d.handlePairCommand))
+		mux.HandleFunc("POST /api/server/verbinden", d.session(true, d.handleConnect))
+		mux.HandleFunc("POST /api/server/verwerfen", d.session(false, d.handleDropOffer))
+		mux.HandleFunc("POST /api/server/antwort", d.session(false, d.handleServerAnswer))
+		mux.HandleFunc("POST /api/server/abbrechen", d.session(false, d.handleServerCancel))
+		mux.HandleFunc("POST /api/server/entkoppeln", d.session(true, d.handleUnpair))
+		mux.HandleFunc("POST /api/server/pruefen", d.session(false, d.handleRecheck))
+		mux.HandleFunc("POST /api/server/update", d.session(true, d.handleServerUpdate))
+	}
+	if d.NebenSide != nil {
+		mux.HandleFunc("POST "+verbund.InternalPrefix+"mitteilungen", d.session(false, d.fromLeitstand(d.handleAdopt)))
+		mux.HandleFunc("POST "+verbund.InternalPrefix+"entkoppeln", d.session(false, d.fromLeitstand(d.handleLeave)))
+	}
+	if d.Secret != nil {
+		mux.HandleFunc("POST /api/backup/passwort", d.guard(fresh, d.handleBackupSecret))
+		mux.HandleFunc("POST /api/backup/passwort/notiert", d.session(true, d.handleBackupSecretNoted))
 	}
 	mux.HandleFunc("POST /intern/anmelden", d.handleLogin)
 	mux.HandleFunc("POST /intern/link/einloesen", d.handleRedeem)

@@ -94,7 +94,61 @@ type serverMoves struct {
 	Restart func(ctx context.Context, w io.Writer) []string
 	Now     func() time.Time
 
+	// Target ist beim Koppeln der Name des Servers; leer: Probe-Umzug auf
+	// einen neuen Server. Nur für die Texte.
+	Target string
+
 	sent atomic.Int64 // Bytes aus dem Backup an den neuen Server, je Lauf
+}
+
+// Wörter für den anderen Server in Ausgaben und Fragen.
+func (m *serverMoves) dem() string {
+	if m.Target != "" {
+		return m.Target
+	}
+	return "dem neuen Server"
+}
+
+func (m *serverMoves) den() string {
+	if m.Target != "" {
+		return m.Target
+	}
+	return "den neuen Server"
+}
+
+func (m *serverMoves) der() string {
+	if m.Target != "" {
+		return m.Target
+	}
+	return "der neue Server"
+}
+
+func (m *serverMoves) label() string {
+	if m.Target != "" {
+		return m.Target
+	}
+	return "neuer Server"
+}
+
+func (m *serverMoves) yours() string {
+	if m.Target != "" {
+		return "dein Server " + m.Target
+	}
+	return "dein neuer Server"
+}
+
+func (m *serverMoves) what() string {
+	if m.Target != "" {
+		return "Koppeln"
+	}
+	return "Der Probe-Umzug"
+}
+
+func (m *serverMoves) otherArch() string {
+	if m.Target != "" {
+		return ". Koppel ihn mit dem Befehl (Koppeln mit Befehl)"
+	}
+	return ""
 }
 
 // counted zählt, was eine Antwort an Bytes schreibt.
@@ -484,10 +538,10 @@ func (m *serverMoves) connect(ctx context.Context, t dienst.MoveTarget, in backu
 	default:
 		fmt.Fprintf(w, "  %s meldet sich zum ersten Mal, Schlüssel %s\n", addr, fp)
 		ans, err := in.Ask(ctx, backup.Question{
-			Text: "Ist das dein neuer Server? Tippe ja:",
+			Text: "Ist das " + m.yours() + "? Tippe ja:",
 			Note: "Erste Verbindung zu " + addr + ". Der Server meldet sich mit dem Schlüssel " + fp + ". Zeigt dein Anbieter den Fingerabdruck an, vergleiche ihn; sonst reicht es, dass Adresse und Server stimmen. HostDeck merkt sich den Schlüssel und warnt, falls er sich später ändert.",
 			Choices: []backup.Choice{
-				{Label: "Ja, das ist mein neuer Server", Answer: "ja"},
+				{Label: "Ja, das ist " + strings.Replace(m.yours(), "dein", "mein", 1), Answer: "ja"},
 				{Label: "Abbrechen", Answer: "nein"},
 			},
 		})
@@ -634,7 +688,7 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 	deadline := func(what string) *time.Timer {
 		return time.AfterFunc(wait, func() {
 			late.Lock()
-			lateErr = fmt.Errorf("HostDeck auf dem neuen Server %s nicht innerhalb von %s; die Verbindung ist getrennt", what, wait)
+			lateErr = fmt.Errorf("HostDeck auf %s %s nicht innerhalb von %s; die Verbindung ist getrennt", m.dem(), what, wait)
 			late.Unlock()
 			client.Close()
 		})
@@ -675,7 +729,7 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 	if err != nil {
 		return restore.ExitBlocked, err
 	}
-	sess.Stderr = &prefixWriter{w: w, prefix: "  neuer Server: "}
+	sess.Stderr = &prefixWriter{w: w, prefix: "  " + m.label() + ": "}
 	timer := deadline("antwortet")
 	if err := sess.Start(remote.BootstrapCommand()); err != nil {
 		timer.Stop()
@@ -685,7 +739,7 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 	line, err := br.ReadString('\n')
 	timer.Stop()
 	if err != nil {
-		return restore.ExitBlocked, why(fmt.Errorf("HostDeck auf dem neuen Server meldet sich nicht (%v)", err))
+		return restore.ExitBlocked, why(fmt.Errorf("HostDeck auf %s meldet sich nicht (%v)", m.dem(), err))
 	}
 	hello, err := remote.ParseHello(strings.TrimSpace(line))
 	if err != nil {
@@ -696,15 +750,15 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 		ip = h
 	}
 	if job == nil { // weitere Gespräche im selben Lauf nennen ihn nicht noch einmal
-		fmt.Fprintf(w, "  ✓ neuer Server: %s, Adresse %s (%s)\n", hello.Hostname, ip, hello.Arch)
+		fmt.Fprintf(w, "  ✓ %s: %s, Adresse %s (%s)\n", m.label(), hello.Hostname, ip, hello.Arch)
 	}
 	if hello.MachineID != "" && hello.MachineID == m.machineID() {
-		return restore.ExitBlocked, fmt.Errorf("%s ist dieser Server selbst (gleiche Rechner-Kennung in /etc/machine-id). Der Probe-Umzug geht auf einen anderen Server", ip)
+		return restore.ExitBlocked, fmt.Errorf("%s ist dieser Server selbst (gleiche Rechner-Kennung in /etc/machine-id). %s geht nur mit einem anderen Server", ip, m.what())
 	}
 	var uploaded []byte
 	if hello.Version != version {
 		if hello.Arch != runtime.GOARCH {
-			return restore.ExitBlocked, fmt.Errorf("der neue Server hat einen %s-Prozessor, dieser einen %s-Prozessor; HostDeck kann sich nur auf gleiche Prozessoren selbst bringen", hello.Arch, runtime.GOARCH)
+			return restore.ExitBlocked, fmt.Errorf("%s hat einen %s-Prozessor, dieser einen %s-Prozessor; HostDeck kann sich nur auf gleiche Prozessoren selbst bringen%s", m.der(), hello.Arch, runtime.GOARCH, m.otherArch())
 		}
 		bin, err := m.exe()
 		if err != nil {
@@ -713,7 +767,7 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 		if !bytes.HasPrefix(bin, []byte("\x7fELF")) {
 			return restore.ExitBlocked, errors.New("die eigene Programmdatei ist kein Linux-Programm")
 		}
-		fmt.Fprintf(w, "  Kopiere HostDeck %s auf den neuen Server (dort bisher: %s) …\n", version, hello.Version)
+		fmt.Fprintf(w, "  Kopiere HostDeck %s auf %s (dort bisher: %s) …\n", version, m.den(), hello.Version)
 		if _, err := fmt.Fprintf(stdin, "BIN %d\n", len(bin)); err != nil {
 			return restore.ExitBlocked, why(err)
 		}
@@ -731,16 +785,16 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 		if ctx.Err() != nil {
 			return restore.ExitBlocked, ctx.Err()
 		}
-		return restore.ExitBlocked, why(errors.New("HostDeck auf dem neuen Server ließ sich nicht als root starten. Melde dich als root an oder richte sudo ohne Passwort ein"))
+		return restore.ExitBlocked, why(fmt.Errorf("HostDeck auf %s ließ sich nicht als root starten. Melde dich als root an oder richte sudo ohne Passwort ein", m.dem()))
 	}
 	f := strings.Fields(line)
 	if len(f) != 3 || f[0] != "HOSTDECK-AGENT" || f[1] != version {
-		return restore.ExitBlocked, fmt.Errorf("unerwartete Antwort von HostDeck auf dem neuen Server: %q", strings.TrimSpace(line))
+		return restore.ExitBlocked, fmt.Errorf("unerwartete Antwort von HostDeck auf %s: %q", m.dem(), strings.TrimSpace(line))
 	}
 	if uploaded != nil {
 		sum := sha256.Sum256(uploaded)
 		if f[2] != hex.EncodeToString(sum[:]) {
-			return restore.ExitBlocked, errors.New("die Programmdatei kam auf dem neuen Server verändert an")
+			return restore.ExitBlocked, fmt.Errorf("die Programmdatei kam auf %s verändert an", m.dem())
 		}
 	}
 	host, _ := os.Hostname()

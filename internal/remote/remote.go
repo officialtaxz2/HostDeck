@@ -90,6 +90,19 @@ type Config struct {
 	// Für ActionServer: die Punkte der Server-Ebene. Ohne
 	// Apply nur prüfen; dann stehen keine Inhalte darin.
 	Server *serverebene.Level `json:"server_ebene,omitempty"`
+	// Für ActionPair: mit welchem Hauptserver dieser Server gekoppelt wird.
+	Pair *Pair `json:"koppeln,omitempty"`
+}
+
+// Pair beschreibt das Koppeln als Nebenserver (Weg im Browser).
+type Pair struct {
+	Haupt string `json:"hauptserver"` // Name des Hauptservers
+	Name  string `json:"name"`        // Name dieses Servers dort
+	// Key ist der öffentliche Schlüssel des Hauptservers im Format von
+	// authorized_keys, ohne Optionen. Die Zeile mit restrict und festem
+	// Befehl baut der Nebenserver selbst.
+	Key  string `json:"schluessel"`
+	Base string `json:"leitstand,omitempty"` // https://… für Links in Mitteilungen
 }
 
 // Aktionen.
@@ -107,6 +120,8 @@ const (
 	// Server-Ebene: Zeitzone, Kernel, Aufgaben und Zugänge prüfen oder
 	// übernehmen.
 	ActionServer = "server-ebene"
+	// Als Nebenserver eines Hauptservers koppeln (Plan „Mehrere Server“).
+	ActionPair = "nebenserver-koppeln"
 )
 
 // bootstrap läuft auf dem Server in sh. Es legt ~/.hostdeck an, meldet Version

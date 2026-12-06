@@ -188,6 +188,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return webCmd(ctx, args[1:], stdout, stderr)
 	case "agent":
 		return agentCmd(ctx, os.Stdin, stdout)
+	case "gespraech":
+		return gespraechCmd(ctx, os.Stdin, os.Stdout, stderr)
+	case "nebenserver":
+		return nebenserverCmd(ctx, args[1:], stdout, stderr)
+	case "entkoppeln":
+		return entkoppelnCmd(ctx, args[1:], stdout, stderr)
 	case "intern-dump":
 		return internDumpCmd(ctx, args[1:], stdout, stderr)
 	case "intern-image":

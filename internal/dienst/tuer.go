@@ -261,10 +261,31 @@ func (d *Dienst) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Stufen der Anmeldung für einen Auftrag.
+const (
+	anyone  = iota // angemeldet
+	confirm        // dazu mit dem Passwort bestätigt (5 Minuten)
+	fresh          // dazu gerade eben bestätigt (FreshConfirm)
+)
+
 // session lässt nur angemeldete Anfragen der Website durch; confirm
 // verlangt zusätzlich eine frische Bestätigung mit dem Passwort.
-func (d *Dienst) session(confirm bool, next http.HandlerFunc) http.HandlerFunc {
+func (d *Dienst) session(confirmed bool, next http.HandlerFunc) http.HandlerFunc {
+	if confirmed {
+		return d.guard(confirm, next)
+	}
+	return d.guard(anyone, next)
+}
+
+// guard prüft die Anmeldung. Ein Auftrag mit ?server=NAME geht danach an
+// diesen Nebenserver; ein Auftrag des Hauptservers über das Gespräch ist
+// dort schon geprüft.
+func (d *Dienst) guard(level int, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if haupt, ok := d.leitstand(r); ok {
+			d.serveLeitstand(w, r, haupt, next)
+			return
+		}
 		info, err := d.Sessions.Check(r.Header.Get(web.SessionHeader), false)
 		if gate, _ := visitor(r); err == nil && info.Gate != gate {
 			// Eine Anmeldung gilt nur am Eingang, an dem sie entstand. Sonst
@@ -276,12 +297,32 @@ func (d *Dienst) session(confirm bool, next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Die Anmeldung ist abgelaufen. Bitte neu anmelden.", "anmelden": true})
 			return
 		}
-		if confirm && !d.Sessions.Confirmed(info) {
+		if level >= confirm && !d.Sessions.Confirmed(info) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Bitte bestätige diesen Schritt mit deinem Leitstand-Passwort.", "bestaetigen": true})
+			return
+		}
+		if level >= fresh && !d.freshlyConfirmed(info) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Bitte gib dafür dein Leitstand-Passwort noch einmal ein.", "bestaetigen": true, "frisch": true})
+			return
+		}
+		if d.forwardTo(w, r, level >= confirm) {
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, info)))
 	}
+}
+
+// freshlyConfirmed: Die Bestätigung ist höchstens FreshConfirm alt. Eine
+// Anmeldung per Einmal-Link am Notausgang gilt als bestätigt, solange sie
+// besteht (wie überall); dort hat nur root einen Link geholt.
+func (d *Dienst) freshlyConfirmed(info sitzung.Info) bool {
+	if info.Via == sitzung.ViaLink {
+		return true
+	}
+	if info.Confirmed.IsZero() {
+		return false
+	}
+	return info.Confirmed.Sub(d.now()) > d.Sessions.Confirm-FreshConfirm
 }
 
 func (d *Dienst) handleConfirm(w http.ResponseWriter, r *http.Request) {

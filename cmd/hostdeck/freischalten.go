@@ -24,6 +24,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 	"github.com/officialtaxz2/hostdeck/internal/outdir"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 )
 
 // Freischalten: Der Leitstand wird über Caddy unter einer eigenen Adresse
@@ -911,6 +912,10 @@ func freischaltenCmd(ctx context.Context, args []string, stdin io.Reader, stdout
 	in, err := systemInstaller(stdout)
 	if err != nil {
 		fmt.Fprintf(stderr, "Fehler: %v\n", err)
+		return 1
+	}
+	if !*back && verbund.LoadNeben(in.DataDir) != nil {
+		fmt.Fprintln(stderr, dienst.NebenNoAccess)
 		return 1
 	}
 	p := systemPublisher(in)

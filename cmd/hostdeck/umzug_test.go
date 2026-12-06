@@ -26,6 +26,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/remote"
 	"github.com/officialtaxz2/hostdeck/internal/restore"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 )
 
 // fakeTarget ist ein kleiner SSH-Server, der den neuen Server spielt: Er
@@ -55,6 +56,13 @@ type fakeTarget struct {
 	writeErr int // Status beim Versuch zu schreiben
 	forwards int // erbetene Weiterleitungen
 	err      error
+
+	// Koppeln als Nebenserver: der Schlüssel des Hauptservers, sobald
+	// eingetragen, und das Gespräch dahinter.
+	paired    ssh.PublicKey
+	pair      *remote.Config
+	gespraech http.Handler
+	onPair    func(cfg remote.Config)
 }
 
 func newFakeTarget(t *testing.T) *fakeTarget {
@@ -95,6 +103,14 @@ func (f *fakeTarget) serve(c net.Conn) {
 		PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
 			if m.User() == "root" && string(p) == f.password {
 				return nil, nil
+			}
+			return nil, fmt.Errorf("falsch")
+		},
+		PublicKeyCallback: func(m ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if m.User() == "root" && f.paired != nil && string(f.paired.Marshal()) == string(k.Marshal()) {
+				return &ssh.Permissions{Extensions: map[string]string{"gespraech": "1"}}, nil
 			}
 			return nil, fmt.Errorf("falsch")
 		},
@@ -171,6 +187,15 @@ func (f *fakeTarget) serve(c net.Conn) {
 				}
 				var cmd struct{ Command string }
 				_ = ssh.Unmarshal(r.Payload, &cmd)
+				if sc.Permissions != nil && sc.Permissions.Extensions["gespraech"] == "1" {
+					// Fester Befehl hinter dem Schlüssel: egal, was verlangt ist.
+					go func() {
+						_ = verbund.ServeConn(context.Background(), f.gespraech, verbund.PipeConn(ch, ch, nil))
+						ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+						ch.Close()
+					}()
+					continue
+				}
 				if strings.Contains(cmd.Command, "wiederherstellung.json") {
 					f.mu.Lock()
 					fmt.Fprint(ch, f.record)
@@ -251,6 +276,27 @@ func (f *fakeTarget) agent(ch ssh.Channel) {
 		f.server = &cfg
 		f.mu.Unlock()
 		fmt.Fprintln(ch, "  · Zeitzone: hier Etc/UTC, am Umzugstag stellt HostDeck Europe/Berlin ein")
+		fmt.Fprintln(ch, remote.End(0))
+		return
+	}
+	if cfg.Action == remote.ActionPair {
+		k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(cfg.Pair.Key))
+		if err != nil {
+			f.fail(err)
+			fmt.Fprintln(ch, remote.End(2))
+			return
+		}
+		f.mu.Lock()
+		f.pair = &cfg
+		onPair := f.onPair
+		f.mu.Unlock()
+		if onPair != nil {
+			onPair(cfg)
+		}
+		f.mu.Lock()
+		f.paired = k
+		f.mu.Unlock()
+		fmt.Fprintln(ch, "  ✓ Schlüssel eingetragen")
 		fmt.Fprintln(ch, remote.End(0))
 		return
 	}

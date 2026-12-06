@@ -13,6 +13,10 @@
 #   --version V      eine bestimmte Version statt der neuesten (auch HOSTDECK_VERSION=V)
 #   --trotzdem       auch auf einem System, das HostDeck nicht offiziell unterstützt
 #
+# Als Nebenserver eines Hauptservers koppeln (den ganzen Befehl zeigt der
+# Leitstand des Hauptservers unter Server › Server hinzufügen › Mit Befehl):
+#   --nebenserver NAME --hauptserver NAME --code CODE --schluessel 'ssh-ed25519 …' [--leitstand https://…]
+#
 # Das Skript ändert nichts, bevor du „Weiter?“ bestätigt hast. Alles steht in
 # einer Funktion, damit ein abgebrochener Download nichts halb ausführt.
 
@@ -26,8 +30,19 @@ main() {
   local BASE="${HOSTDECK_BASIS:-}"
 
   local yes=0 anyway=0 want="${HOSTDECK_VERSION:-}"
+  local neben="" haupt="" code="" key="" base=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --nebenserver|--hauptserver|--code|--schluessel|--leitstand)
+        [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail "Hinter $1 fehlt der Wert. Kopiere den Befehl am besten ganz aus dem Leitstand."
+        case "$1" in
+          --nebenserver) neben="$2" ;;
+          --hauptserver) haupt="$2" ;;
+          --code) code="$2" ;;
+          --schluessel) key="$2" ;;
+          --leitstand) base="$2" ;;
+        esac
+        shift ;;
       --ja) yes=1 ;;
       --trotzdem) anyway=1 ;;
       --version)
@@ -35,11 +50,18 @@ main() {
         shift; want="$1" ;;
       --version=*) want="${1#--version=}"; [[ -n "$want" ]] || fail "Hinter --version fehlt die Versionsnummer, etwa: --version 1.0.0" ;;
       -h|--help) usage; return 0 ;;
-      *) fail "Unbekannte Angabe: $1 (möglich: --ja, --version V, --trotzdem)" ;;
+      *) fail "Unbekannte Angabe: $1 (möglich: --ja, --version V, --trotzdem, --nebenserver …)" ;;
     esac
     shift
   done
   want="${want#v}"
+  if [[ -n "$neben$haupt$code$key$base" ]]; then
+    [[ -n "$neben" && -n "$haupt" && -n "$code" && -n "$key" ]] || fail "Zum Koppeln gehören --nebenserver, --hauptserver, --code und --schluessel. Kopiere den Befehl ganz aus dem Leitstand."
+    [[ "$neben" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ && "$haupt" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || fail "Name des Servers oder des Hauptservers ungültig."
+    [[ "$code" =~ ^[0-9A-Fa-f-]{12,20}$ ]] || fail "Der Einmal-Code ist ungültig."
+    [[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || fail "Der Schlüssel des Hauptservers ist ungültig."
+    [[ -z "$base" || "$base" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || fail "Die Adresse des Leitstands ist ungültig."
+  fi
 
   say "HostDeck installieren"
   echo
@@ -140,7 +162,7 @@ main() {
   if [[ -x /usr/local/lib/hostdeck/hostdeck ]]; then
     now=$(/usr/local/lib/hostdeck/hostdeck version 2>/dev/null | awk '{print $2}' || true)
   fi
-  if [[ -n "$now" && "$now" == "$version" ]]; then
+  if [[ -n "$now" && "$now" == "$version" && -z "$neben" ]]; then
     say "HostDeck $version ist hier schon eingerichtet. Nichts zu tun."
     echo "Den Leitstand öffnest du wie gewohnt; ohne Freischaltung mit: sudo hostdeck notausgang"
     return 0
@@ -159,7 +181,13 @@ main() {
   echo
   echo "  Das passiert:"
   echo "   1. Das Programm wird geladen und mit der geprüften Prüfsumme verglichen."
-  if [[ -n "$now" ]]; then
+  if [[ -n "$neben" ]]; then
+    echo "   2. Dieser Server wird Nebenserver „$neben“ von $haupt: HostDeck läuft"
+    echo "      als Dienst, die Weboberfläche nur für den Notausgang (nie von außen)."
+    echo "   3. Der Schlüssel von $haupt kommt in /root/.ssh/authorized_keys, mit"
+    echo "      restrict und festem Befehl: keine Shell, keine Weiterleitung."
+    echo "   4. Danach im Leitstand von $haupt auf „Verbinden“ klicken."
+  elif [[ -n "$now" ]]; then
     echo "   2. HostDeck spielt die Version ein wie ein Update im Leitstand: Die"
     echo "      bisherige Version $now bleibt als Rückfall liegen. Antwortet die neue"
     echo "      nicht, kommt die alte von selbst zurück."
@@ -189,6 +217,12 @@ main() {
   echo
 
   # --- Einrichten. ---
+  if [[ -n "$neben" ]]; then
+    local nargs=(nebenserver --name "$neben" --hauptserver "$haupt" --code "$code" --schluessel "$key")
+    [[ -n "$base" ]] && nargs+=(--leitstand "$base")
+    "$tmp/$file" "${nargs[@]}" < /dev/null
+    return
+  fi
   local args=(einrichten)
   [[ $yes == 1 ]] && args+=(--versionshinweis an)
   # Zurück auf eine ältere Version geht ohne Rückfrage nur, wenn sie
@@ -213,6 +247,10 @@ Optionen (hinter „sudo bash -s --“ bzw. „sudo bash install.sh“):
   --ja             keine Rückfragen; der Hinweis auf neue Versionen ist an
   --version V      eine bestimmte Version statt der neuesten (auch HOSTDECK_VERSION=V)
   --trotzdem       auch auf einem System, das HostDeck nicht offiziell unterstützt
+
+Als Nebenserver eines Hauptservers koppeln (den ganzen Befehl zeigt der
+Leitstand des Hauptservers unter Server › Server hinzufügen › Mit Befehl):
+  --nebenserver NAME --hauptserver NAME --code CODE --schluessel 'ssh-ed25519 …' [--leitstand https://…]
 
 Das Skript ändert nichts, bevor du „Weiter?“ bestätigt hast.
 Entfernen geht jederzeit mit: sudo hostdeck deinstallieren

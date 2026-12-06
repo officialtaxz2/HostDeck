@@ -109,9 +109,21 @@ func (d *Dienst) handleAccess(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d.accessReply(r.Context()))
 }
 
+// nebenBlocked: Ein Nebenserver wird nie von außen erreichbar.
+func (d *Dienst) nebenBlocked(w http.ResponseWriter) bool {
+	if d.Neben == nil || d.Neben() == nil {
+		return false
+	}
+	writeJSON(w, http.StatusConflict, apiError{Error: NebenNoAccess})
+	return true
+}
+
+// NebenNoAccess sagt, warum ein Nebenserver nicht freigeschaltet wird.
+const NebenNoAccess = "Dieser Server ist ein Nebenserver. Seine Weboberfläche ist nur für den Notausgang da und wird nie freigeschaltet; bedient wird er im Leitstand des Hauptservers."
+
 func (d *Dienst) handleAccessCheck(w http.ResponseWriter, r *http.Request) {
 	var req accessRequest
-	if !decode(w, r, &req) {
+	if !decode(w, r, &req) || d.nebenBlocked(w) {
 		return
 	}
 	plan, err := d.Access.Check(r.Context(), req.Domain)
@@ -124,7 +136,7 @@ func (d *Dienst) handleAccessCheck(w http.ResponseWriter, r *http.Request) {
 
 func (d *Dienst) handlePublish(w http.ResponseWriter, r *http.Request) {
 	var req accessRequest
-	if !decode(w, r, &req) {
+	if !decode(w, r, &req) || d.nebenBlocked(w) {
 		return
 	}
 	d.startAccessJob(w, r, "freischalten", req.Domain)

@@ -15,6 +15,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 	"github.com/officialtaxz2/hostdeck/internal/sicherheit"
 	"github.com/officialtaxz2/hostdeck/internal/tuning"
+	"github.com/officialtaxz2/hostdeck/internal/verbund"
 )
 
 // uninstaller nimmt HostDeck wieder vom Server. Felder für Tests.
@@ -39,6 +40,9 @@ type uninstaller struct {
 	Remains []string // was unter Leistung geändert ist und bleibt
 	Size    func(dir string) int64
 	Out     io.Writer
+	// Keys ist authorized_keys von root: Auf einem Nebenserver fällt die
+	// Zeile des Hauptservers mit weg. Leer: nicht anrühren.
+	Keys string
 
 	// Antworten
 	RestoreTuning bool
@@ -66,6 +70,7 @@ func systemUninstaller(ctx context.Context, in *installer, out io.Writer) *unins
 		},
 		Remains: (&leistung.Service{Dir: filepath.Join(in.DataDir, ort.PerfDir)}).Remains(),
 		Size:    func(dir string) int64 { n, _ := dirSize(dir); return n },
+		Keys:    verbund.RootKeys,
 		Out:     out,
 	}
 	if dir, err := stateDir(); err == nil {
@@ -198,6 +203,14 @@ func (u *uninstaller) run(ctx context.Context) error {
 	u.printf("\nEntferne Dienste, Programm und Benutzer …\n")
 	if err := in.remove(ctx); err != nil {
 		return err
+	}
+	if u.Keys != "" {
+		if n, err := verbund.RemoveKeys(u.Keys); err != nil {
+			u.printf("  Hinweis: Schlüssel des Hauptservers in %s: %v\n", u.Keys, err)
+		} else if n > 0 {
+			u.printf("  Schlüssel des Hauptservers aus %s entfernt.\n", u.Keys)
+		}
+		_ = verbund.RemoveNeben(in.DataDir)
 	}
 	if err := os.RemoveAll(in.ProgDir); err != nil {
 		return err

@@ -41,6 +41,8 @@ const (
 	Sicherheit   = "sicherheit"   // Ports schließen und öffnen
 	Leistung     = "leistung"     // Log-Grenze, Swap-Puffer
 	Ueberwachung = "ueberwachung" // Warnungen und Entwarnungen
+	Verbund      = "verbund"      // Server koppeln, entkoppeln, nicht erreichbar, Aufträge an Nebenserver
+	Geheimnis    = "geheimnis"    // Backup-Passwort angezeigt oder angelegt
 )
 
 // Entry ist ein Eintrag.
