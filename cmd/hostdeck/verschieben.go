@@ -94,6 +94,10 @@ type shiftState struct {
 	Certs  []string `json:"zertifikate,omitempty"` // angelegte Dateien
 	Opened []string `json:"geoeffnet,omitempty"`   // geöffnete Ports
 	Merged []string `json:"auswahl,omitempty"`     // in die Auswahl übernommen
+	// Ziel, angehalten: Halted sind die Container, die liefen; Lapsed: weil
+	// sich der Hauptserver nicht mehr meldete (Confirm startet sie wieder).
+	Halted []string `json:"angehaltene,omitempty"`
+	Lapsed bool     `json:"abgelaufen,omitempty"`
 	// Beide: Spielserver der Panels (Namen ihrer Container). Ihre Container
 	// gehören zur Fassung: Abschließen und Verwerfen entfernen sie mit.
 	Managed []string `json:"spielserver,omitempty"`
@@ -1040,6 +1044,10 @@ func (s *projectShifter) Release(ctx context.Context, id string, fwd dienst.Shif
 	if err != nil {
 		return err
 	}
+	if st != nil && st.Stage == srcReleased {
+		// Ein zweites Mal, nach einem Neustart des Hauptservers.
+		return nil
+	}
 	if st == nil || st.Stage != srcHeld {
 		return errors.New("die Projekte sind hier nicht für diesen Umzug angehalten")
 	}
@@ -1268,7 +1276,7 @@ func (s *projectShifter) Unforward(ctx context.Context, id string, out io.Writer
 
 // ---------- Ziel: bestätigen, anhalten, verwerfen ----------
 
-func (s *projectShifter) Confirm(ctx context.Context, id string) error {
+func (s *projectShifter) Confirm(ctx context.Context, id string, out io.Writer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.load(id, "ziel")
@@ -1281,14 +1289,52 @@ func (s *projectShifter) Confirm(ctx context.Context, id string) error {
 	if st.Stage == dstConfirmed {
 		return nil
 	}
-	if st.Stage != dstUnpacked {
+	switch {
+	case st.Stage == dstHalted && st.Lapsed:
+		if err := s.revive(ctx, st, out); err != nil {
+			return err
+		}
+	case st.Stage != dstUnpacked:
 		return fmt.Errorf("der Umzug steht hier bei „%s“, nicht fertig ausgepackt", st.Stage)
 	}
 	if end, err := s.ende(id); err == nil && end.Auswahl != "" {
 		st.Merged = s.mergeSelection(end.Auswahl)
 	}
-	st.Stage = dstConfirmed
+	st.Stage, st.Lapsed, st.Halted = dstConfirmed, false, nil
 	return s.save(st)
+}
+
+// revive startet eine Kopie wieder, die das Ziel angehalten hat, weil sich
+// der Hauptserver nicht mehr meldete (Expired). Der Hauptserver bestätigt
+// nur, wenn die Quelle losgelassen hat: Dann ist diese Kopie die einzige.
+// Spielserver startet HostDeck auch hier nicht.
+func (s *projectShifter) revive(ctx context.Context, st *shiftState, out io.Writer) error {
+	cli := &restore.CLI{}
+	for cid, pol := range st.Restart {
+		if err := cli.SetRestart(ctx, []string{cid}, pol); err != nil {
+			return fmt.Errorf("Neustart-Regel: %v", err)
+		}
+	}
+	ctl := dockerapi.NewControl(s.Socket)
+	for _, cid := range st.Halted {
+		if err := ctl.Start(ctx, cid); err != nil {
+			return fmt.Errorf("wieder starten: %v", err)
+		}
+	}
+	if len(st.Halted) > 0 {
+		fmt.Fprintf(out, "✓ %s wieder gestartet\n", strings.Join(st.Projects, ", "))
+	}
+	for _, sf := range st.Sites {
+		if s.Domains == nil {
+			return errors.New("Caddy läuft hier nicht als Dienst")
+		}
+		if _, _, err := s.Domains.PutSite(ctx, sf.Name, []byte(sf.Text), sf.Hosts, false, false); err != nil {
+			return fmt.Errorf("Caddy %s: %v", strings.Join(sf.Hosts, ", "), err)
+		}
+		fmt.Fprintf(out, "✓ Caddy: %s wieder hier\n", strings.Join(sf.Hosts, ", "))
+	}
+	st.Restart = nil
+	return nil
 }
 
 // mergeSelection übernimmt deine Entscheidungen zu den Projekten in die
@@ -1367,6 +1413,29 @@ func (s *projectShifter) halt(ctx context.Context, id string, out io.Writer) err
 			all = append(all, c.ID)
 			if c.Running {
 				running = append(running, c.ID)
+			}
+		}
+		// Für den Fall, dass Bestätigen sie wieder startet (revive).
+		if st.Stage == dstUnpacked {
+			pols, err := restartPolicies(ctx, all)
+			if err != nil {
+				errs = append(errs, p+": "+err.Error())
+				continue
+			}
+			if st.Restart == nil {
+				st.Restart = map[string]string{}
+			}
+			for cid, pol := range pols {
+				st.Restart[cid] = pol
+			}
+			for _, cid := range running {
+				if !slices.Contains(st.Halted, cid) {
+					st.Halted = append(st.Halted, cid)
+				}
+			}
+			if err := s.save(st); err != nil {
+				errs = append(errs, err.Error())
+				continue
 			}
 		}
 		if err := cli.SetRestart(ctx, all, "no"); err != nil {
@@ -1635,6 +1704,11 @@ func (s *projectShifter) Expired(id string, out io.Writer) {
 			// damit nichts verloren geht.
 			if err := s.halt(ctx, id, out); err != nil {
 				fmt.Fprintf(out, "✗ Kopie anhalten: %v\n", err)
+			} else if st, err := s.load(id, "ziel"); err == nil && st != nil && st.Stage == dstHalted {
+				st.Lapsed = true
+				if err := s.save(st); err != nil {
+					fmt.Fprintf(out, "✗ %v\n", err)
+				}
 			}
 		}
 	}

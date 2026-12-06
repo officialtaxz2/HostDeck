@@ -37,6 +37,7 @@ import (
 const (
 	PhaseStart    = "start"         // Sperren, Datenstrom, Zurückspielen
 	PhaseRelease  = "freigeben"     // das Ziel läuft; Quelle lässt los
+	PhaseConfirm  = "bestaetigen"   // die Quelle hat losgelassen; das Ziel bestätigt noch
 	PhaseMoved    = "umgezogen"     // fertig; die alte Fassung ist aus
 	PhaseBack     = "zurueck"       // zurückgenommen: die alte Fassung läuft wieder
 	PhaseDone     = "abgeschlossen" // die nicht mehr gebrauchte Fassung ist gelöscht
@@ -73,8 +74,10 @@ type ShiftMove struct {
 	Due      *time.Time    `json:"faellig,omitempty"` // Abschließen ab hier
 	Reminded bool          `json:"erinnert,omitempty"`
 	Error    string        `json:"fehler,omitempty"`
-	Running  string        `json:"laeuft,omitempty"`      // Schritt, der gerade läuft
-	Games    []string      `json:"spielserver,omitempty"` // Spielserver der Panels (Titel)
+	Running  string        `json:"laeuft,omitempty"`            // Schritt, der gerade läuft
+	Games    []string      `json:"spielserver,omitempty"`       // Spielserver der Panels (Titel)
+	Retry    *time.Time    `json:"naechster_versuch,omitempty"` // Bestätigen: nächster Versuch
+	Tries    int           `json:"versuche,omitempty"`
 	Bytes    int64         `json:"bytes,omitempty"`
 	Lines    []string      `json:"zeilen"`
 	First    int           `json:"erste"`
@@ -99,6 +102,10 @@ func (d *Dienst) book() *shiftBook {
 		if d.ShiftFile != "" {
 			if b, err := os.ReadFile(d.ShiftFile); err == nil {
 				_ = json.Unmarshal(b, &d.moves.moves)
+			}
+			// Nach einem Neustart läuft hier kein Schritt mehr.
+			for _, m := range d.moves.moves {
+				m.Running = ""
 			}
 		}
 	}
@@ -671,6 +678,8 @@ func phaseText(p string) string {
 	switch p {
 	case PhaseStart, PhaseRelease:
 		return "läuft gerade"
+	case PhaseConfirm:
+		return "wartet auf die Bestätigung des Ziels"
 	case PhaseMoved:
 		return "umgezogen, nicht abgeschlossen"
 	case PhaseBack:
@@ -932,43 +941,127 @@ func (d *Dienst) runShift(ctx context.Context, id string, req ShiftRequest, need
 		return
 	}
 	pause := d.now().Sub(start)
+	// Hat das Ziel seine Sperre verloren (etwa ein Neustart des Dienstes
+	// dort), hat es seine Kopie angehalten. Dann zurück, solange die Quelle
+	// noch nicht losgelassen hat.
+	if err := d.shiftCall(ctx, req.To, shiftReq{Op: opBeat, ID: id}, nil, nil); err != nil {
+		fmt.Fprintf(out, "✗ %s: %v\n", req.To, err)
+		d.shiftUndo(ctx, id, req, true, out)
+		d.shiftFailed(id, "Abgebrochen vor dem Loslassen: "+req.To+" hält den Umzug nicht mehr: "+err.Error(), true, gate, addr)
+		return
+	}
 	d.update(id, func(m *ShiftMove) { m.Phase = PhaseRelease; m.Pause = int64(pause.Seconds()) })
 	fmt.Fprintf(out, "\n%s läuft auf %s. Die alte Fassung auf %s bleibt aus.\n", list, req.To, req.From)
-	var hosts []string
-	for _, x := range need.Domains {
-		if !slices.Contains(hosts, x) {
-			hosts = append(hosts, x)
-		}
-	}
 	ip := ""
 	d.update(id, func(m *ShiftMove) { ip = m.IP })
-	if err := d.shiftCall(ctx, req.From, shiftReq{Op: opRelease, ID: id, Forward: &ShiftForward{IP: ip, Hosts: hosts}}, prefixed(out, "  "+req.From+": "), nil); err != nil {
+	if err := d.shiftCall(ctx, req.From, shiftReq{Op: opRelease, ID: id, Forward: &ShiftForward{IP: ip, Hosts: shiftHosts(need.Domains)}}, prefixed(out, "  "+req.From+": "), nil); err != nil {
 		fmt.Fprintf(out, "✗ %s: %v\n", req.From, err)
 		d.shiftUndo(ctx, id, req, true, out)
 		d.shiftFailed(id, "Abgebrochen beim Loslassen auf "+req.From+": "+err.Error(), true, gate, addr)
 		return
 	}
-	if err := d.shiftCall(ctx, req.To, shiftReq{Op: opConfirm, ID: id}, out, nil); err != nil {
-		// Die Quelle hat schon losgelassen; ein zweiter Versuch beim
-		// nächsten Start des Dienstes (resumeShifts).
-		fmt.Fprintf(out, "! %s hat die Bestätigung nicht angenommen (%v); HostDeck versucht es wieder.\n", req.To, err)
+	// Ab hier ist die Kopie auf dem Ziel die einzige Fassung: HostDeck
+	// verwirft sie nicht mehr von selbst, sondern bestätigt, bis es klappt.
+	d.update(id, func(m *ShiftMove) { m.Phase = PhaseConfirm })
+	err = d.confirmTarget(ctx, id, req.To, out)
+	for _, wait := range ShiftConfirmWaits {
+		if err == nil {
+			break
+		}
+		fmt.Fprintf(out, "! %s hat noch nicht bestätigt (%v); neuer Versuch in %s\n", req.To, err, shortDur(wait))
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+		err = d.confirmTarget(ctx, id, req.To, out)
 	}
+	if err != nil {
+		d.confirmWaiting(id, err, gate, addr)
+		return
+	}
+	d.shiftMoved(id, out, gate, addr)
+}
+
+// ShiftConfirmWaits: Abstände der Versuche, das Ziel bestätigen zu lassen,
+// solange der Umzug läuft. Danach versucht es watchShifts weiter
+// (ShiftConfirmRetry, verdoppelt bis ShiftConfirmRetryMax).
+var (
+	ShiftConfirmWaits    = []time.Duration{10 * time.Second, 30 * time.Second, time.Minute}
+	ShiftConfirmRetry    = 5 * time.Minute
+	ShiftConfirmRetryMax = time.Hour
+)
+
+// shiftHosts nennt jede Domain einmal.
+func shiftHosts(domains []string) []string {
+	var hosts []string
+	for _, x := range domains {
+		if !slices.Contains(hosts, x) {
+			hosts = append(hosts, x)
+		}
+	}
+	return hosts
+}
+
+// confirmTarget lässt das Ziel die Kopie bestätigen. Ein Neustart des
+// Dienstes dort nimmt die Sperre mit; relock nimmt sie wieder. Hat das Ziel
+// die Kopie inzwischen angehalten, weil sich der Hauptserver nicht mehr
+// meldete, startet es sie beim Bestätigen wieder.
+func (d *Dienst) confirmTarget(ctx context.Context, id, to string, out io.Writer) error {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	d.relock(cctx, to, id, out)
+	return d.shiftCall(cctx, to, shiftReq{Op: opConfirm, ID: id}, prefixed(out, "  "+to+": "), nil)
+}
+
+// confirmWaiting hält fest, dass das Ziel noch nicht bestätigt hat, und
+// legt den nächsten Versuch fest. Beim ersten Mal kommt eine Mitteilung.
+func (d *Dienst) confirmWaiting(id string, cause error, gate, addr string) {
+	var m ShiftMove
+	d.update(id, func(x *ShiftMove) {
+		x.Tries++
+		wait := ShiftConfirmRetry
+		for i := 1; i < x.Tries && wait < ShiftConfirmRetryMax; i++ {
+			wait *= 2
+		}
+		wait = min(wait, ShiftConfirmRetryMax)
+		next := d.now().Add(wait)
+		x.Retry = &next
+		x.Error = x.To + " hat die Kopie noch nicht bestätigt (" + clip(cause.Error()) + "). Die alte Fassung auf " + x.From + " ist aus. HostDeck versucht es in " + shortDur(wait) + " wieder und verwirft die Kopie nicht von selbst. Willst du lieber zurück auf " + x.From + ", geht das mit „Zurück“, sobald " + x.To + " erreichbar ist."
+		m = *x
+	})
+	list := strings.Join(m.Projects, ", ")
+	d.logMove(id, "! "+m.Error)
+	if m.Tries == 1 {
+		d.note(protokoll.Entry{Kind: protokoll.Verbund, Text: "Projekt verschieben wartet auf " + m.To + ": " + list + ". " + cause.Error(), Addr: addr, Gate: gate})
+		_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapProject, Level: ueberwachung.LevelWarn, Title: "Projekt verschieben wartet", Text: list + ": " + m.To + " hat die Kopie noch nicht bestätigt. HostDeck versucht es weiter.", Link: "#/projekte"})
+	}
+}
+
+// shiftMoved schließt einen Umzug ab, den das Ziel bestätigt hat.
+func (d *Dienst) shiftMoved(id string, out io.Writer, gate, addr string) {
 	now := d.now()
 	due := now.Add(shiftKeepDays * 24 * time.Hour)
-	d.update(id, func(m *ShiftMove) {
-		m.Phase, m.Moved, m.Due, m.Forward = PhaseMoved, &now, &due, len(hosts) > 0
+	var m ShiftMove
+	d.update(id, func(x *ShiftMove) {
+		x.Phase, x.Moved, x.Due, x.Forward = PhaseMoved, &now, &due, len(x.Domains) > 0
+		x.Retry, x.Error = nil, ""
+		m = *x
 	})
+	list := strings.Join(m.Projects, ", ")
+	pause := time.Duration(m.Pause) * time.Second
 	fmt.Fprintf(out, "\n✓ Umgezogen in %s Pause.\n", shortDur(pause))
-	if len(hosts) > 0 {
-		fmt.Fprintf(out, "Stelle jetzt den DNS-Eintrag von %s auf %s um. Bis dahin leitet %s weiter.\n", strings.Join(hosts, ", "), ip, req.From)
+	if len(m.Domains) > 0 {
+		var hosts []string
+		for _, x := range m.Domains {
+			hosts = append(hosts, x.Host)
+		}
+		fmt.Fprintf(out, "Stelle jetzt den DNS-Eintrag von %s auf %s um. Bis dahin leitet %s weiter.\n", strings.Join(shiftHosts(hosts), ", "), m.IP, m.From)
 	}
-	var games []string
-	d.update(id, func(m *ShiftMove) { games = m.Games })
-	if len(games) > 0 {
-		fmt.Fprintf(out, "Starte die Spielserver jetzt im Panel, sobald die Adresse des Knotens dort auf %s zeigt.\n", req.To)
+	if len(m.Games) > 0 {
+		fmt.Fprintf(out, "Starte die Spielserver jetzt im Panel, sobald die Adresse des Knotens dort auf %s zeigt.\n", m.To)
 	}
-	d.note(protokoll.Entry{Kind: protokoll.Verbund, Text: "Projekt verschoben: " + list + " läuft jetzt auf " + req.To + " (Pause " + shortDur(pause) + ")", Addr: addr, Gate: gate})
-	_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapProject, Level: ueberwachung.LevelOK, Title: "Projekt verschoben", Text: list + " läuft jetzt auf " + req.To + ".", Link: "#/projekte"})
+	d.note(protokoll.Entry{Kind: protokoll.Verbund, Text: "Projekt verschoben: " + list + " läuft jetzt auf " + m.To + " (Pause " + shortDur(pause) + ")", Addr: addr, Gate: gate})
+	_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapProject, Level: ueberwachung.LevelOK, Title: "Projekt verschoben", Text: list + " läuft jetzt auf " + m.To + ".", Link: "#/projekte"})
 }
 
 func shortDur(d time.Duration) string {
@@ -1076,7 +1169,7 @@ func (d *Dienst) moveCopy(id string) *ShiftMove {
 func (d *Dienst) backPreview(m *ShiftMove) ShiftStepPreview {
 	p := ShiftStepPreview{ID: m.ID}
 	list := strings.Join(m.Projects, ", ")
-	if m.Phase != PhaseMoved {
+	if m.Phase != PhaseMoved && m.Phase != PhaseConfirm {
 		p.Problem = "Zurück geht nur nach einem fertigen Umzug, der noch nicht abgeschlossen ist."
 		return p
 	}
@@ -1251,7 +1344,9 @@ func (d *Dienst) handleShiftBack(w http.ResponseWriter, r *http.Request) {
 		}
 		now := d.now()
 		due := now.Add(shiftKeepDays * 24 * time.Hour)
-		d.update(m.ID, func(x *ShiftMove) { x.Phase, x.Forward, x.Due, x.Reminded = PhaseBack, false, &due, false })
+		d.update(m.ID, func(x *ShiftMove) {
+			x.Phase, x.Forward, x.Due, x.Reminded, x.Retry = PhaseBack, false, &due, false, nil
+		})
 		fmt.Fprintf(out, "✓ %s läuft wieder auf %s.\n", strings.Join(m.Projects, ", "), m.From)
 		return nil
 	})
@@ -1321,6 +1416,7 @@ func (d *Dienst) watchShifts(ctx context.Context) {
 			}
 		}
 		b.mu.Unlock()
+		d.retryConfirms(ctx)
 		for _, id := range ids {
 			d.checkShiftDNS(ctx, id)
 			d.remindShift(id)
@@ -1334,7 +1430,8 @@ func (d *Dienst) watchShifts(ctx context.Context) {
 }
 
 // resumeShifts: Ein Umzug, den ein Neustart dieses Dienstes mitten im Lauf
-// traf, wird zu Ende gebracht oder zurückgenommen.
+// traf, wird zu Ende gebracht oder zurückgenommen. Zurückgenommen wird nur,
+// solange die Quelle nicht losgelassen hat; danach bestätigt retryConfirms.
 func (d *Dienst) resumeShifts(ctx context.Context) {
 	b := d.book()
 	b.mu.Lock()
@@ -1349,23 +1446,83 @@ func (d *Dienst) resumeShifts(ctx context.Context) {
 		out := &moveWriter{d: d, id: m.ID}
 		fmt.Fprintf(out, "\nDer Hauptserver wurde mitten im Umzug neu gestartet.\n")
 		req := ShiftRequest{Projects: m.Projects, From: m.From, To: m.To}
-		if m.Phase == PhaseRelease {
-			cctx, cancel := context.WithTimeout(ctx, time.Minute)
-			d.relock(cctx, m.To, m.ID, out)
-			err := d.shiftCall(cctx, m.To, shiftReq{Op: opConfirm, ID: m.ID}, out, nil)
-			cancel()
-			if err == nil {
-				now := d.now()
-				due := now.Add(shiftKeepDays * 24 * time.Hour)
-				d.update(m.ID, func(x *ShiftMove) { x.Phase, x.Moved, x.Due, x.Forward = PhaseMoved, &now, &due, len(x.Domains) > 0 })
-				fmt.Fprintf(out, "✓ Umzug zu Ende gebracht.\n")
-				d.unlockAll(m.ID, []string{m.From, m.To})
+		if m.Phase == PhaseRelease && d.releaseAgain(ctx, &m, out) == nil {
+			d.update(m.ID, func(x *ShiftMove) { x.Phase = PhaseConfirm })
+			err := d.confirmTarget(ctx, m.ID, m.To, out)
+			d.unlockAll(m.ID, []string{m.From, m.To})
+			if err != nil {
+				d.confirmWaiting(m.ID, err, "", "Hauptserver")
 				continue
 			}
+			d.shiftMoved(m.ID, out, "", "Hauptserver")
+			continue
 		}
 		d.shiftUndo(ctx, m.ID, req, true, out)
 		d.unlockAll(m.ID, []string{m.From, m.To})
 		d.shiftFailed(m.ID, "Abgebrochen: Der Hauptserver wurde mitten im Umzug neu gestartet", true, "", "Hauptserver")
+	}
+}
+
+// releaseAgain bringt das Loslassen zu Ende, das ein Neustart unterbrochen
+// hat: nur, wenn das Ziel seine Kopie noch hält (sonst hat es sie
+// angehalten, und der Umzug wird zurückgenommen). Hat die Quelle schon
+// losgelassen, ist das Loslassen ein zweites Mal nichts Neues.
+func (d *Dienst) releaseAgain(ctx context.Context, m *ShiftMove, out io.Writer) error {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if err := d.shiftCall(cctx, m.To, shiftReq{Op: opBeat, ID: m.ID}, nil, nil); err != nil {
+		fmt.Fprintf(out, "✗ %s: %v\n", m.To, err)
+		return err
+	}
+	d.relock(cctx, m.From, m.ID, out)
+	var hosts []string
+	for _, x := range m.Domains {
+		hosts = append(hosts, x.Host)
+	}
+	err := d.shiftCall(cctx, m.From, shiftReq{Op: opRelease, ID: m.ID, Forward: &ShiftForward{IP: m.IP, Hosts: shiftHosts(hosts)}}, prefixed(out, "  "+m.From+": "), nil)
+	if err != nil {
+		fmt.Fprintf(out, "✗ %s: %v\n", m.From, err)
+	}
+	return err
+}
+
+// retryConfirms lässt das Ziel Umzüge bestätigen, bei denen das noch nicht
+// geklappt hat. Die Quelle hat dort losgelassen: Die Kopie auf dem Ziel ist
+// die einzige Fassung und wird nie von selbst verworfen.
+func (d *Dienst) retryConfirms(ctx context.Context) {
+	b := d.book()
+	b.mu.Lock()
+	now := d.now()
+	var due []ShiftMove
+	for _, m := range b.moves {
+		if m.Phase == PhaseConfirm && !b.busy[m.ID] && (m.Retry == nil || !now.Before(*m.Retry)) {
+			b.busy[m.ID] = true
+			m.Running = "Bestätigen"
+			due = append(due, *m)
+		}
+	}
+	if len(due) > 0 {
+		d.saveMoves(b)
+	}
+	b.mu.Unlock()
+	for _, m := range due {
+		out := &moveWriter{d: d, id: m.ID}
+		fmt.Fprintf(out, "\n%s die Kopie bestätigen lassen (Versuch %d)\n", m.To, m.Tries+1)
+		err := d.confirmTarget(ctx, m.ID, m.To, out)
+		d.unlockAll(m.ID, []string{m.To})
+		b.mu.Lock()
+		delete(b.busy, m.ID)
+		if x := b.find(m.ID); x != nil {
+			x.Running = ""
+		}
+		d.saveMoves(b)
+		b.mu.Unlock()
+		if err != nil {
+			fmt.Fprintf(out, "✗ %v\n", err)
+			d.confirmWaiting(m.ID, err, "", "Hauptserver")
+			continue
+		}
+		d.shiftMoved(m.ID, out, "", "Hauptserver")
 	}
 }
 

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/verschieben"
 )
@@ -132,5 +135,42 @@ func TestLiveManaged(t *testing.T) {
 	}
 	if got != "a:false/false b:true/true c:false/false " {
 		t.Fatal(got)
+	}
+}
+
+// Bestätigen startet eine Kopie nur wieder, wenn das Ziel sie angehalten
+// hat, weil sich der Hauptserver nicht mehr meldete; nach Zurück nicht.
+// Loslassen ein zweites Mal ist nichts Neues.
+func TestConfirmNachAblauf(t *testing.T) {
+	s := &projectShifter{Data: t.TempDir()}
+	put := func(st shiftState) {
+		t.Helper()
+		if err := os.MkdirAll(s.dir(st.ID), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.save(&st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	put(shiftState{ID: "20261206-120000-aaaaaa", Role: "ziel", Stage: dstHalted})
+	if err := s.Confirm(ctx, "20261206-120000-aaaaaa", io.Discard); err == nil {
+		t.Fatal("angehaltene Kopie nach Zurück bestätigt")
+	}
+	put(shiftState{ID: "20261206-120000-bbbbbb", Role: "ziel", Stage: dstHalted, Lapsed: true})
+	if err := s.Confirm(ctx, "20261206-120000-bbbbbb", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.load("20261206-120000-bbbbbb", "ziel")
+	if err != nil || st.Stage != dstConfirmed || st.Lapsed {
+		t.Fatalf("Stand: %+v %v", st, err)
+	}
+	put(shiftState{ID: "20261206-120000-cccccc", Role: "quelle", Stage: srcReleased})
+	if err := s.Release(ctx, "20261206-120000-cccccc", dienst.ShiftForward{}, io.Discard); err != nil {
+		t.Fatalf("zweites Loslassen: %v", err)
+	}
+	put(shiftState{ID: "20261206-120000-dddddd", Role: "quelle", Stage: srcResumed})
+	if err := s.Release(ctx, "20261206-120000-dddddd", dienst.ShiftForward{}, io.Discard); err == nil {
+		t.Fatal("Loslassen nach Wiederstart geht durch")
 	}
 }

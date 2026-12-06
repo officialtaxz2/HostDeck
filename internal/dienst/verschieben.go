@@ -63,8 +63,10 @@ type Shifter interface {
 	// auch nach einem Neustart nicht), ihre Domains leiten zum Ziel weiter.
 	Release(ctx context.Context, id string, fwd ShiftForward, out io.Writer) error
 	// Confirm (Ziel): Die Kopie ist jetzt die echte; Ablauf der Sperre
-	// hält sie nicht mehr an.
-	Confirm(ctx context.Context, id string) error
+	// hält sie nicht mehr an. Hat das Ziel sie angehalten, weil sich der
+	// Hauptserver nicht mehr meldete, startet Confirm sie wieder: Der
+	// Hauptserver bestätigt erst, wenn die Quelle losgelassen hat.
+	Confirm(ctx context.Context, id string, out io.Writer) error
 	// Resume (Quelle): wieder starten, Weiterleitung zurücknehmen (Abbruch
 	// oder Zurück).
 	Resume(ctx context.Context, id string, out io.Writer) error
@@ -514,7 +516,7 @@ func (d *Dienst) shiftOp(ctx context.Context, req shiftReq, out io.Writer) (any,
 		}
 		return nil, d.Shift.Release(ctx, req.ID, *req.Forward, out)
 	case opConfirm:
-		return nil, d.Shift.Confirm(ctx, req.ID)
+		return nil, d.Shift.Confirm(ctx, req.ID, out)
 	case opResume:
 		return nil, d.Shift.Resume(ctx, req.ID, out)
 	case opUnforward:

@@ -10105,7 +10105,7 @@ window.hostdeckLeitstand = function (core) {
   // mehrerer Projekte und Ziehen in den Spalten der Übersicht.
   const sh = { rep: null, at: 0, loading: false, timer: 0, err: '', drag: null, over: '', busy: '', log: new Set() };
   const SH_PHASE = {
-    start: ['acc', 'läuft'], freigeben: ['acc', 'läuft'], umgezogen: ['ok', 'umgezogen'], zurueck: ['warn', 'zurückgenommen'],
+    start: ['acc', 'läuft'], freigeben: ['acc', 'läuft'], bestaetigen: ['warn', 'wartet auf Bestätigung'], umgezogen: ['ok', 'umgezogen'], zurueck: ['warn', 'zurückgenommen'],
     abgeschlossen: ['idle', 'abgeschlossen'], abgebrochen: ['err', 'abgebrochen'], pruefen: ['err', 'braucht dich'],
   };
   const SH_LIVE = ['start', 'freigeben'];
@@ -10294,10 +10294,11 @@ window.hostdeckLeitstand = function (core) {
       m.pause_s ? 'Pause ' + (m.pause_s < 60 ? m.pause_s + ' s' : Math.round(m.pause_s / 60) + ' min') : '',
       m.bytes ? size(m.bytes) + ' übertragen' : '',
       m.phase === 'umgezogen' && m.faellig ? 'erinnert ans Abschließen am ' + when(m.faellig) : '',
+      m.phase === 'bestaetigen' && m.naechster_versuch && !m.laeuft ? 'nächster Versuch ' + when(m.naechster_versuch) : '',
     ].filter(Boolean).join(' · ');
     const acts = [];
     if (m.phase === 'umgezogen' && (m.domains || []).length) acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-dns-' + m.id, onclick: () => shDNS(m) }, ic('refresh', 15), 'DNS jetzt prüfen'));
-    if (m.phase === 'umgezogen') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-back-' + m.id, onclick: () => shStep(m, 'zurueck') }, ic('undo', 15), 'Zurück …'));
+    if (m.phase === 'umgezogen' || m.phase === 'bestaetigen') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-back-' + m.id, onclick: () => shStep(m, 'zurueck') }, ic('undo', 15), 'Zurück …'));
     if (m.phase === 'umgezogen' || m.phase === 'zurueck') acts.push(el('button', { type: 'button', class: 'btn btn-sm', disabled: busy || !!sh.busy, 'data-fid': 'sh-fin-' + m.id, onclick: () => shStep(m, 'abschliessen') }, ic('done', 15), 'Abschließen …'));
     return el('li', { class: 'sh-move' },
       el('div', { class: 'sh-move-h' },

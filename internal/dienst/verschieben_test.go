@@ -26,16 +26,17 @@ import (
 // fakeShift ist ein Server beim Verschieben, der sich merkt, was er tun
 // sollte.
 type fakeShift struct {
-	mu       sync.Mutex
-	name     string
-	calls    []string
-	got      []byte   // empfangene Daten (Ziel)
-	notOK    bool     // Unpack: läuft nicht
-	packFail string   // Pack scheitert
-	onUnpack func()   // vor Unpack, etwa ein Neustart des Dienstes
-	open     []string // Unfinished
-	src      ShiftSource
-	tgt      ShiftTarget
+	mu          sync.Mutex
+	name        string
+	calls       []string
+	got         []byte   // empfangene Daten (Ziel)
+	notOK       bool     // Unpack: läuft nicht
+	packFail    string   // Pack scheitert
+	onUnpack    func()   // vor Unpack, etwa ein Neustart des Dienstes
+	confirmFail int      // so oft scheitert Confirm
+	open        []string // Unfinished
+	src         ShiftSource
+	tgt         ShiftTarget
 }
 
 func (f *fakeShift) note(s string) {
@@ -97,7 +98,16 @@ func (f *fakeShift) Release(_ context.Context, id string, fwd ShiftForward, out 
 	f.note("Release " + fwd.IP + " " + strings.Join(fwd.Hosts, ","))
 	return nil
 }
-func (f *fakeShift) Confirm(context.Context, string) error           { f.note("Confirm"); return nil }
+func (f *fakeShift) Confirm(context.Context, string, io.Writer) error {
+	f.note("Confirm")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.confirmFail > 0 {
+		f.confirmFail--
+		return errors.New("Platte voll")
+	}
+	return nil
+}
 func (f *fakeShift) Resume(context.Context, string, io.Writer) error { f.note("Resume"); return nil }
 func (f *fakeShift) Unforward(context.Context, string, io.Writer) error {
 	f.note("Unforward")
@@ -569,5 +579,227 @@ func TestVerschiebenPanel(t *testing.T) {
 	}
 	if b := r.haupt.backPreview(m); !strings.Contains(strings.Join(b.Steps, " "), "Stoppe sie zuerst im Panel") {
 		t.Errorf("Zurück: %+v", b)
+	}
+}
+
+// dropLeases spielt einen Neustart des Dienstes: Die Sperren sind weg.
+func dropLeases(d *Dienst) {
+	d.shift.mu.Lock()
+	all := d.shift.all
+	d.shift.all = nil
+	d.shift.mu.Unlock()
+	for _, l := range all {
+		l.lock.Release()
+	}
+}
+
+func quickConfirm(t *testing.T) {
+	waits := ShiftConfirmWaits
+	ShiftConfirmWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { ShiftConfirmWaits = waits })
+}
+
+func countOf(xs []string, x string) int {
+	n := 0
+	for _, y := range xs {
+		if y == x {
+			n++
+		}
+	}
+	return n
+}
+
+// Scheitert das Bestätigen einmal, versucht es der Umzug gleich wieder.
+func TestVerschiebenBestaetigenEinmalGescheitert(t *testing.T) {
+	quickConfirm(t)
+	r := newShiftRig(t)
+	r.ps.confirmFail = 1
+	id := r.start(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseMoved || m.Error != "" {
+		t.Fatalf("Umzug: %s %q", m.Phase, m.Error)
+	}
+	if got := r.ps.list(); countOf(got, "Confirm") != 2 || slices.Contains(got, "Discard") {
+		t.Fatalf("Ziel: %v", got)
+	}
+}
+
+// Bestätigt das Ziel dauerhaft nicht, meldet der Umzug nicht „umgezogen“,
+// verwirft nichts und versucht es im Hintergrund weiter, bis es klappt.
+func TestVerschiebenBestaetigenWartet(t *testing.T) {
+	quickConfirm(t)
+	r := newShiftRig(t)
+	r.ps.confirmFail = 3
+	id := r.start(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseConfirm || !strings.Contains(m.Error, "noch nicht bestätigt") || m.Retry == nil || m.Tries != 1 {
+		t.Fatalf("Umzug: %s %q %v %d", m.Phase, m.Error, m.Retry, m.Tries)
+	}
+	if got := r.ps.list(); slices.Contains(got, "Discard") || slices.Contains(got, "Halt") {
+		t.Fatalf("Ziel hat verworfen: %v", got)
+	}
+	if got := r.hs.list(); slices.Contains(got, "Resume") {
+		t.Fatalf("Quelle läuft wieder: %v", got)
+	}
+	if info, _ := lauf.CurrentIn(r.power.RunDir); info != nil {
+		t.Fatalf("Sperre auf dem Ziel steht noch: %v", info.Text())
+	}
+	// Ein Neustart des Hauptservers nimmt den Umzug nicht zurück.
+	r.haupt.resumeShifts(context.Background())
+	if m := r.haupt.moveCopy(id); m.Phase != PhaseConfirm {
+		t.Fatalf("nach Neustart: %s", m.Phase)
+	}
+	// Vor dem nächsten Versuch passiert nichts.
+	r.haupt.retryConfirms(context.Background())
+	if got := r.ps.list(); countOf(got, "Confirm") != 3 {
+		t.Fatalf("zu früh versucht: %v", got)
+	}
+	// Scheitert auch der Versuch im Hintergrund, wächst der Abstand.
+	r.ps.confirmFail = 1
+	r.later(ShiftConfirmRetry)
+	r.haupt.retryConfirms(context.Background())
+	m = r.haupt.moveCopy(id)
+	if m.Phase != PhaseConfirm || m.Tries != 2 || m.Retry.Sub(r.clock()) != 2*ShiftConfirmRetry || m.Running != "" {
+		t.Fatalf("zweiter Versuch: %s %d %v %q", m.Phase, m.Tries, m.Retry, m.Running)
+	}
+	r.later(2 * ShiftConfirmRetry)
+	r.haupt.retryConfirms(context.Background())
+	m = r.haupt.moveCopy(id)
+	if m.Phase != PhaseMoved || m.Error != "" || m.Retry != nil || m.Due == nil || !m.Forward {
+		t.Fatalf("Umzug: %s %q %v", m.Phase, m.Error, m.Retry)
+	}
+	for _, d := range []*Dienst{r.haupt, r.power} {
+		if info, _ := lauf.CurrentIn(d.RunDir); info != nil {
+			t.Fatalf("Sperre steht noch: %v", info.Text())
+		}
+	}
+	if got := r.ps.list(); slices.Contains(got, "Discard") {
+		t.Fatalf("Ziel hat verworfen: %v", got)
+	}
+}
+
+// Während das Ziel nicht bestätigt, geht Zurück; danach wird nicht mehr
+// bestätigt.
+func TestVerschiebenBestaetigenWartetZurueck(t *testing.T) {
+	quickConfirm(t)
+	r := newShiftRig(t)
+	r.ps.confirmFail = 3
+	id := r.start(t)
+	if p := r.haupt.backPreview(r.haupt.moveCopy(id)); p.Problem != "" {
+		t.Fatalf("Zurück: %s", p.Problem)
+	}
+	if rec := postID(t, r.haupt.handleShiftBack, id); rec.Code != http.StatusAccepted {
+		t.Fatalf("Zurück: %d %s", rec.Code, rec.Body)
+	}
+	r.idle(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseBack || m.Retry != nil {
+		t.Fatalf("Umzug: %s %v", m.Phase, m.Retry)
+	}
+	r.later(time.Hour)
+	r.haupt.retryConfirms(context.Background())
+	if got := r.ps.list(); countOf(got, "Confirm") != 3 {
+		t.Fatalf("nach Zurück bestätigt: %v", got)
+	}
+}
+
+// restartAfterUnpack: Nach der Antwort auf Unpack startet der Dienst des
+// Ziels neu (seine Sperren sind weg).
+type restartAfterUnpack struct{ *shiftServers }
+
+func (s *restartAfterUnpack) Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error) {
+	var buf []byte
+	if body != nil {
+		buf, _ = io.ReadAll(body)
+	}
+	resp, err := s.shiftServers.Open(ctx, name, method, path, hdr, strings.NewReader(string(buf)))
+	if err == nil && strings.Contains(string(buf), `"op":"`+opUnpack+`"`) {
+		dropLeases(s.power)
+	}
+	return resp, err
+}
+
+// Startet der Dienst des Ziels zwischen Auspacken und Loslassen neu, hat er
+// seine Kopie angehalten: Die Quelle lässt dann nicht los, der Umzug wird
+// zurückgenommen.
+func TestVerschiebenZielNeuGestartetVorLoslassen(t *testing.T) {
+	r := newShiftRig(t)
+	r.haupt.Verbund = &restartAfterUnpack{shiftServers: r.haupt.Verbund.(*shiftServers)}
+	id := r.start(t)
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseAborted || !strings.Contains(m.Error, "vor dem Loslassen") {
+		t.Fatalf("Umzug: %s %q", m.Phase, m.Error)
+	}
+	if got := r.hs.list(); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "Release") }) || !slices.Contains(got, "Resume") {
+		t.Fatalf("Quelle: %v", got)
+	}
+	if got := r.ps.list(); !slices.Contains(got, "Discard") || slices.Contains(got, "Confirm") {
+		t.Fatalf("Ziel: %v", got)
+	}
+}
+
+func addMove(r *shiftRig, m *ShiftMove) {
+	b := r.haupt.book()
+	b.mu.Lock()
+	b.moves = append(b.moves, m)
+	b.mu.Unlock()
+}
+
+// Ein Neustart des Hauptservers beim Loslassen: Hält das Ziel die Kopie
+// noch, bringt er Loslassen und Bestätigen zu Ende; sonst nimmt er zurück.
+func TestVerschiebenHauptNeuGestartetBeimLoslassen(t *testing.T) {
+	const id = "20261206-120000-abcdef"
+	r := newShiftRig(t)
+	addMove(r, &ShiftMove{ID: id, Projects: []string{"shop"}, From: "haupt", To: "power", Phase: PhaseRelease, IP: "203.0.113.7",
+		Domains: []ShiftDomain{{Host: "shop.example.org", Want: "203.0.113.7"}}, Running: "Umzug", Lines: []string{}})
+	if err := r.power.takeLease(id, "Umzug"); err != nil {
+		t.Fatal(err)
+	}
+	r.haupt.resumeShifts(context.Background())
+	m := r.haupt.moveCopy(id)
+	if m.Phase != PhaseMoved || !m.Forward {
+		t.Fatalf("Umzug: %s %q", m.Phase, m.Error)
+	}
+	if got := r.hs.list(); !slices.Equal(got, []string{"Release 203.0.113.7 shop.example.org"}) {
+		t.Fatalf("Quelle: %v", got)
+	}
+	if got := r.ps.list(); !slices.Equal(got, []string{"Confirm"}) {
+		t.Fatalf("Ziel: %v", got)
+	}
+
+	r2 := newShiftRig(t)
+	addMove(r2, &ShiftMove{ID: id, Projects: []string{"shop"}, From: "haupt", To: "power", Phase: PhaseRelease, Lines: []string{}})
+	r2.haupt.resumeShifts(context.Background())
+	if m := r2.haupt.moveCopy(id); m.Phase != PhaseAborted {
+		t.Fatalf("Umzug: %s", m.Phase)
+	}
+	if got := r2.ps.list(); !slices.Contains(got, "Discard") || slices.Contains(got, "Confirm") {
+		t.Fatalf("Ziel: %v", got)
+	}
+	if got := r2.hs.list(); !slices.Contains(got, "Resume") || slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "Release") }) {
+		t.Fatalf("Quelle: %v", got)
+	}
+}
+
+// Fiel der Hauptserver nach dem Loslassen lange aus, hat das Ziel seine
+// Kopie angehalten und die Sperre freigegeben. Bestätigen nimmt die Sperre
+// wieder; verworfen wird nichts.
+func TestVerschiebenHauptLangeWegNachLoslassen(t *testing.T) {
+	const id = "20261206-120000-abcdef"
+	r := newShiftRig(t)
+	addMove(r, &ShiftMove{ID: id, Projects: []string{"shop"}, From: "haupt", To: "power", Phase: PhaseConfirm, Lines: []string{}})
+	r.haupt.resumeShifts(context.Background())
+	r.haupt.retryConfirms(context.Background())
+	if m := r.haupt.moveCopy(id); m.Phase != PhaseMoved {
+		t.Fatalf("Umzug: %s %q", m.Phase, m.Error)
+	}
+	if got := r.ps.list(); !slices.Equal(got, []string{"Confirm"}) {
+		t.Fatalf("Ziel: %v", got)
+	}
+	if got := r.hs.list(); len(got) != 0 {
+		t.Fatalf("Quelle: %v", got)
+	}
+	if info, _ := lauf.CurrentIn(r.power.RunDir); info != nil {
+		t.Fatalf("Sperre steht noch: %v", info.Text())
 	}
 }
