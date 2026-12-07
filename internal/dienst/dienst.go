@@ -411,6 +411,14 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/aktualisieren/zurueck/vorschau", d.session(false, d.handleRevertPlan))
 		mux.HandleFunc("POST /api/aktualisieren/zurueck", d.session(true, d.handleRevert))
 	}
+	if d.Updates != nil && d.Befehle != nil {
+		// Eigener Befehl beim Aktualisieren: Er läuft mit den Rechten des
+		// Projektordners. Setzen verlangt deshalb das Passwort frisch.
+		mux.HandleFunc("GET /api/befehl", d.session(false, d.handleCommands))
+		mux.HandleFunc("POST /api/befehl/vorschau", d.session(false, d.handleCommandPreview))
+		mux.HandleFunc("POST /api/befehl/setzen", d.guard(fresh, d.handleCommandSave))
+		mux.HandleFunc("POST /api/befehl/entfernen", d.session(true, d.handleCommandRemove))
+	}
 	if d.Domains != nil {
 		mux.HandleFunc("GET /api/domains", d.session(false, d.handleDomains))
 		mux.HandleFunc("GET /api/domains/zustand", d.session(false, d.handleDomainStates))

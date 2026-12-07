@@ -189,9 +189,9 @@ func TestCommandPlanProblems(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "liegt nicht in Git") {
 			t.Errorf("Lauf: %v", err)
 		}
-		notes, err := u.CheckFile(context.Background(), mustCommand(t, u))
-		if err != nil || !strings.Contains(strings.Join(notes, " "), "startet so nichts") {
-			t.Errorf("Setzen: %v %v", notes, err)
+		fc, err := u.CheckFile(context.Background(), mustCommand(t, u))
+		if err != nil || !strings.Contains(strings.Join(fc.Warnings, " "), "startet so nichts") {
+			t.Errorf("Setzen: %+v %v", fc, err)
 		}
 		// Am Server ausdrücklich erlaubt: Der Befehl läuft, mit Hinweis.
 		d, _ := befehl.New("shop", setupCmd, "", "", time.Now())
@@ -213,6 +213,41 @@ func TestCommandPlanProblems(t *testing.T) {
 		u.Befehle.Put(d)
 		if pl := planOf(t, u); !strings.Contains(pl.Problem, "liegt nicht im Projektordner") {
 			t.Errorf("Problem: %q", pl.Problem)
+		}
+	})
+	t.Run("Prüfen vor dem Setzen", func(t *testing.T) {
+		_, u := cmdRig(t, setupCmd)
+		check := func(dir string) (FileCheck, error) {
+			d, err := befehl.New("shop", setupCmd, dir, "90m", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return u.CheckFile(context.Background(), d)
+		}
+		fc, err := check("")
+		if err != nil || fc.RunAs.User != "root" || fc.RunAs.Dir != shopDir || fc.RunAs.Timeout != "1 h 30 min" || !strings.Contains(strings.Join(fc.Warnings, " "), "als root") {
+			t.Errorf("root: %+v %v", fc, err)
+		}
+		u.local.(*fakeFS).acc = Account{Owner: &Owner{UID: 1000, GID: 1000, Home: "/home/a"}, Name: "a", Docker: true}
+		if fc, _ := check(""); !strings.Contains(strings.Join(fc.Warnings, " "), "a darf Docker benutzen") {
+			t.Errorf("Docker: %+v", fc)
+		}
+		u.local.(*fakeFS).acc = Account{Owner: &Owner{UID: 1000, GID: 1000, Home: "/home/a"}, Name: "a"}
+		if fc, _ := check(""); len(fc.Warnings) != 0 || fc.RunAs.Docker {
+			t.Errorf("ohne Docker: %+v", fc)
+		}
+		// Ob es einen Pfad außerhalb des Projekts gibt, verrät die Prüfung nicht.
+		u.local.(*fakeFS).dirs["/etc"] = true
+		_, e1 := check("/etc")
+		_, e2 := check("/gibtsnicht")
+		if e1 == nil || e2 == nil || !strings.Contains(e1.Error(), "liegt nicht im Projektordner") || strings.Replace(e2.Error(), "/gibtsnicht", "/etc", 1) != e1.Error() {
+			t.Errorf("außerhalb: %v / %v", e1, e2)
+		}
+		if _, err := check(shopDir + "/fehlt"); err == nil || !strings.Contains(err.Error(), "gibt es nicht") || strings.Contains(err.Error(), "no such") {
+			t.Errorf("fehlt: %v", err)
+		}
+		if fc, err := check(shopDir + "/app"); err != nil || fc.RunAs.Dir != shopDir+"/app" {
+			t.Errorf("Unterordner: %+v %v", fc, err)
 		}
 	})
 	t.Run("Gegenstelle antwortet nicht", func(t *testing.T) {

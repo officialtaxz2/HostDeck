@@ -150,21 +150,33 @@ func (u *Updater) envFor(ctx context.Context, p *Project, d *befehl.Datei) (comm
 	if err != nil {
 		return commandEnv{}, fmt.Errorf("Projektordner %s: %v", root, err)
 	}
+	outside := &befehl.DirError{Err: fmt.Errorf("Ordner des Befehls %s liegt nicht im Projektordner %s", dir, root)}
+	// Erst nach dem Wortlaut prüfen, dann im Dateisystem: Die Vorschau soll
+	// nicht verraten, ob es einen Pfad außerhalb des Projekts gibt.
+	if !within(dir, root) && !within(dir, rroot) && !within(dir, p.Dir) {
+		return commandEnv{}, outside
+	}
 	rdir, err := fsys.Resolve(dir)
 	if err != nil {
-		return commandEnv{}, fmt.Errorf("Ordner des Befehls %s: %v", dir, err)
+		return commandEnv{}, &befehl.DirError{Err: fmt.Errorf("Ordner des Befehls %s gibt es nicht", dir)}
+	}
+	if !within(rdir, rroot) {
+		return commandEnv{}, outside
 	}
 	if fi, err := fsys.Stat(rdir); err != nil || !fi.IsDir() {
-		return commandEnv{}, fmt.Errorf("Ordner des Befehls %s ist kein Ordner", dir)
-	}
-	if rdir != rroot && !strings.HasPrefix(rdir, rroot+"/") {
-		return commandEnv{}, fmt.Errorf("Ordner des Befehls %s liegt nicht im Projektordner %s", dir, root)
+		return commandEnv{}, &befehl.DirError{Err: fmt.Errorf("Ordner des Befehls %s ist kein Ordner", dir)}
 	}
 	acc, err := fsys.Account(rdir)
 	if err != nil {
-		return commandEnv{}, fmt.Errorf("Besitzer von %s: %v", dir, err)
+		return commandEnv{}, &befehl.DirError{Err: fmt.Errorf("Besitzer von %s: %v", dir, err)}
 	}
 	return commandEnv{dir: rdir, root: rroot, acc: acc}, nil
+}
+
+// within: p ist root oder liegt darunter (nur nach dem Wortlaut).
+func within(p, root string) bool {
+	p = filepath.Clean(p)
+	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
 }
 
 // calledFiles sind die Dateien im Projektordner, die im Befehl vorkommen.
@@ -239,7 +251,7 @@ func checkNoGit(gerr error, called []string, d *befehl.Datei) string {
 	case errors.Is(gerr, errNoGit) && d.Aktualisieren.OhneGit:
 		return ""
 	case errors.Is(gerr, errNoGit):
-		return "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl so nicht aus. Soll er ohne Git laufen, erlaube das am Server: sudo hostdeck befehl " + d.Projekt + " --setzen '…' --ohne-git"
+		return "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl so nicht aus. Soll er ohne Git laufen, erlaube das beim Befehl: im Leitstand „Auch ausführen, wenn der Projektordner nicht in Git liegt“, am Server --ohne-git."
 	}
 	return "Git-Stand nicht lesbar (" + firstLine(gerr.Error()) + "). HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl nicht aus."
 }
@@ -276,7 +288,7 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 	}
 	env, err := u.envFor(ctx, p, d)
 	if err != nil {
-		pl.Problem = err.Error() + ". Ändern am Server: sudo hostdeck befehl " + p.Name
+		pl.Problem = err.Error() + ". Ändern unter Version › Eigener Befehl › Ändern oder am Server: sudo hostdeck befehl " + p.Name
 		return pl, nil
 	}
 	cp.Dir, cp.User, cp.Groups, cp.Docker = env.dir, env.acc.Name, env.acc.GroupNames, env.acc.Docker
@@ -852,48 +864,68 @@ func shellEnv(home string) []string {
 	}
 }
 
+// RunAs sagt, wo und als wer ein Befehl laufen wird.
+type RunAs struct {
+	Dir     string   `json:"ordner"`
+	User    string   `json:"benutzer"`
+	Groups  []string `json:"gruppen,omitempty"`
+	Docker  bool     `json:"docker"`
+	Timeout string   `json:"zeitlimit"`
+}
+
+// FileCheck ist die Prüfung eines Befehls vor dem Setzen. Warnings ist,
+// was Vorsicht braucht oder beim Aktualisieren den Start verhindert;
+// Notes ist zur Kenntnis.
+type FileCheck struct {
+	RunAs    RunAs
+	Warnings []string
+	Notes    []string
+}
+
 // CheckFile prüft einen Befehl, bevor er gesetzt wird: Das Projekt gibt es
-// hier, der Ordner liegt im Projektordner. Die Hinweise sagen, als wer er
-// läuft und was HostDeck beim Aktualisieren verlangen wird.
-func (u *Updater) CheckFile(ctx context.Context, d *befehl.Datei) ([]string, error) {
+// hier, der Ordner liegt im Projektordner. Dazu kommt, als wer er läuft und
+// was HostDeck beim Aktualisieren verlangen wird.
+func (u *Updater) CheckFile(ctx context.Context, d *befehl.Datei) (FileCheck, error) {
+	var fc FileCheck
 	if err := befehl.Check(d); err != nil {
-		return nil, err
+		return fc, err
 	}
 	p, err := u.load(ctx, d.Projekt)
 	if errors.Is(err, ErrNotFound) {
-		return nil, fmt.Errorf("Docker kennt hier kein Compose-Projekt %s (Name wie im Leitstand)", d.Projekt)
+		return fc, fmt.Errorf("Docker kennt hier kein Compose-Projekt %s (Name wie im Leitstand)", d.Projekt)
 	}
 	if err != nil {
-		return nil, err
+		return fc, err
 	}
 	env, err := u.envFor(ctx, p, d)
 	if err != nil {
-		return nil, err
+		return fc, err
 	}
-	who := "Läuft in " + env.dir + " als " + env.acc.Name
-	if env.acc.Docker {
-		who += ", mit Zugriff auf Docker"
-	} else {
-		who += ", ohne Zugriff auf Docker"
+	fc.RunAs = RunAs{Dir: env.dir, User: env.acc.Name, Groups: env.acc.GroupNames, Docker: env.acc.Docker, Timeout: d.TimeoutText()}
+	// Wer Docker benutzen darf, kommt darüber auch an alles andere.
+	switch {
+	case env.acc.Name == "root":
+		fc.Warnings = append(fc.Warnings, "Läuft als root und darf damit alles auf dem Server.")
+	case env.acc.Docker:
+		fc.Warnings = append(fc.Warnings, env.acc.Name+" darf Docker benutzen und kommt darüber an alles auf dem Server.")
 	}
-	notes := []string{who + ", höchstens " + d.TimeoutText() + "."}
 	called := u.calledFiles(env, d.Aktualisieren.Befehl)
 	g, gerr := u.gitState(ctx, p.Dir, false)
 	if gerr != nil {
 		g = nil
 		if why := checkNoGit(gerr, relAll(env.root, called), d); why != "" {
-			notes = append(notes, "Beim Aktualisieren startet so nichts: "+why)
+			fc.Warnings = append(fc.Warnings, "Beim Aktualisieren startet so nichts: "+why)
 		} else {
-			notes = append(notes, "Der Projektordner liegt nicht in Git (oder HostDeck ruft dort kein Git auf). Der Befehl läuft dann auf dem jetzigen Stand.")
+			fc.Notes = append(fc.Notes, "Der Projektordner liegt nicht in Git (oder HostDeck ruft dort kein Git auf). Der Befehl läuft dann auf dem jetzigen Stand.")
 		}
 	} else if why := u.checkCalled(ctx, g, called); why != "" {
-		notes = append(notes, "Beim Aktualisieren startet so nichts: "+why)
+		fc.Warnings = append(fc.Warnings, "Beim Aktualisieren startet so nichts: "+why)
 	}
 	for _, w := range befehl.Words(d.Aktualisieren.Befehl) {
 		if w == "git" {
-			notes = append(notes, "Der Befehl ruft selbst git auf. HostDeck spult Git schon vor dem Befehl auf den Stand der Vorschau vor; ein git pull darin holt auch Commits, die danach kamen.")
+			fc.Warnings = append(fc.Warnings, "Der Befehl ruft selbst git auf. HostDeck spult Git schon vor dem Befehl auf den Stand der Vorschau vor; ein git pull darin holt auch Commits, die danach kamen.")
 			break
 		}
 	}
-	return notes, nil
+	return fc, nil
 }

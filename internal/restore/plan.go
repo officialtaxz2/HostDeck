@@ -579,7 +579,7 @@ func (p *Plan) writeCommands(w io.Writer) {
 	if len(p.Commands) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nEigene Befehle beim Aktualisieren (gelten hier sofort, ansehen: sudo hostdeck befehl)\n")
+	fmt.Fprintf(w, "\nEigene Befehle beim Aktualisieren (gelten hier sofort, ansehen im Leitstand oder mit sudo hostdeck befehl)\n")
 	for _, d := range p.Commands {
 		fmt.Fprintf(w, "  %s: %s\n", d.Projekt, d.Aktualisieren.Befehl)
 	}

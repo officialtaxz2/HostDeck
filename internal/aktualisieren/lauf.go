@@ -73,7 +73,7 @@ func (u *Updater) Plan(ctx context.Context, project string, want []string) (Plan
 		return u.planCommand(ctx, p, d, sum)
 	case !errors.Is(err, befehl.ErrNone):
 		return Plan{Project: project, Options: []PlanService{}, Services: []string{}, Steps: []string{},
-			Problem: "Der eigene Befehl ist nicht lesbar: " + err.Error() + ". Prüfen am Server: sudo hostdeck befehl " + project}, nil
+			Problem: "Der eigene Befehl ist nicht lesbar: " + err.Error() + ". Neu setzen unter Version › Eigener Befehl … oder am Server: sudo hostdeck befehl " + project}, nil
 	}
 	return u.plan(ctx, p, want)
 }

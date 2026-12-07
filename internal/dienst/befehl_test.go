@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
@@ -25,14 +26,18 @@ type checkingUpdates struct {
 	recovered []string
 }
 
-func (c *checkingUpdates) CheckFile(_ context.Context, f *befehl.Datei) ([]string, error) {
+func (c *checkingUpdates) CheckFile(_ context.Context, f *befehl.Datei) (aktualisieren.FileCheck, error) {
 	if f.Projekt != "neko" {
-		return nil, errors.New("Docker kennt hier kein Compose-Projekt " + f.Projekt)
+		return aktualisieren.FileCheck{}, errors.New("Docker kennt hier kein Compose-Projekt " + f.Projekt)
 	}
 	if strings.HasPrefix(f.Aktualisieren.Ordner, "/etc") {
-		return nil, errors.New("Ordner des Befehls /etc liegt nicht im Projektordner /opt/neko")
+		return aktualisieren.FileCheck{}, &befehl.DirError{Err: errors.New("Ordner des Befehls /etc liegt nicht im Projektordner /opt/neko")}
 	}
-	return []string{"Läuft in /srv/neko als matze, mit Zugriff auf Docker, höchstens 45 min."}, nil
+	return aktualisieren.FileCheck{
+		RunAs:    aktualisieren.RunAs{Dir: "/srv/neko", User: "deploy", Docker: true, Timeout: f.TimeoutText()},
+		Warnings: []string{"deploy darf Docker benutzen und kommt darüber an alles auf dem Server."},
+		Notes:    []string{"Der Projektordner liegt nicht in Git."},
+	}, nil
 }
 
 func (c *checkingUpdates) Recover(context.Context) []string { return c.recovered }
@@ -56,7 +61,7 @@ func TestEigenerBefehlSetzen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Sum == "" || rep.File.Herkunft.Art != befehl.AmServer || rep.Before == nil || len(rep.Notes) != 1 {
+	if rep.Sum == "" || rep.File.Herkunft.Art != befehl.AmServer || rep.Before == nil || len(rep.Notes) != 1 || len(rep.Warnings) != 1 || rep.RunAs == nil || rep.RunAs.User != "deploy" || rep.RunAs.Timeout != "1 h 30 min" {
 		t.Errorf("Antwort: %+v", rep)
 	}
 	f, sum, err := store.Get("neko")
@@ -127,25 +132,110 @@ func TestEigenerBefehlNurRoot(t *testing.T) {
 	}
 }
 
-func TestEigenerBefehlKeinApiPfad(t *testing.T) {
+// Im Leitstand: Vorschau mit Anmeldung, Setzen nur mit frisch
+// eingegebenem Passwort, Entfernen mit Bestätigung; jede Änderung steht im
+// Protokoll und geht als Mitteilung hinaus.
+func TestEigenerBefehlImLeitstand(t *testing.T) {
 	store := &befehl.Store{Dir: filepath.Join(t.TempDir(), "befehle")}
 	cu := &checkingUpdates{}
-	r, _ := doorRigWith(t, nil, func(d *Dienst) { d.Updates = cu; d.Befehle = store })
+	sent := &sentNotices{}
+	r, clk := doorRigWith(t, nil, func(d *Dienst) { d.Updates = cu; d.Befehle = store; d.Notify = sent })
 	ctx := context.Background()
 	if err := r.c.SetPassword(ctx, testPW); err != nil {
 		t.Fatal(err)
+	}
+	body := `{"projekt":"neko","befehl":"bash setup.sh --no-cache","zeitlimit":"90m","ohne_git":true}`
+	if code, _ := r.api(t, "POST", "/api/befehl/setzen", "", body); code != http.StatusUnauthorized {
+		t.Errorf("ohne Anmeldung: %d", code)
 	}
 	sid, err := r.c.Door().Login(ctx, testPW, web.Visitor{Gate: "Test", Addr: "203.0.113.9"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.api(t, "POST", "/api/bestaetigen", sid, `{"passwort":"`+testPW+`"}`)
-	body := `{"projekt":"neko","befehl":"touch /tmp/x"}`
-	for _, p := range []string{"/api/befehl", "/api/aktualisieren/befehl", "/api/gespraech/befehl", "/api/aktualisieren/vorschau", "/api/aktualisieren/starten"} {
-		r.api(t, "POST", p, sid, body)
+	// Vorschau: geprüft, nichts gespeichert.
+	code, b := r.api(t, "POST", "/api/befehl/vorschau", sid, body)
+	if code != 200 || !strings.Contains(b, `"laeuft":{"ordner":"/srv/neko","benutzer":"deploy","docker":true,"zeitlimit":"1 h 30 min"}`) || !strings.Contains(b, `"warnungen":["deploy darf Docker`) || !strings.Contains(b, `"art":"am-server","von":"Leitstand"`) {
+		t.Fatalf("Vorschau: %d %s", code, b)
+	}
+	if code, b := r.api(t, "POST", "/api/befehl/vorschau", sid, `{"projekt":"gibtsnicht","befehl":"true"}`); code != http.StatusUnprocessableEntity || !strings.Contains(b, "kein Compose-Projekt") {
+		t.Errorf("unbekanntes Projekt: %d %s", code, b)
+	}
+	// Fehler am Ordner nennen das Feld, auch schon beim Wortlaut.
+	for _, dir := range []string{"/etc", "etc/../x"} {
+		if code, b := r.api(t, "POST", "/api/befehl/vorschau", sid, `{"projekt":"neko","befehl":"true","ordner":"`+dir+`"}`); code != http.StatusUnprocessableEntity || !strings.Contains(b, `"feld":"ordner"`) {
+			t.Errorf("Ordner %s: %d %s", dir, code, b)
+		}
 	}
 	if _, _, err := store.Get("neko"); !errors.Is(err, befehl.ErrNone) {
-		t.Errorf("ein /api/-Pfad hat einen Befehl geschrieben: %v", err)
+		t.Fatalf("Vorschau hat gespeichert: %v", err)
+	}
+	// Setzen: nur mit frisch eingegebenem Passwort.
+	if code, b := r.api(t, "POST", "/api/befehl/setzen", sid, body); code != http.StatusForbidden || !strings.Contains(b, `"bestaetigen":true`) || !strings.Contains(b, `"frisch":true`) {
+		t.Fatalf("ohne Bestätigung: %d %s", code, b)
+	}
+	r.api(t, "POST", "/api/bestaetigen", sid, `{"passwort":"`+testPW+`"}`)
+	clk.add(2 * FreshConfirm)
+	if code, b := r.api(t, "POST", "/api/befehl/setzen", sid, body); code != http.StatusForbidden || !strings.Contains(b, `"frisch":true`) {
+		t.Fatalf("nicht mehr frisch: %d %s", code, b)
+	}
+	r.api(t, "POST", "/api/bestaetigen", sid, `{"passwort":"`+testPW+`"}`)
+	if code, b := r.api(t, "POST", "/api/befehl/setzen", sid, body); code != 200 {
+		t.Fatalf("setzen: %d %s", code, b)
+	}
+	f, _, err := store.Get("neko")
+	if err != nil || f.Aktualisieren.Befehl != "bash setup.sh --no-cache" || f.Aktualisieren.Zeitlimit != "90m" || !f.Aktualisieren.OhneGit ||
+		f.Herkunft.Art != befehl.AmServer || f.Herkunft.Von != befehl.ImLeitstand || !strings.HasPrefix(f.Herkunft.Text(), "im Leitstand gesetzt am") {
+		t.Fatalf("gespeichert: %+v %v", f, err)
+	}
+	if code, b := r.api(t, "GET", "/api/befehl", sid, ""); code != 200 || !strings.Contains(b, `"projekt":"neko"`) {
+		t.Errorf("Liste: %d %s", code, b)
+	}
+	// Derselbe Befehl noch einmal: Vorschau und Setzen sagen „unverändert“,
+	// nichts wird geschrieben, gemeldet oder protokolliert.
+	if code, b := r.api(t, "POST", "/api/befehl/vorschau", sid, body); code != 200 || !strings.Contains(b, `"unveraendert":true`) {
+		t.Errorf("Vorschau unverändert: %d %s", code, b)
+	}
+	clk.add(2 * time.Second)
+	r.api(t, "POST", "/api/bestaetigen", sid, `{"passwort":"`+testPW+`"}`)
+	if code, b := r.api(t, "POST", "/api/befehl/setzen", sid, body); code != 200 || !strings.Contains(b, `"unveraendert":true`) {
+		t.Errorf("Setzen unverändert: %d %s", code, b)
+	}
+	if g, _, _ := store.Get("neko"); g == nil || !g.Herkunft.Zeit.Equal(f.Herkunft.Zeit) {
+		t.Errorf("unverändert neu geschrieben: %+v", g)
+	}
+	if code, _ := r.api(t, "POST", "/api/befehl/setzen", sid, `{"projekt":"neko","befehl":"x","mehr":1}`); code != http.StatusBadRequest {
+		t.Errorf("unbekanntes Feld: %d", code)
+	}
+	// Entfernen.
+	if code, b := r.api(t, "POST", "/api/befehl/entfernen", sid, `{"projekt":"neko"}`); code != 200 || !strings.Contains(b, `"entfernt":true`) {
+		t.Fatalf("entfernen: %d %s", code, b)
+	}
+	if _, _, err := store.Get("neko"); !errors.Is(err, befehl.ErrNone) {
+		t.Errorf("nach dem Entfernen: %v", err)
+	}
+	jr := journal(t, r)
+	for _, want := range []string{
+		"projekt|Eigener Befehl für neko gesetzt (im Leitstand): bash setup.sh --no-cache|203.0.113.9|Befehl: bash setup.sh --no-cache;Zeitlimit: 1 h 30 min;Ohne Git erlaubt",
+		"projekt|Eigener Befehl für neko entfernt (im Leitstand); Aktualisieren läuft wieder wie üblich|203.0.113.9|Bisher: bash setup.sh",
+	} {
+		if !strings.Contains(jr, want) {
+			t.Errorf("Protokoll ohne %q:\n%s", want, jr)
+		}
+	}
+	if got := sent.titles(); got != "neko: eigener Befehl gesetzt|neko: eigener Befehl entfernt" {
+		t.Errorf("Mitteilungen: %q", got)
+	}
+	sent.mu.Lock()
+	if len(sent.got) > 0 && !strings.Contains(sent.got[0].Text, "im Leitstand von 203.0.113.9") {
+		t.Errorf("Mitteilung: %q", sent.got[0].Text)
+	}
+	sent.mu.Unlock()
+	// Die Wege des Dienstes für root bleiben unter /api/ unerreichbar.
+	for _, p := range []string{"/api/intern/befehl", "/api/gespraech/befehl", "/api/aktualisieren/befehl"} {
+		r.api(t, "POST", p, sid, `{"projekt":"neko","befehl":"touch /tmp/x"}`)
+	}
+	if _, _, err := store.Get("neko"); !errors.Is(err, befehl.ErrNone) {
+		t.Errorf("ein anderer /api/-Pfad hat einen Befehl geschrieben: %v", err)
 	}
 }
 
@@ -286,6 +376,9 @@ func (s *sentNotices) titles() string {
 	var out []string
 	for _, m := range s.got {
 		out = append(out, m.Title)
+		if m.Tag != "" { // ein Tag ließe eine Änderung die vorige verdrängen
+			out = append(out, "Tag="+m.Tag)
+		}
 	}
 	return strings.Join(out, "|")
 }

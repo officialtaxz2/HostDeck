@@ -5,8 +5,8 @@
 // Ein Befehl läuft als root oder als Besitzer des Projektordners. Darum
 // liegt er nicht im Projektordner, wo ein Container oder ein „git pull“ ihn
 // ändern könnte, sondern in einer Datei von HostDeck, die nur root lesen und
-// schreiben darf. Setzen geht nur am Server (sudo hostdeck befehl); der
-// Leitstand zeigt ihn nur an und löst ihn aus.
+// schreiben darf. Setzen geht am Server (sudo hostdeck befehl) oder im
+// Leitstand mit frisch eingegebenem Passwort, beides über den Dienst.
 package befehl
 
 import (
@@ -31,7 +31,7 @@ import (
 
 // Herkunft eines Befehls.
 const (
-	AmServer    = "am-server"   // mit sudo hostdeck befehl gesetzt
+	AmServer    = "am-server"   // hier gesetzt: mit sudo hostdeck befehl oder im Leitstand (Von)
 	Verschieben = "verschieben" // per Verschieben von einem anderen Server
 	Backup      = "backup"      // beim Wiederherstellen aus einem Backup
 )
@@ -71,6 +71,11 @@ type Aktualisieren struct {
 	// Dateien im Projekt aufruft, nur damit. Nur am Server setzbar.
 	OhneGit bool `json:"ohne_git,omitempty"`
 }
+
+// ImLeitstand steht bei einem hier gesetzten Befehl (AmServer) in Von, wenn
+// er im Leitstand gesetzt wurde. Ältere Versionen lesen ihn als „am Server
+// gesetzt“.
+const ImLeitstand = "Leitstand"
 
 // Herkunft sagt, woher der Befehl kam.
 type Herkunft struct {
@@ -117,6 +122,9 @@ func (h Herkunft) Text() string {
 	case Backup:
 		return "kam am " + when + " beim Wiederherstellen aus dem Backup von " + h.Von
 	}
+	if h.Von == ImLeitstand {
+		return "im Leitstand gesetzt am " + when
+	}
 	return "am Server gesetzt am " + when
 }
 
@@ -156,16 +164,23 @@ func CheckCommand(s string) error {
 	return nil
 }
 
+// DirError ist ein Fehler an der Angabe des Ordners; der Leitstand
+// markiert dann dieses Feld.
+type DirError struct{ Err error }
+
+func (e *DirError) Error() string { return e.Err.Error() }
+func (e *DirError) Unwrap() error { return e.Err }
+
 // CheckDir prüft die Angabe des Ordners (ohne Dateisystem).
 func CheckDir(s string) error {
 	if s == "" {
 		return nil
 	}
 	if !filepath.IsAbs(s) || filepath.Clean(s) != s || strings.Contains(s, "..") {
-		return fmt.Errorf("Ordner %q muss ein absoluter Pfad ohne .. sein", s)
+		return &DirError{fmt.Errorf("Ordner %q muss ein absoluter Pfad ohne .. sein", s)}
 	}
 	if err := CheckCommand(s); err != nil {
-		return fmt.Errorf("Ordner: %v", err)
+		return &DirError{fmt.Errorf("Ordner: %v", err)}
 	}
 	return nil
 }
@@ -191,6 +206,9 @@ func Check(d *Datei) error {
 	}
 	switch d.Herkunft.Art {
 	case AmServer:
+		if d.Herkunft.Von != "" && d.Herkunft.Von != ImLeitstand {
+			return errors.New("Herkunft mit unbekannter Angabe, wo gesetzt")
+		}
 	case Verschieben, Backup:
 		if d.Herkunft.Von == "" || len(d.Herkunft.Von) > maxOriginFromLn || CheckCommand(d.Herkunft.Von) != nil {
 			return errors.New("Herkunft ohne gültige Angabe, woher")

@@ -145,8 +145,18 @@ Servers und die Version. Eingespielt wird nie von selbst.
 ## Eigener Befehl beim Aktualisieren
 
 Manche Projekte bringen ihr eigenes Setup-Skript mit, das mehr tut als Images holen und neu starten.
-Für so ein Projekt legst du am Server einen eigenen Befehl fest; beim **Aktualisieren** im Leitstand
-läuft dann dieser Befehl statt Compose:
+Für so ein Projekt legst du einen eigenen Befehl fest; beim **Aktualisieren** im Leitstand läuft dann
+dieser Befehl statt Compose.
+
+**Im Leitstand:** Auf der Seite des Projekts in der Karte **Version** auf **Eigener Befehl …** (oder bei
+einem schon gesetzten Befehl auf **Ändern …**). Dort trägst du Befehl, Ordner (leer: der
+Compose-Ordner) und Zeitlimit ein; **Prüfen** zeigt, als wer und wo er laufen wird, und warnt, wenn
+das root ist oder der Benutzer Docker benutzen darf. **Speichern** verlangt dein Leitstand-Passwort
+frisch (nicht älter als eine Minute; am Notausgang genügt der Link), denn der Befehl läuft mit den
+Rechten des Projektordners. Jede Änderung steht im Protokoll und kommt als eigene Mitteilung.
+**Entfernen …** stellt das Projekt wieder auf Compose.
+
+**Am Server** geht dasselbe mit:
 
 ```bash
 sudo hostdeck befehl neko --setzen 'bash setup.sh --no-cache'
@@ -156,9 +166,9 @@ sudo hostdeck befehl                    # alle zeigen
 sudo hostdeck befehl neko --entfernen   # wieder Compose
 ```
 
-Setzen, Ändern und Entfernen geht nur so, als root am Server; der Leitstand zeigt den Befehl nur. Der
-Befehl liegt in `/var/lib/hostdeck/befehle/<projekt>.json` (nur root) und steht mit Wortlaut im
-Protokoll. Er läuft nur beim Aktualisieren, nie beim Starten oder nach einem Neustart.
+Der Befehl liegt in `/var/lib/hostdeck/befehle/<projekt>.json` (nur root). Jedes Setzen, Ändern und
+Entfernen steht mit Wortlaut im Protokoll und geht als Mitteilung hinaus, mit Ort und Adresse. Er läuft
+nur beim Aktualisieren, nie beim Starten oder nach einem Neustart.
 
 **Git holt HostDeck selbst.** Liegt der Projektordner in Git, holt die Vorschau die neuen Commits und
 zeigt sie mit den geänderten Dateien. Beim Start spult HostDeck Git genau auf diesen Stand vor (nur
@@ -168,7 +178,8 @@ wie es ist, und der Befehl läuft auf dem jetzigen Stand. Ruft der Befehl eine D
 `setup.sh`), muss sie in Git liegen und unverändert sein, sonst startet nichts. Das gilt auch, wenn
 HostDeck Git dort nicht prüfen kann: Lehnt es den Git-Ordner ab (etwa wegen eines Eintrags in
 `.git/config`, der beim Aufruf von Git ein Programm starten würde), startet nichts. Liegt der Ordner gar
-nicht in Git, startet so ein Befehl nur, wenn du ihn mit `--ohne-git` gesetzt hast; dann prüft HostDeck
+nicht in Git, startet so ein Befehl nur, wenn du das beim Befehl erlaubt hast (im Leitstand „Auch
+ausführen, wenn der Projektordner nicht in Git liegt“, am Server `--ohne-git`); dann prüft HostDeck
 die Datei nicht, und die Vorschau sagt das.
 
 **Wie er läuft.** Im Ordner des Befehls (Standard: der Compose-Ordner; er muss im Projektordner liegen)
