@@ -20,6 +20,9 @@ type Runner func(ctx context.Context, name string, args ...string) ([]byte, erro
 type Target struct {
 	Root string // Wurzel für Tests; leer: /
 	Run  Runner
+	// When sagt in der Vorschau, wann HostDeck übernimmt; leer: „am
+	// Umzugstag“.
+	When string
 }
 
 func (t *Target) path(p string) string {
@@ -133,7 +136,7 @@ func (t *Target) Do(ctx context.Context, lv Level, w io.Writer) Result {
 		case news == 0 && adds == 0 && len(other) == 0:
 			say("✓", "%s: schon so da", it.Title)
 		case !lv.Apply:
-			say("·", "%s: %s", it.Title, previewText(it, news, adds))
+			say("·", "%s: %s", it.Title, previewText(it, news, adds, t.when()))
 		default:
 			changed, err := t.apply(states, users, groups)
 			if err != nil {
@@ -177,16 +180,23 @@ func (t *Target) Do(ctx context.Context, lv Level, w io.Writer) Result {
 	return res
 }
 
-func previewText(it Item, news, adds int) string {
+func (t *Target) when() string {
+	if t.When != "" {
+		return t.When
+	}
+	return "am Umzugstag"
+}
+
+func previewText(it Item, news, adds int, when string) string {
 	switch {
 	case news > 0 && adds > 0:
-		return fmt.Sprintf("käme am Umzugstag dazu (%s, dazu %s)", plural(news, "neue Datei", "neue Dateien"), addText(it, adds))
+		return fmt.Sprintf("käme %s dazu (%s, dazu %s)", when, plural(news, "neue Datei", "neue Dateien"), addText(it, adds))
 	case adds > 0:
-		return "käme am Umzugstag dazu (" + addText(it, adds) + ")"
+		return "käme " + when + " dazu (" + addText(it, adds) + ")"
 	case len(it.Units) > 0:
-		return "käme am Umzugstag dazu und würde eingeschaltet"
+		return "käme " + when + " dazu und würde eingeschaltet"
 	default:
-		return "käme am Umzugstag dazu"
+		return "käme " + when + " dazu"
 	}
 }
 

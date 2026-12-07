@@ -91,6 +91,8 @@ type PairRequest struct {
 	Port     int    `json:"port,omitempty"`
 	User     string `json:"benutzer,omitempty"`
 	Password string `json:"passwort"`
+	// GitAccess: nach dem Koppeln den Git-Zugang von root mitgeben.
+	GitAccess bool `json:"git_zugang,omitempty"`
 }
 
 // PairCommand ist der Befehl für den Nebenserver.
@@ -114,6 +116,8 @@ type ServerPage struct {
 	Stand *Kurzstand `json:"stand,omitempty"`
 	// Follow: Nebenserver, die noch nicht die Version dieses Servers haben.
 	Follow map[string]UpdateFollow `json:"nachziehen,omitempty"`
+	// Git: was dieser Server als Git-Zugang weitergeben kann; nil: nichts.
+	Git *GitAccessInfo `json:"git_zugang,omitempty"`
 }
 
 // NebenInfo sagt im Notausgang eines Nebenservers, zu welchem
@@ -389,6 +393,7 @@ func (d *Dienst) serverPage(from int) ServerPage {
 	}
 	p.Self, p.Key = d.Verbund.Self(), d.Verbund.Key()
 	p.Servers = d.Verbund.List()
+	p.Git = d.gitAccessInfo()
 	if f := d.Verbund.Follow(); len(f) > 0 {
 		p.Follow = f
 	}
@@ -525,8 +530,13 @@ func (d *Dienst) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "Bitte das Passwort des Servers angeben. Ohne Passwort-Anmeldung per SSH: Koppeln mit Befehl."})
 		return
 	}
+	gate, addr := visitor(r)
 	d.startServerJob(w, r, req.Name, "Koppeln", func(ctx context.Context, in backup.Input, out io.Writer) int {
-		return d.Verbund.Pair(ctx, req, in, out)
+		code := d.Verbund.Pair(ctx, req, in, out)
+		if code == 0 && req.GitAccess {
+			d.pairGitAccess(ctx, req.Name, out, gate, addr)
+		}
+		return code
 	})
 }
 
@@ -562,6 +572,9 @@ func (d *Dienst) handlePairCommand(w http.ResponseWriter, r *http.Request) {
 type serverNameRequest struct {
 	Name   string `json:"name"`
 	Remove bool   `json:"entfernen,omitempty"`
+	// GitAccess: beim Verbinden (Koppeln mit Befehl) den Git-Zugang
+	// mitgeben.
+	GitAccess bool `json:"git_zugang,omitempty"`
 }
 
 // handleConnect: POST /api/server/verbinden {name}
@@ -582,8 +595,13 @@ func (d *Dienst) handleConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, apiError{Error: "Für „" + clip(req.Name) + "“ gibt es keinen gültigen Befehl mehr. Leg den Server neu an; der Einmal-Code gilt 30 Minuten."})
 		return
 	}
+	gate, addr := visitor(r)
 	d.startServerJob(w, r, req.Name, "Verbinden", func(ctx context.Context, in backup.Input, out io.Writer) int {
-		return d.Verbund.Connect(ctx, req.Name, in, out)
+		code := d.Verbund.Connect(ctx, req.Name, in, out)
+		if code == 0 && req.GitAccess {
+			d.pairGitAccess(ctx, req.Name, out, gate, addr)
+		}
+		return code
 	})
 }
 

@@ -5,9 +5,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/tuning"
@@ -632,4 +635,211 @@ func readIDs(file string) map[uint32]string {
 		}
 	}
 	return out
+}
+
+// ---------- Git-Zugang für einen Nebenserver ----------
+
+// GitAccessKey ist der Punkt „Git-Zugang von root“.
+const GitAccessKey = "zugang:git:/root"
+
+// GitPlan sagt, was der Git-Zugang von root umfasst, ohne Inhalte
+// mitzunehmen. Gelesen werden dafür nur ~/.ssh/config, die .pub-Dateien
+// und authorized_keys; ein privater Schlüssel nur, wenn ihm die .pub fehlt.
+type GitPlan struct {
+	Paths []string // Dateien auf diesem Server, in der Reihenfolge der Übergabe
+	Shown []string // dieselben als ~/…
+	// Login sind mitgehende private Schlüssel (~/.ssh/…), deren öffentlicher
+	// Teil in authorized_keys von root auf diesem Server steht: Wer sie hat,
+	// meldet sich hier als root an.
+	Login []string
+	// Notes nennt Schlüssel aus ~/.ssh/config, die nicht mitgehen.
+	Notes []string
+	files []gitFile
+}
+
+type gitFile struct{ path, how string }
+
+const rootSSH = "/root/.ssh"
+
+// GitPlan stellt den Git-Zugang von root zusammen: private Schlüssel (mit
+// .pub, mit Standardnamen oder von IdentityFile in ~/.ssh/config genannt),
+// config, known_hosts und ~/.gitconfig.
+func (s Source) GitPlan() GitPlan {
+	var p GitPlan
+	add := func(file, how string) {
+		fi, err := os.Lstat(s.path(file))
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxFile {
+			return
+		}
+		p.files = append(p.files, gitFile{file, how})
+		p.Paths = append(p.Paths, file)
+		p.Shown = append(p.Shown, "~"+strings.TrimPrefix(file, "/root"))
+	}
+	keys := s.privateKeys(rootSSH)
+	cfg, _, _, _, _ := s.read(rootSSH + "/config")
+	named, notes := identityFiles(cfg)
+	p.Notes = notes
+	for _, k := range named {
+		fi, err := os.Lstat(s.path(rootSSH + "/" + k))
+		if err == nil && fi.Mode().IsRegular() && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range keys {
+		add(rootSSH+"/"+k, HowFile)
+		add(rootSSH+"/"+k+".pub", HowFile)
+	}
+	add(rootSSH+"/config", HowFile)
+	add(rootSSH+"/known_hosts", HowLines)
+	add("/root/.gitconfig", HowFile)
+	p.Login = s.loginKeys(keys)
+	return p
+}
+
+// GitAccess ist der Zugang von root zu Git-Gegenstellen (GitPlan) mit
+// Inhalten. Den gibt der Hauptserver an einen Nebenserver weiter; ohne
+// alles davon: false.
+func (s Source) GitAccess() (Item, bool) {
+	ids := readIDs(s.path("/etc/passwd"))
+	gids := readIDs(s.path("/etc/group"))
+	it := Item{Key: GitAccessKey, Kind: KindAccess, Users: []string{"root"},
+		Detail: "Damit holt der Nebenserver wie dieser Server Code mit git, etwa von GitHub. Vorhandene Dateien bleiben; known_hosts bekommt nur fehlende Zeilen."}
+	var shown []string
+	for _, g := range s.GitPlan().files {
+		f, ok := s.file(g.path, g.path, g.how, ids, gids)
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(g.path, rootSSH+"/") {
+			f.DirMode = 0o700
+		}
+		it.Files = append(it.Files, f)
+		shown = append(shown, "~"+strings.TrimPrefix(g.path, "/root"))
+	}
+	if len(it.Files) == 0 {
+		return Item{}, false
+	}
+	it.Title = GitAccessTitle(shown)
+	return it, true
+}
+
+// GitAccessTitle ist der Titel des Punkts zu den Dateien (~/…).
+func GitAccessTitle(shown []string) string {
+	return "Git-Zugang von root (" + strings.Join(shown, ", ") + ")"
+}
+
+// identityFiles liest die IdentityFile-Zeilen aus ~/.ssh/config: Namen
+// direkt in ~/.ssh gehen mit, für alles andere ein Hinweis.
+func identityFiles(cfg []byte) (names, notes []string) {
+	for _, line := range strings.Split(string(cfg), "\n") {
+		line = strings.TrimSpace(line)
+		i := strings.IndexAny(line, " \t=")
+		if i < 0 || !strings.EqualFold(line[:i], "IdentityFile") {
+			continue
+		}
+		val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line[i:]), "=")), `"`)
+		if val == "" || strings.EqualFold(val, "none") {
+			continue
+		}
+		p := val
+		switch {
+		case strings.HasPrefix(p, "~/"):
+			p = "/root/" + p[2:]
+		case strings.HasPrefix(p, "%d/"):
+			p = "/root/" + p[3:]
+		}
+		dir, name := path.Split(p)
+		if dir == rootSSH+"/" && gitKeyName(name) && !strings.ContainsAny(name, "%*?$") {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+			continue
+		}
+		note := "~/.ssh/config nennt den Schlüssel " + val + "; HostDeck gibt nur Dateien direkt in ~/.ssh mit, diesen nicht."
+		if !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+	}
+	return names, notes
+}
+
+// gitKeyName: darf eine Datei dieses Namens als Schlüssel mitgehen?
+func gitKeyName(n string) bool {
+	return n != "" && !strings.HasPrefix(n, ".") && !gitAccessDenied[n] && n != "config" && n != "known_hosts"
+}
+
+// loginKeys sind die privaten Schlüssel unter keys, deren öffentlicher Teil
+// in authorized_keys (oder authorized_keys2) von root auf diesem Server
+// steht.
+func (s Source) loginKeys(keys []string) []string {
+	allowed := map[string]bool{}
+	for _, n := range []string{"authorized_keys", "authorized_keys2"} {
+		b, _, _, _, ok := s.read(rootSSH + "/" + n)
+		for ok && len(b) > 0 {
+			pk, _, _, rest, err := ssh.ParseAuthorizedKey(b)
+			if err != nil {
+				break
+			}
+			allowed[string(pk.Marshal())] = true
+			b = rest
+		}
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	var out []string
+	for _, k := range keys {
+		if strings.HasSuffix(k, ".pub") {
+			continue
+		}
+		var pk ssh.PublicKey
+		if b, _, _, _, ok := s.read(rootSSH + "/" + k + ".pub"); ok {
+			pk, _, _, _, _ = ssh.ParseAuthorizedKey(b)
+		} else if b, _, _, _, ok := s.read(rootSSH + "/" + k); ok {
+			if sg, err := ssh.ParsePrivateKey(b); err == nil {
+				pk = sg.PublicKey()
+			}
+		}
+		if pk != nil && allowed[string(pk.Marshal())] {
+			out = append(out, "~/.ssh/"+k)
+		}
+	}
+	return out
+}
+
+// gitAccessDenied sind Dateien in ~/.ssh, die mehr täten als Git den Weg zu
+// öffnen: Anmelden am Server, Befehle oder Umgebung bei jeder Anmeldung.
+var gitAccessDenied = map[string]bool{"authorized_keys": true, "authorized_keys2": true, "rc": true, "environment": true}
+
+// CheckGitAccess prüft auf dem Nebenserver, was als Git-Zugang ankommt: nur
+// dieser eine Punkt, nur Dateien von root in ~/.ssh und ~/.gitconfig, keine
+// Aufgaben, Dienste oder Einstellungen des Servers. Schreibrechte für Gruppe
+// und andere nimmt es weg.
+func CheckGitAccess(lv *Level) error {
+	if len(lv.Items) != 1 {
+		return fmt.Errorf("Git-Zugang: genau ein Punkt erwartet, nicht %d", len(lv.Items))
+	}
+	it := lv.Items[0]
+	if it.Key != GitAccessKey || it.Kind != KindAccess || it.Manual != "" || len(it.Needs) > 0 || len(it.Units) > 0 ||
+		it.Cron || it.Sysctl || it.TimeZone != "" || len(it.Users) != 1 || it.Users[0] != "root" || len(it.Files) == 0 {
+		return fmt.Errorf("Git-Zugang: unerwarteter Punkt %q", it.Key)
+	}
+	for i := range it.Files {
+		f := &it.Files[i]
+		dir, name := path.Split(f.Path)
+		ok := false
+		switch {
+		case f.Path == "/root/.gitconfig":
+			ok = f.How == HowFile
+		case dir == "/root/.ssh/" && name == "known_hosts":
+			ok = f.How == HowLines
+		case dir == "/root/.ssh/" && (gitKeyName(name) || name == "config"):
+			ok = f.How == HowFile
+		}
+		if !ok || f.Owner != "root" || f.Mode&^0o777 != 0 || (f.DirMode != 0 && f.DirMode != 0o700) {
+			return fmt.Errorf("Git-Zugang: %s nimmt dieser Server nicht an", f.Path)
+		}
+		f.Mode &^= 0o022
+	}
+	return nil
 }

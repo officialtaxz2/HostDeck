@@ -3,12 +3,17 @@ package serverebene
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 )
@@ -335,5 +340,140 @@ func TestAlteAdresse(t *testing.T) {
 	}
 	if _, cut := FindAddress(context.Background(), root, []string{"/opt/app"}, nil, []string{"203.0.113.180"}, Limits{Files: 1, Bytes: 1 << 20, Hits: 10}); !cut {
 		t.Error("Grenze greift nicht")
+	}
+}
+
+// Git-Zugang für einen Nebenserver: nur ~/.ssh (ohne authorized_keys) und
+// ~/.gitconfig von root; drüben bleibt Vorhandenes, known_hosts bekommt nur
+// fehlende Zeilen.
+func TestGitZugang(t *testing.T) {
+	s := oldServer(t)
+	put(t, s.Root, "/root/.gitconfig", "[user]\n\tname = Server\n", 0o664)
+	it, ok := s.GitAccess()
+	if !ok {
+		t.Fatal("kein Git-Zugang")
+	}
+	var paths []string
+	for _, f := range it.Files {
+		paths = append(paths, f.Path+":"+f.How)
+	}
+	if strings.Join(paths, " ") != "/root/.ssh/id_ed25519:datei /root/.ssh/id_ed25519.pub:datei /root/.ssh/known_hosts:zeilen /root/.gitconfig:datei" ||
+		it.Title != "Git-Zugang von root (~/.ssh/id_ed25519, ~/.ssh/id_ed25519.pub, ~/.ssh/known_hosts, ~/.gitconfig)" {
+		t.Fatalf("Punkt: %v %q", paths, it.Title)
+	}
+	if _, ok := (Source{Root: t.TempDir()}).GitAccess(); ok {
+		t.Error("ohne Dateien trotzdem ein Punkt")
+	}
+
+	neu := t.TempDir()
+	fakeIDs(t, neu)
+	put(t, neu, "/root/.ssh/known_hosts", "gitlab.com ssh-ed25519 AAAAgl\n", 0o600)
+	put(t, neu, "/root/.gitconfig", "[user]\n\tname = Neu\n", 0o644)
+	tg := &Target{Root: neu, When: "beim Übernehmen"}
+	lv := Level{Items: Strip([]Item{it})}
+	if err := CheckGitAccess(&lv); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if res := tg.Do(context.Background(), lv, &out); res.Warn != 1 || !strings.Contains(out.String(), "käme beim Übernehmen dazu") || !strings.Contains(out.String(), "/root/.gitconfig liegt hier schon anders") {
+		t.Errorf("Vorschau: %+v\n%s", res, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(neu, "/root/.ssh/id_ed25519")); err == nil {
+		t.Fatal("Vorschau hat geschrieben")
+	}
+	lv = Level{Apply: true, Items: []Item{it}}
+	if err := CheckGitAccess(&lv); err != nil || lv.Items[0].Files[3].Mode != 0o644 {
+		t.Fatalf("Prüfen: %v %o", err, lv.Items[0].Files[3].Mode)
+	}
+	out.Reset()
+	tg.Do(context.Background(), lv, &out)
+	if read(t, neu, "/root/.ssh/id_ed25519") != "PRIVAT\n" || read(t, neu, "/root/.ssh/known_hosts") != "gitlab.com ssh-ed25519 AAAAgl\ngithub.com ssh-ed25519 AAAAgh\n" ||
+		read(t, neu, "/root/.gitconfig") != "[user]\n\tname = Neu\n" {
+		t.Errorf("übernommen:\n%s", out.String())
+	}
+	if fi, _ := os.Stat(filepath.Join(neu, "/root/.ssh/id_ed25519")); fi == nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("Rechte: %v", fi)
+	}
+
+	// Mehr als Git-Zugang nimmt der Nebenserver nicht an.
+	bad := func(name string, change func(it *Item)) {
+		x, _ := s.GitAccess()
+		x.Files = append([]File(nil), x.Files...)
+		change(&x)
+		if err := CheckGitAccess(&Level{Items: []Item{x}}); err == nil {
+			t.Errorf("%s: angenommen", name)
+		}
+	}
+	bad("authorized_keys", func(it *Item) { it.Files[0].Path = "/root/.ssh/authorized_keys" })
+	bad("rc", func(it *Item) { it.Files[0].Path = "/root/.ssh/rc" })
+	bad("anderer Ordner", func(it *Item) { it.Files[0].Path = "/etc/cron.d/x" })
+	bad("Unterordner", func(it *Item) { it.Files[0].Path = "/root/.ssh/../.bashrc" })
+	bad("anderer Benutzer", func(it *Item) { it.Files[0].Owner = "demo" })
+	bad("Dienst", func(it *Item) { it.Units = []string{"x.service"} })
+	bad("known_hosts als Datei", func(it *Item) { it.Files[2].How = HowFile })
+	bad("setuid", func(it *Item) { it.Files[0].Mode = 0o4755 })
+	if err := CheckGitAccess(&Level{}); err == nil {
+		t.Error("leer angenommen")
+	}
+}
+
+// sshKey macht ein Schlüsselpaar: privat (OpenSSH-Format) und öffentlich
+// (Zeile für authorized_keys).
+func sshKey(t *testing.T) (string, string) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := ssh.MarshalPrivateKey(priv, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(blk)), string(ssh.MarshalAuthorizedKey(pk))
+}
+
+func TestGitZugangPlan(t *testing.T) {
+	s := Source{Root: t.TempDir()}
+	fakeIDs(t, s.Root)
+	privA, pubA := sshKey(t)
+	privB, pubB := sshKey(t)
+	privC, _ := sshKey(t)
+	put(t, s.Root, "/root/.ssh/id_ed25519", privA, 0o600)
+	put(t, s.Root, "/root/.ssh/id_ed25519.pub", pubA, 0o644)
+	put(t, s.Root, "/root/.ssh/deploy", privB, 0o600) // ohne .pub, nur über config
+	put(t, s.Root, "/root/.ssh/fremd", privC, 0o600)  // weder .pub noch config: bleibt
+	put(t, s.Root, "/root/.ssh/config", "Host github.com\n  IdentityFile ~/.ssh/deploy\n  IdentityFile=/opt/keys/gh\nHost x\n\tidentityfile %d/.ssh/authorized_keys\n  IdentityFile ~/.ssh/fehlt\n", 0o600)
+	put(t, s.Root, "/root/.ssh/authorized_keys", "# Anmeldung\nkaputt\n"+pubB, 0o600)
+
+	p := s.GitPlan()
+	if got := strings.Join(p.Shown, " "); got != "~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub ~/.ssh/deploy ~/.ssh/config" {
+		t.Errorf("Dateien: %s", got)
+	}
+	// deploy meldet sich hier als root an (öffentlicher Teil aus dem
+	// privaten Schlüssel, weil die .pub fehlt).
+	if strings.Join(p.Login, " ") != "~/.ssh/deploy" {
+		t.Errorf("Anmeldung: %v", p.Login)
+	}
+	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "/opt/keys/gh") || !strings.Contains(p.Notes[1], "%d/.ssh/authorized_keys") {
+		t.Errorf("Hinweise: %q", p.Notes)
+	}
+	it, ok := s.GitAccess()
+	if !ok || len(it.Files) != 4 || it.Title != GitAccessTitle(p.Shown) {
+		t.Fatalf("Punkt: %v %+v", ok, it.Title)
+	}
+	if err := CheckGitAccess(&Level{Items: []Item{it}}); err != nil {
+		t.Errorf("Prüfen: %v", err)
+	}
+	// Steht der Schlüssel mit .pub in authorized_keys, zählt er auch.
+	put(t, s.Root, "/root/.ssh/authorized_keys2", pubA, 0o600)
+	if got := strings.Join(s.GitPlan().Login, " "); got != "~/.ssh/id_ed25519 ~/.ssh/deploy" {
+		t.Errorf("Anmeldung mit authorized_keys2: %s", got)
+	}
+	if names, notes := identityFiles([]byte("IdentityFile none\n# IdentityFile ~/.ssh/x\nIdentityFile \"~/.ssh/mit leer\"\n")); len(names) != 1 || names[0] != "mit leer" || len(notes) != 0 {
+		t.Errorf("config: %q %q", names, notes)
 	}
 }

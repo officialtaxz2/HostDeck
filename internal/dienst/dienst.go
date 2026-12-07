@@ -30,6 +30,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/lauf"
 	"github.com/officialtaxz2/hostdeck/internal/neueversion"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
+	"github.com/officialtaxz2/hostdeck/internal/serverebene"
 	"github.com/officialtaxz2/hostdeck/internal/sitzung"
 	"github.com/officialtaxz2/hostdeck/internal/tuning"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
@@ -179,6 +180,12 @@ type Dienst struct {
 	Neben func() *verbund.Neben
 	// NebenSide tut auf dem Nebenserver, was der Hauptserver aufträgt.
 	NebenSide NebenSide
+	// GitSource stellt auf dem Hauptserver den Git-Zugang von root
+	// zusammen, den ein Nebenserver bekommen kann (Root für Tests; leer: /).
+	GitSource serverebene.Source
+	// GitRoot ist auf dem Nebenserver die Wurzel, unter der der Git-Zugang
+	// landet (Tests); leer: /.
+	GitRoot string
 	// Machine beschreibt diesen Rechner (Rechnerart, Name, Kennung,
 	// System) für Kurzstand und Hallo. nil: nur die Version.
 	Machine func() verbund.Hello
@@ -524,6 +531,8 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/server/pruefen", d.session(false, d.handleRecheck))
 		mux.HandleFunc("POST /api/server/update", d.session(true, d.handleServerUpdate))
 		mux.HandleFunc("POST /api/server/update-alle", d.session(true, d.handleServerUpdateAll))
+		mux.HandleFunc("POST /api/server/git-zugang/vorschau", d.session(false, d.handleGitAccessPreview))
+		mux.HandleFunc("POST /api/server/git-zugang", d.guard(fresh, d.handleGitAccess))
 	}
 	if d.Shift != nil {
 		mux.HandleFunc("POST "+shiftPath, d.session(false, d.fromLeitstand(d.handleShift)))
@@ -533,6 +542,7 @@ func (d *Dienst) Handler() http.Handler {
 	if d.NebenSide != nil {
 		mux.HandleFunc("POST "+verbund.InternalPrefix+"mitteilungen", d.session(false, d.fromLeitstand(d.handleAdopt)))
 		mux.HandleFunc("POST "+verbund.InternalPrefix+"entkoppeln", d.session(false, d.fromLeitstand(d.handleLeave)))
+		mux.HandleFunc("POST "+gitAccessPath, d.session(false, d.fromLeitstand(d.handleGitAccessIn)))
 	}
 	if d.Secret != nil {
 		mux.HandleFunc("POST /api/backup/passwort", d.guard(fresh, d.handleBackupSecret))
