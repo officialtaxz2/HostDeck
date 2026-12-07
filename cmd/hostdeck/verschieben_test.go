@@ -241,3 +241,48 @@ func TestUnpackOhneCaddy(t *testing.T) {
 		}
 	}
 }
+
+// Hat die Domain schon ihre eigene Datei, stehen aber andere noch im
+// Caddyfile, kann Caddy hier nach dem Umzug nicht weiterleiten (PutSite
+// verlangt ein geordnetes Caddy). Die Vorschau sagt das vorher; vorher
+// brach der Umzug erst beim Loslassen ab und nahm alles zurück.
+func TestSourceCheckCaddyUngeordnet(t *testing.T) {
+	result := t.TempDir()
+	inv := inventory.Inventory{Projects: []inventory.Project{{Key: "project:neko", Name: "neko", DirExists: true, Domains: []string{"neko.example.org"}}}}
+	b, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(result, "inventory.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	etc := t.TempDir()
+	cfg := filepath.Join(etc, "Caddyfile")
+	if err := os.MkdirAll(filepath.Join(etc, domains.SitesDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(etc, domains.SitesDir, "neko.example.org.caddy"), []byte("neko.example.org {\n\treverse_proxy localhost:8082\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dm := &domains.Service{Find: func(context.Context) (*caddy.Caddy, error) { return &caddy.Caddy{Config: cfg}, nil }, StateFile: filepath.Join(t.TempDir(), "domains.json")}
+	s := &projectShifter{Data: t.TempDir(), Result: result, Domains: dm, Discover: func(context.Context) (*inventory.Inventory, error) { return &inv, nil }}
+	for name, c := range map[string]struct {
+		file string
+		bad  bool
+	}{
+		"ungeordnet": {"import sites/*.caddy\n\nalt.example.org {\n\treverse_proxy localhost:8081\n}\n", true},
+		"geordnet":   {domains.Skeleton, false},
+	} {
+		if err := os.WriteFile(cfg, []byte(c.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		src, err := s.SourceCheck(context.Background(), []string{"neko"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		why, ok := src.Sites["neko.example.org"]
+		if !ok || c.bad != strings.Contains(why, "noch nicht geordnet") || !c.bad && why != "" {
+			t.Fatalf("%s: %q %v", name, why, ok)
+		}
+	}
+}
