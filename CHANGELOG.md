@@ -11,6 +11,9 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 - **Caddy einrichten im Leitstand:** Hat ein Server kein Caddy, zeigt seine Seite Domains den Knopf
   **Caddy einrichten** (Vorschau, Bestätigung, Ausgabe des Laufs), auch für schon gekoppelte
   Nebenserver. Die Meldung beim Verschieben auf einen Server ohne Caddy zeigt dorthin.
+- **Behoben:** Ein geordnetes Caddy ohne eine einzige Domain (etwa frisch eingerichtet) nahm die erste
+  Domain nicht an, weder auf der Seite Domains noch beim Verschieben („keine Konfiguration in der Ausgabe
+  von caddy adapt“).
 - **Behoben:** Kam zu einem Projekt eine Domain dazu, nachdem HostDeck den Server zuletzt erfasst hatte,
   sah die Vorschau beim Verschieben sie nicht und prüfte Caddy auf dem Ziel nicht. Fehlte dort Caddy,
   brach der Umzug erst nach dem Kopieren und Starten ab und nahm alles zurück. Die Vorschau erfasst die
