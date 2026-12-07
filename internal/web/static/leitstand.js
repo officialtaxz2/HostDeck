@@ -3101,12 +3101,15 @@ window.hostdeckLeitstand = function (core) {
   // anlegen, Ziel ändern, ab- und anschalten. Jede Änderung zeigt erst die
   // Vorschau; der Dienst prüft mit Caddy, lädt neu, vergleicht alle Seiten
   // mit vorher und legt sonst alles zurück.
-  const dm = { rep: null, job: null, at: 0, loading: false, timer: 0, error: '', result: null, busy: '', host: '', target: '', edit: null };
+  const dm = { rep: null, job: null, at: 0, loading: false, timer: 0, error: '', result: null, busy: '', host: '', target: '', edit: null, cd: null };
   const DM_KIND = { eigen: 'eigene Datei', aus: 'abgeschaltet', caddyfile: 'im Caddyfile', eingebunden: 'eingebunden', leitstand: 'Leitstand' };
   async function loadDm() {
     if (dm.loading || !core.svc()) return;
     dm.loading = true;
     const r = await core.call('/api/domains', null, true);
+    // Ohne Caddy: ob HostDeck es einrichten kann (Port 80/443 frei?).
+    const c = r.ok && r.data.stand && !r.data.stand.caddy ? await core.call('/api/caddy/einrichten', null, true) : null;
+    dm.cd = c && c.ok ? c.data : null;
     dm.loading = false;
     dm.at = Date.now();
     clearTimeout(dm.timer);
@@ -3380,8 +3383,10 @@ window.hostdeckLeitstand = function (core) {
     if (!r.caddy) {
       return [head({ i: 'domains', k: 'Domains · live', h: ['Kein ', em('warn', 'Caddy'), ' auf diesem Server.'], p: 'HostDeck verwaltet Domains über Caddy als systemd-Dienst. Ohne Caddy lassen sich hier keine Domains anlegen, und keine ziehen mit Projekten hierher um.' }),
         sec('Nächster Schritt', el('div', { class: 'ls-stack sm' },
-          el('p', {}, 'HostDeck richtet Caddy ein: aus der offiziellen Paketquelle von Caddy, geordnet mit einer Datei je Domain und als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'),
-          el('div', { class: 'op-btns' }, cdButton()),
+          dm.cd && dm.cd.belegt ? el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, dm.cd.belegt + '.'))
+            : [el('p', {}, dm.cd && /läuft aber nicht/.test(dm.cd.fehlt || '') ? 'Caddy ist hier installiert, läuft aber nicht. HostDeck prüft seine Konfiguration und startet es als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'
+              : 'HostDeck richtet Caddy ein: aus der offiziellen Paketquelle von Caddy, geordnet mit einer Datei je Domain und als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'),
+            el('div', { class: 'op-btns' }, cdButton())],
           el('p', { class: 'ls-mut' }, 'Laufen deine Seiten über nginx oder Traefik, richtet HostDeck Caddy nicht daneben ein. Die Container siehst du weiter unter Projekte; für den Umzug trägst du ihre Domains unter Umzug bei „Domains außerhalb von Caddy“ ein. ', el('a', { href: '#/umzug' }, 'Zum Umzug'))), { cls: 'c12' })];
     }
     const sites = r.seiten.filter(x => x.domains && x.domains.length);
