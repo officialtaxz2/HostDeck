@@ -3378,11 +3378,11 @@ window.hostdeckLeitstand = function (core) {
         sec(null, el('div', { class: 'ls-stack' }, el('span', { class: 'skel skel-h' }), el('span', { class: 'skel skel-t skel-w' }), el('span', { class: 'skel skel-t' })))];
     }
     if (!r.caddy) {
-      return [head({ i: 'domains', k: 'Domains · live', h: ['Kein ', em('warn', 'Caddy'), ' auf diesem Server.'], p: 'HostDeck verwaltet Domains über Caddy als systemd-Dienst. Andere Webserver (nginx, Traefik) zeigt der Leitstand nicht.' }),
+      return [head({ i: 'domains', k: 'Domains · live', h: ['Kein ', em('warn', 'Caddy'), ' auf diesem Server.'], p: 'HostDeck verwaltet Domains über Caddy als systemd-Dienst. Ohne Caddy lassen sich hier keine Domains anlegen, und keine ziehen mit Projekten hierher um.' }),
         sec('Nächster Schritt', el('div', { class: 'ls-stack sm' },
-          el('p', {}, 'Richte Caddy als systemd-Dienst ein (unter Debian und Ubuntu: ', el('code', {}, 'sudo apt install caddy'), ') und trag deine Seiten ins Caddyfile ein. Nach dem Neu-Erfassen zeigt HostDeck hier jede Domain mit Zustand, Zertifikat und Verlauf.'),
-          el('p', { class: 'ls-mut' }, 'Laufen deine Seiten über nginx oder Traefik, siehst du die Container weiter unter Projekte. Für den Umzug trägst du ihre Domains unter Umzug bei „Domains außerhalb von Caddy“ ein.'),
-          el('div', { class: 'op-btns' }, quickDiscover('btn btn-sm'), link('#/umzug', 'Zum Umzug', 'btn btn-sm btn-g', 'umzug'))), { cls: 'c12' })];
+          el('p', {}, 'HostDeck richtet Caddy ein: aus der offiziellen Paketquelle von Caddy, geordnet mit einer Datei je Domain und als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'),
+          el('div', { class: 'op-btns' }, cdButton()),
+          el('p', { class: 'ls-mut' }, 'Laufen deine Seiten über nginx oder Traefik, richtet HostDeck Caddy nicht daneben ein. Die Container siehst du weiter unter Projekte; für den Umzug trägst du ihre Domains unter Umzug bei „Domains außerhalb von Caddy“ ein. ', el('a', { href: '#/umzug' }, 'Zum Umzug'))), { cls: 'c12' })];
     }
     const sites = r.seiten.filter(x => x.domains && x.domains.length);
     const live = sites.filter(x => x.art !== 'aus');
@@ -9739,7 +9739,7 @@ window.hostdeckLeitstand = function (core) {
       p: el('ol', { class: 'ls-steps' },
         el('li', {}, el('b', {}, 'Mit Passwort'), el('span', {}, 'HostDeck meldet sich einmal per SSH an, zeigt den Fingerabdruck, installiert HostDeck dort (ohne Weboberfläche) und hinterlegt einen eigenen Schlüssel, der nur „hostdeck gespraech“ darf.')),
         el('li', {}, el('b', {}, 'Mit Befehl'), el('span', {}, 'wenn der Server keine Anmeldung per Passwort zulässt: Du führst dort einen Befehl mit Einmal-Code aus, dann verbindet sich dieser Server.')),
-        el('li', {}, el('b', {}, 'Danach'), el('span', {}, 'erscheint er hier mit Werten und Warnungen und meldet sich auch allein aufs Handy. Projekte, Container und Caddy dort bleiben, wie sie sind.'))) }),
+        el('li', {}, el('b', {}, 'Danach'), el('span', {}, 'erscheint er hier mit Werten und Warnungen und meldet sich auch allein aufs Handy. Fehlen dort Docker oder Caddy, richtet HostDeck sie gleich mit ein; Projekte, Container und ein schon laufendes Caddy bleiben, wie sie sind.'))) }),
     el('div', { class: 'ls-grid eq' },
       vbJob(),
       sec('Neuer Server', el('div', { class: 'ls-stack sm' },
@@ -10333,6 +10333,87 @@ window.hostdeckLeitstand = function (core) {
       box.firstChild.replaceChildren(ic('server', 16), el('span', {}, name));
       progress(a.data);
     } }, ic('download', 16), 'Docker einrichten');
+    acts.replaceChildren(closeBtn('Abbrechen'), go);
+    go.focus();
+  }
+  // Caddy einrichten (Seite Domains): wie Docker einrichten, für den
+  // bedienten Server; der Hauptserver reicht es an einen Nebenserver weiter.
+  function cdButton() {
+    return el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'cd-go', onclick: cdSetup }, ic('download', 16), 'Caddy einrichten …');
+  }
+  async function cdSetup() {
+    const name = core.target() || core.hostName();
+    let close = null, timer = 0, from = 0, done = false, shown = false;
+    const body = el('div', { class: 'ls-stack sm', id: 'cd-d' }, el('p', { class: 'ls-mut', 'aria-busy': 'true' }, 'Lädt …'));
+    const acts = el('div', { class: 'gt-acts' });
+    const box = el('div', { class: 'gt-dlg op-dlg dk-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cd-h', 'aria-describedby': 'cd-d' },
+      el('p', { class: 'ls-eyb' }, ic('server', 16), el('span', {}, name)),
+      el('h2', { id: 'cd-h' }, 'Caddy auf ' + name + ' einrichten'), body, acts);
+    const finish = () => { done = true; clearTimeout(timer); close(); dm.at = 0; loadDm(); };
+    const closeBtn = (label, primary) => el('button', { type: 'button', class: 'btn' + (primary ? ' btn-p' : ''), 'data-fid': 'cd-close', onclick: finish }, label || 'Schließen');
+    const end = (node) => { body.replaceChildren(node); acts.replaceChildren(closeBtn('Schließen', true)); acts.firstChild.focus(); };
+    close = modal(box, finish);
+    const log = el('pre', { class: 'bk-log dk-log', tabindex: '0', 'aria-label': 'Ausgabe', 'aria-live': 'polite' });
+    const progress = st => {
+      const j = st.lauf;
+      if (!shown) { shown = true; body.replaceChildren(el('p', { class: 'gt-lead' }, j.laeuft ? 'Läuft. Du kannst den Dialog schließen; HostDeck macht weiter, und das Ergebnis steht im Protokoll.' : ''), log); }
+      if (j.zeilen.length) {
+        const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        log.append(j.zeilen.join('\n') + '\n');
+        if (atEnd) log.scrollTop = log.scrollHeight;
+      }
+      from = j.erste + j.zeilen.length;
+      if (j.laeuft) {
+        acts.replaceChildren(closeBtn('Im Hintergrund weiter'));
+        timer = setTimeout(poll, 2000);
+        return;
+      }
+      const ok = j.code === 0 && st.bereit;
+      body.firstChild.replaceWith(el('p', { class: 'ls-note ' + (ok ? 'op-res is-ok' : 'op-warn'), role: 'status' }, ic(ok ? 'done' : 'warn', 16),
+        el('span', {}, ok ? 'Caddy läuft auf ' + name + '. Domains legst du jetzt hier an, und Projekte mit Domains lassen sich hierher verschieben.' : 'Caddy ließ sich nicht einrichten. Die Ausgabe unten sagt, woran es lag.')));
+      acts.replaceChildren(closeBtn('Schließen', true));
+      acts.firstChild.focus();
+    };
+    const poll = async () => {
+      if (done) return;
+      const r = await core.call('/api/caddy/einrichten?ab=' + from, null, true);
+      if (done) return;
+      if (!r.ok) { timer = setTimeout(poll, 4000); return; }
+      progress(r.data);
+    };
+    const r = await core.call('/api/caddy/einrichten', null, true);
+    if (done) return;
+    if (!r.ok) {
+      end(el('p', { class: 'gt-lead' }, r.status === 404 && core.target() ? name + ' kennt „Caddy einrichten“ noch nicht. Bring ihn zuerst unter Server auf die Version dieses Leitstands, dann geht es hier.' : (r.data && r.data.error) || 'Das ging nicht (Fehler ' + r.status + ').'));
+      return;
+    }
+    const st = r.data;
+    if (st.lauf && st.lauf.laeuft) { progress(st); return; }
+    if (st.bereit) { end(el('p', { class: 'ls-note op-res is-ok', role: 'status' }, ic('done', 16), el('span', {}, 'Caddy läuft auf ' + name + ' schon als Dienst.'))); return; }
+    if (st.belegt) { end(el('p', { class: 'ls-note op-warn', role: 'status' }, ic('warn', 16), el('span', {}, st.belegt + '.'))); return; }
+    const stopped = /läuft aber nicht/.test(st.fehlt);
+    box.querySelector('h2').textContent = 'Caddy auf ' + name + ' einrichten?';
+    box.firstChild.replaceChildren(ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert'));
+    body.replaceChildren(
+      el('p', { class: 'gt-lead' }, st.fehlt + '.'),
+      el('dl', { class: 'op-kv' },
+        el('dt', {}, 'Was passiert'), el('dd', {}, stopped ? 'HostDeck prüft die Konfiguration von Caddy und startet den Dienst; er startet danach auch nach einem Neustart.'
+          : 'HostDeck installiert Caddy aus der offiziellen Paketquelle von Caddy (Schlüssel geprüft), richtet das Caddyfile geordnet ein (eine Datei je Domain in sites/) und startet den Dienst. Das dauert etwa eine Minute und braucht Internet auf ' + name + '.'),
+        el('dt', {}, 'Was bleibt'), el('dd', {}, 'Projekte und Container. Ein Caddyfile mit eigenen Einträgen bleibt, wie es ist; ersetzt wird nur die Begrüßungsseite, die das Paket mitbringt.'),
+        el('dt', {}, 'Danach'), el('dd', {}, 'Auf dieser Seite legst du Domains an, und Projekte mit Domains lassen sich hierher verschieben.')));
+    const go = el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'cd-start', onclick: async () => {
+      go.disabled = true; go.setAttribute('aria-busy', 'true');
+      const a = await core.call('/api/caddy/einrichten', {});
+      if (done) return;
+      if (!a.ok) {
+        go.disabled = false; go.removeAttribute('aria-busy');
+        if (!(a.data && a.data.abgebrochen)) body.append(el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').')));
+        return;
+      }
+      box.querySelector('h2').textContent = 'Caddy auf ' + name + ' einrichten';
+      box.firstChild.replaceChildren(ic('server', 16), el('span', {}, name));
+      progress(a.data);
+    } }, ic('download', 16), stopped ? 'Caddy starten' : 'Caddy einrichten');
     acts.replaceChildren(closeBtn('Abbrechen'), go);
     go.focus();
   }

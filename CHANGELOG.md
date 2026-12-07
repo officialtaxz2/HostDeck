@@ -2,8 +2,15 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
-## 1.4.1
+## 1.5.0
 
+- **Caddy kommt beim Koppeln mit:** Fehlt auf einem neuen Nebenserver Caddy, richtet HostDeck es beim
+  Koppeln gleich ein, wie Docker: aus der offiziellen Paketquelle von Caddy, geordnet (eine Datei je
+  Domain) und als Dienst. Lauscht dort schon ein anderer Webserver auf Port 80 oder 443, lässt HostDeck
+  Caddy weg und sagt es; ein schon laufendes Caddy bleibt, wie es ist.
+- **Caddy einrichten im Leitstand:** Hat ein Server kein Caddy, zeigt seine Seite Domains den Knopf
+  **Caddy einrichten** (Vorschau, Bestätigung, Ausgabe des Laufs), auch für schon gekoppelte
+  Nebenserver. Die Meldung beim Verschieben auf einen Server ohne Caddy zeigt dorthin.
 - **Behoben:** Kam zu einem Projekt eine Domain dazu, nachdem HostDeck den Server zuletzt erfasst hatte,
   sah die Vorschau beim Verschieben sie nicht und prüfte Caddy auf dem Ziel nicht. Fehlte dort Caddy,
   brach der Umzug erst nach dem Kopieren und Starten ab und nahm alles zurück. Die Vorschau erfasst die

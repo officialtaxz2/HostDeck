@@ -543,7 +543,7 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 	if len(need.Domains) > 0 && tgt.Caddy != "da" {
 		switch tgt.Caddy {
 		case "fehlt":
-			err("err", "Auf "+req.To+" läuft kein Caddy. Für die Domains der Projekte braucht es Caddy als Dienst; installiere es dort zuerst (Paket caddy) und ordne es auf der Seite Domains von "+req.To+".")
+			err("err", "Auf "+req.To+" läuft kein Caddy. Für die Domains der Projekte braucht es Caddy als Dienst: Wähle "+req.To+", öffne die Seite Domains und nimm „Caddy einrichten“.")
 		default:
 			err("err", "Caddy auf "+req.To+" ist noch nicht geordnet. Öffne Domains von "+req.To+" und ordne es einmal; dann zieht HostDeck die Domains mit.")
 		}

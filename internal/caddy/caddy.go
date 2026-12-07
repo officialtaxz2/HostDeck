@@ -241,8 +241,14 @@ func (c *Caddy) Hosts(ctx context.Context) ([]string, error) {
 }
 
 // HostsFromJSON liest die Hostnamen aus der Ausgabe von caddy adapt. Davor
-// können Log-Zeilen stehen; zählt nur das JSON mit „apps“.
+// können Log-Zeilen stehen; zählt nur das JSON mit „apps“. Ein Caddyfile ohne
+// Seiten (etwa nur import sites/*.caddy, noch leer) ergibt {}: keine Hosts.
 func HostsFromJSON(b []byte) ([]string, error) {
+	raw, err := configJSON(b)
+	if err != nil {
+		return nil, err
+	}
+	b = raw
 	type config struct {
 		Apps *struct {
 			HTTP struct {
@@ -253,19 +259,11 @@ func HostsFromJSON(b []byte) ([]string, error) {
 		} `json:"apps"`
 	}
 	var cfg config
-	dec := json.NewDecoder(bytes.NewReader(b))
-	for {
-		var c config
-		if err := dec.Decode(&c); err != nil {
-			if cfg.Apps == nil {
-				return nil, fmt.Errorf("keine Konfiguration in der Ausgabe von caddy adapt (%v)", err)
-			}
-			break
-		}
-		if c.Apps != nil {
-			cfg = c
-			break
-		}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return nil, fmt.Errorf("keine Konfiguration in der Ausgabe von caddy adapt (%v)", err)
+	}
+	if cfg.Apps == nil {
+		return []string{}, nil
 	}
 	seen := map[string]bool{}
 	var walk func([]route)
@@ -322,19 +320,32 @@ func (c *Caddy) Adapt(ctx context.Context, config string) ([]byte, error) {
 }
 
 // configJSON sucht in der Ausgabe von caddy adapt das JSON-Objekt der
-// Konfiguration.
+// Konfiguration. Ohne Seiten ist es leer ({}); Log-Zeilen davor oder danach
+// (mit level und msg) zählen nicht.
 func configJSON(b []byte) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
+	var empty json.RawMessage
 	for {
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
+			if empty != nil {
+				return empty, nil
+			}
 			return nil, fmt.Errorf("keine Konfiguration in der Ausgabe von caddy adapt (%v)", err)
 		}
 		var probe struct {
-			Apps json.RawMessage `json:"apps"`
+			Apps  json.RawMessage `json:"apps"`
+			Level json.RawMessage `json:"level"`
+			Msg   json.RawMessage `json:"msg"`
 		}
-		if json.Unmarshal(raw, &probe) == nil && probe.Apps != nil {
+		if json.Unmarshal(raw, &probe) != nil {
+			continue
+		}
+		if probe.Apps != nil {
 			return raw, nil
+		}
+		if empty == nil && probe.Level == nil && probe.Msg == nil {
+			empty = raw
 		}
 	}
 }

@@ -83,6 +83,8 @@ type Dienst struct {
 	// Docker prüft und richtet Docker samt Compose ein. nil: geht hier
 	// nicht.
 	Docker DockerSetup
+	// Caddy prüft und richtet Caddy als Dienst ein. nil: geht hier nicht.
+	Caddy CaddySetup
 
 	// Updates aktualisiert Projekte. nil: geht hier nicht.
 	Updates Updates
@@ -206,6 +208,7 @@ type Dienst struct {
 	trun      *backupRun // Tuning anwenden oder zurücknehmen
 	srun      *backupRun // Koppeln oder Verbinden eines Servers
 	drun      *backupRun // Docker einrichten
+	crun      *backupRun // Caddy einrichten
 	dkAt      time.Time  // Zeit von dkMiss
 	dkMiss    string     // was Docker fehlt (Kurzstand), leer: bereit
 	shift     shiftLocks // Sperren der Umzüge von Projekten auf diesem Server
@@ -349,6 +352,8 @@ func (d *Dienst) Handler() http.Handler {
 	mux.HandleFunc("POST /api/update", d.session(true, d.handleUpdate))
 	mux.HandleFunc("GET /api/docker/einrichten", d.session(false, d.handleDocker))
 	mux.HandleFunc("POST /api/docker/einrichten", d.session(true, d.handleDockerSetup))
+	mux.HandleFunc("GET /api/caddy/einrichten", d.session(false, d.handleCaddy))
+	mux.HandleFunc("POST /api/caddy/einrichten", d.session(true, d.handleCaddySetup))
 	if d.Release != nil {
 		mux.HandleFunc("GET /api/versionshinweis", d.session(false, d.handleNeueVersion))
 		mux.HandleFunc("POST /api/versionshinweis", d.session(false, d.handleNeueVersionSet))

@@ -155,6 +155,7 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	cont := &betrieb.Service{Docker: ops, StoppedFile: filepath.Join(*data, ort.StoppedFile), MoveStopped: moveStopped}
 	d.Containers = cont
 	d.Docker = systemDockerSetup()
+	d.Caddy = systemCaddySetup()
 	registry := &aktualisieren.Registry{DockerConfig: "/root/.docker/config.json"}
 	d.Updates = &aktualisieren.Updater{
 		Docker: ops, CLI: aktualisieren.Exec{}, StateDir: filepath.Join(*data, ort.UpdatesDir),

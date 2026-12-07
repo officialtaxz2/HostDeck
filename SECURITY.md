@@ -113,7 +113,9 @@ eingeschaltet) und für restic (mit geprüfter Prüfsumme), die Paketquellen dei
 Leistungstest und Umzug, get.docker.com, wenn Docker fehlt (beim Probe-Umzug, beim Koppeln eines
 Nebenservers und mit „Docker einrichten“; das offizielle Skript läuft dort als root und richtet die
 Paketquelle von Docker ein, auf Debian testing und unstable nimmt HostDeck stattdessen Debians eigene
-Pakete), und für Mitteilungen aufs Handy den Push-Dienst deines Browsers (Web Push,
+Pakete), die Paketquelle von Caddy (dl.cloudsmith.io), wenn Caddy fehlt (beim Umzug, beim Koppeln
+eines Nebenservers und mit „Caddy einrichten“; ihr Schlüssel muss den festen Fingerabdruck haben, sonst
+installiert HostDeck nichts), und für Mitteilungen aufs Handy den Push-Dienst deines Browsers (Web Push,
 Inhalt verschlüsselt). Geekbench lädt Ergebnisse nur hoch, wenn du es ausdrücklich dazunimmst.
 
 **Testprogramme im Leistungstest.** PassMark PerformanceTest und Geekbench lädt HostDeck nur auf

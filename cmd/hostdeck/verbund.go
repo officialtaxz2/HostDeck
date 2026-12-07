@@ -147,8 +147,14 @@ type nebenSetup struct {
 	// nil: nicht prüfen.
 	Docker     *dockerSetup
 	needDocker string // was fehlt; leer: Docker läuft schon
-	Now        func() time.Time
-	Out        io.Writer
+	// Caddy richtet Caddy als Dienst ein, wenn es fehlt: Ohne Caddy ziehen
+	// keine Domains hierher um. nil: nicht prüfen.
+	Caddy        *caddySetup
+	needCaddy    string // was fehlt; leer: Caddy läuft schon
+	caddyBlocked string // warum HostDeck Caddy nicht einrichtet
+	caddyOrder   bool   // Caddy läuft, ist aber noch nicht geordnet
+	Now          func() time.Time
+	Out          io.Writer
 }
 
 func (s *nebenSetup) printf(format string, args ...any) { fmt.Fprintf(s.Out, format, args...) }
@@ -248,6 +254,9 @@ func (s *nebenSetup) plan() []string {
 	if s.needDocker != "" {
 		p = append(p, dockerPlan(s.needDocker))
 	}
+	if s.needCaddy != "" && s.caddyBlocked == "" {
+		p = append(p, caddyPlan(s.needCaddy))
+	}
 	p = append(p, "Schlüssel von "+s.Haupt+" in "+s.Keys+" eintragen, mit restrict und festem Befehl „"+verbund.GespraechCommand+"“: keine Shell, keine Weiterleitung, kein Agent")
 	return p
 }
@@ -281,6 +290,13 @@ func (s *nebenSetup) apply(ctx context.Context) error {
 		// Leitstand nachholen.
 		if err := s.Docker.setup(ctx, s.Out); err != nil {
 			s.printf("  ! Docker: %v. Nachholen im Leitstand des Hauptservers: Übersicht, Spalte %s, „Docker einrichten“\n", err, s.Name)
+		}
+	}
+	if s.needCaddy != "" && s.caddyBlocked == "" && s.Caddy != nil {
+		s.printf("  Caddy einrichten …\n")
+		// Wie bei Docker: Scheitert es, bleibt die Kopplung.
+		if err := s.Caddy.setup(ctx, s.Out); err != nil {
+			s.printf("  ! Caddy: %v. Nachholen im Leitstand des Hauptservers: %s wählen, Seite Domains, „Caddy einrichten“\n", err, s.Name)
 		}
 	}
 	created, err := ensureBackupPassword(s.StateDir, filepath.Join(s.DataDir, ort.BackupRepo))
@@ -373,6 +389,7 @@ func systemNebenSetup(w io.Writer) (*nebenSetup, error) {
 		DataDir: ort.DataDir, Keys: verbund.RootKeys, StateDir: dir, Out: w,
 		Install: in.install,
 		Docker:  &dockerSetup{},
+		Caddy:   &caddySetup{},
 		Discover: func(ctx context.Context) error {
 			// Der Dienst startet nach dem Einrichten gerade neu.
 			c := dienst.NewClient(ort.DienstSocket)
@@ -432,11 +449,24 @@ func runNebenSetup(ctx context.Context, s *nebenSetup, in backup.Input, w io.Wri
 			s.needDocker = err.Error()
 		}
 	}
+	if s.Caddy != nil {
+		if s.needCaddy = s.Caddy.Missing(ctx); s.needCaddy != "" {
+			s.caddyBlocked = s.Caddy.Blocked(ctx)
+		} else {
+			s.caddyOrder = s.Caddy.Unordered(ctx)
+		}
+	}
 	fmt.Fprintf(w, "\nVorschau: Das passiert auf diesem Server\n")
 	for _, p := range s.plan() {
 		fmt.Fprintf(w, "  · %s\n", p)
 	}
-	fmt.Fprintln(w, "  Projekte, Container und Caddy bleiben, wie sie sind.")
+	switch {
+	case s.caddyBlocked != "":
+		fmt.Fprintf(w, "  ! Caddy: %s. Domains ziehen erst hierher um, wenn Caddy hier läuft.\n", s.caddyBlocked)
+	case s.caddyOrder:
+		fmt.Fprintf(w, "  ! Caddy: %s.\n", caddyOrderHint)
+	}
+	fmt.Fprintln(w, "  Projekte, Container und ein schon laufendes Caddy bleiben, wie sie sind.")
 	if in != nil {
 		ans, err := in.Ask(ctx, backup.Question{
 			Text: "Jetzt koppeln? Tippe ja:",
