@@ -520,6 +520,7 @@ func runBackupJob(ctx context.Context, r serverRun, dir, resultDir string) int {
 		Final: r.final, PlanOnly: r.plan, Hello: r.hello, SendReport: r.sendReport, Where: r.where,
 		Target: r.target, PlanHint: r.planHint, Leitstand: r.target == targetServer, CheckSpace: r.checkSpace, Exclude: r.exclude,
 		UserStopped: func() map[string]time.Time { return betrieb.LoadStopped(filepath.Join(ort.DataDir, ort.StoppedFile)) },
+		Commands:    savedCommands(ort.DataDir),
 	}
 	if !r.plan {
 		bin, err := resticBinary(ctx, r.resticPath, dir, w)

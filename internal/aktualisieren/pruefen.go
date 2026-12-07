@@ -10,6 +10,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 )
 
 // Fehler, die der Dienst in Antworten übersetzt.
@@ -57,6 +59,17 @@ type ProjectCheck struct {
 	Time     time.Time      `json:"zeit"`
 	Services []ServiceCheck `json:"dienste"`
 	Error    string         `json:"fehler,omitempty"`
+	// Own: Das Projekt hat einen eigenen Befehl; Neues heißt dann neue
+	// Commits im Projektordner.
+	Own *OwnCheck `json:"eigener,omitempty"`
+}
+
+// OwnCheck ist das Nachsehen für ein Projekt mit eigenem Befehl.
+type OwnCheck struct {
+	Command string    `json:"befehl,omitempty"`
+	State   string    `json:"stand"`
+	Detail  string    `json:"detail,omitempty"`
+	Git     *GitState `json:"git,omitempty"`
 }
 
 // Newer zählt die Dienste mit Neuem.
@@ -66,6 +79,9 @@ func (p ProjectCheck) NewerCount() int {
 		if s.State == Newer {
 			n++
 		}
+	}
+	if p.Own != nil && p.Own.State == Newer {
+		n++
 	}
 	return n
 }
@@ -172,7 +188,45 @@ func (u *Updater) checkProject(ctx context.Context, name string) ProjectCheck {
 		}
 		pc.Services = append(pc.Services, sc)
 	}
+	pc.Own = u.checkOwn(ctx, p)
 	return pc
+}
+
+// checkOwn sieht bei einem Projekt mit eigenem Befehl nach, ob es im
+// Projektordner neue Commits gibt. Es liest nur.
+func (u *Updater) checkOwn(ctx context.Context, p *Project) *OwnCheck {
+	d, _, err := u.Befehle.Get(p.Name)
+	if errors.Is(err, befehl.ErrNone) {
+		return nil
+	}
+	if err != nil {
+		return &OwnCheck{State: Unknown, Detail: "eigener Befehl nicht lesbar: " + short(err)}
+	}
+	oc := &OwnCheck{Command: d.Aktualisieren.Befehl}
+	g, err := u.gitState(ctx, p.Dir, true)
+	oc.Git = g
+	switch {
+	case errors.Is(err, errNoGit):
+		oc.State, oc.Detail = Unknown, "Projektordner ohne Git; was neu ist, weiß nur der Befehl"
+	case g == nil:
+		oc.State, oc.Detail = Unknown, short(err)
+	case err != nil:
+		oc.State, oc.Detail = Unknown, short(err)
+	case g.RemoteHead == "":
+		oc.State, oc.Detail = Current, "Git ohne Gegenstelle"
+	case g.RemoteHead == g.Head:
+		oc.State = Current
+	default:
+		if ahead, _ := u.ahead(ctx, g); ahead {
+			oc.State, oc.Detail = Current, "lokal schon weiter als "+g.Remote
+		} else {
+			oc.State, oc.Detail = Newer, "neue Commits auf "+g.Remote+"/"+g.Branch+" ("+ShortID(g.RemoteHead)+")"
+		}
+	}
+	if g != nil && g.Dirty && oc.Detail == "" {
+		oc.Detail = "nicht committete Änderungen im Git-Ordner"
+	}
+	return oc
 }
 
 func (u *Updater) checkRegistry(ctx context.Context, sc *ServiceCheck, s Service) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 )
 
@@ -118,6 +119,9 @@ type Plan struct {
 	// UserStopped kommt aus lauf.json: was du im Leitstand gestoppt
 	// hattest, mit Zeitpunkt.
 	UserStopped map[string]time.Time `json:"von_dir_gestoppt,omitempty"`
+	// Commands: eigene Befehle beim Aktualisieren von Compose-Projekten,
+	// die zurückkommen. Sie gelten hier sofort.
+	Commands []*befehl.Datei `json:"befehle,omitempty"`
 	// Space ist der Platz, den das Zurückspielen etwa braucht, je Ordner
 	// auf dem neuen Server; SpaceUnknown zählt Einträge ohne Größe.
 	Space        []SpaceNeed `json:"platz,omitempty"`
@@ -321,6 +325,7 @@ func Build(rf *backup.RunFile, inv *inventory.Inventory) *Plan {
 	p.Networks = externalNetworks(rf, inv)
 	p.space(rf, inv)
 	p.Arch = inv.Host.Arch
+	p.buildCommands(rf)
 	return p
 }
 
@@ -462,6 +467,7 @@ func (p *Plan) Write(w io.Writer) {
 			fmt.Fprintf(w, "    bleibt aus, wie von dir im Leitstand gestoppt: %s\n", strings.Join(g.KeptOff, ", "))
 		}
 	}
+	p.writeCommands(w)
 	if len(p.Loose)+len(p.Volumes) > 0 {
 		fmt.Fprintf(w, "\nOhne Projekt\n")
 		for _, f := range p.Loose {
@@ -566,4 +572,34 @@ func normRef(ref string) string {
 	name = strings.TrimPrefix(name, "index.docker.io/")
 	name = strings.TrimPrefix(name, "library/")
 	return name + ":" + tag
+}
+
+// writeCommands nennt die eigenen Befehle, die mitkommen.
+func (p *Plan) writeCommands(w io.Writer) {
+	if len(p.Commands) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nEigene Befehle beim Aktualisieren (gelten hier sofort, ansehen: sudo hostdeck befehl)\n")
+	for _, d := range p.Commands {
+		fmt.Fprintf(w, "  %s: %s\n", d.Projekt, d.Aktualisieren.Befehl)
+	}
+}
+
+// buildCommands nimmt die Befehle der Compose-Projekte, die zurückkommen.
+func (p *Plan) buildCommands(rf *backup.RunFile) {
+	for _, d := range rf.Commands {
+		if d == nil {
+			continue
+		}
+		if err := befehl.Check(d); err != nil {
+			p.Warnings = append(p.Warnings, "Ein eigener Befehl in lauf.json ist ungültig und kommt nicht mit ("+err.Error()+").")
+			continue
+		}
+		for _, g := range p.Groups {
+			if g.Compose && g.Name == d.Projekt {
+				p.Commands = append(p.Commands, d)
+				break
+			}
+		}
+	}
 }

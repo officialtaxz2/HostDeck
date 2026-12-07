@@ -101,6 +101,8 @@ type ShiftSource struct {
 	Busy     string            `json:"belegt,omitempty"`
 	Problems []string          `json:"probleme,omitempty"`
 	Notes    []string          `json:"hinweise,omitempty"`
+	// Commands: Projekt → eigener Befehl beim Aktualisieren; er zieht mit.
+	Commands map[string]string `json:"befehle,omitempty"`
 }
 
 // ShiftNeed ist, was das Ziel für die Projekte bieten muss.
@@ -130,11 +132,16 @@ type ShiftTarget struct {
 	Busy     string   `json:"belegt,omitempty"`
 	Problems []string `json:"probleme,omitempty"`
 	Notes    []string `json:"hinweise,omitempty"`
+	// Commands: Das Ziel nimmt eigene Befehle beim Aktualisieren an. Ein
+	// älteres HostDeck sagt nichts dazu; dann kommen sie nicht mit.
+	Commands bool `json:"befehle,omitempty"`
 }
 
 // ShiftUnpacked ist das Ergebnis auf dem Ziel.
 type ShiftUnpacked struct {
-	OK         bool     `json:"ok"`
+	OK bool `json:"ok"`
+	// Commands: Projekte, deren eigener Befehl hier angelegt wurde.
+	Commands   []string `json:"befehle,omitempty"`
 	NotRunning []string `json:"laufen_nicht,omitempty"`
 	Domains    []string `json:"domains,omitempty"` // eingerichtet
 	Problems   []string `json:"probleme,omitempty"`
@@ -509,7 +516,11 @@ func (d *Dienst) shiftOp(ctx context.Context, req shiftReq, out io.Writer) (any,
 	defer stop()
 	switch req.Op {
 	case opUnpack:
-		return d.Shift.Unpack(ctx, req.ID, out)
+		up, err := d.Shift.Unpack(ctx, req.ID, out)
+		if err == nil {
+			d.noteArrivedCommands(up.Commands, false)
+		}
+		return up, err
 	case opRelease:
 		if req.Forward == nil {
 			return nil, errors.New("Weiterleitung fehlt")

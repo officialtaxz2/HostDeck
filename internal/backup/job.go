@@ -12,11 +12,13 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/manifest"
 	"github.com/officialtaxz2/hostdeck/internal/outdir"
@@ -76,6 +78,10 @@ type Job struct {
 	// UserStopped liefert, was du im Leitstand gestoppt hast (Name →
 	// Zeitpunkt). Es kommt in lauf.json; nil: nichts.
 	UserStopped func() map[string]time.Time
+	// Commands liefert die eigenen Befehle beim Aktualisieren. Die der
+	// gesicherten Projekte kommen in lauf.json; Zurückspielen und
+	// Verschieben legen sie drüben wieder an. nil: keine.
+	Commands func() []*befehl.Datei
 	// Move macht den Lauf zum Datenteil von „Projekt verschieben“.
 	Move *MoveRun
 	// LastRun ist nach Run die Kennung des Laufs.
@@ -633,6 +639,8 @@ type RunFile struct {
 	// mit Zeitpunkt. Das Zurückspielen nimmt sie mit, damit der neue
 	// Server sie ebenfalls als „von dir gestoppt“ kennt und nicht warnt.
 	UserStopped map[string]time.Time `json:"von_dir_gestoppt,omitempty"`
+	// Commands sind die eigenen Befehle der gesicherten Projekte.
+	Commands []*befehl.Datei `json:"befehle,omitempty"`
 }
 
 // RunSnapshot ordnet einem Eintrag seinen Snapshot zu.
@@ -665,6 +673,13 @@ func (j *Job) writeRun(runID string, m *manifest.Manifest, inv *inventory.Invent
 		GroupsResults: res.Groups}
 	if j.UserStopped != nil {
 		rf.UserStopped = j.UserStopped()
+	}
+	if j.Commands != nil {
+		for _, d := range j.Commands() {
+			if slices.ContainsFunc(p.Groups, func(g Group) bool { return g.Name == d.Projekt }) {
+				rf.Commands = append(rf.Commands, d)
+			}
+		}
 	}
 	for _, s := range res.Steps {
 		if s.Phase != PhaseFinal {

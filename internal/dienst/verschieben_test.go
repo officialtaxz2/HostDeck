@@ -38,6 +38,7 @@ type fakeShift struct {
 	open        []string // Unfinished
 	src         ShiftSource
 	tgt         ShiftTarget
+	cmds        []string // Unpack: eigene Befehle angelegt
 }
 
 func (f *fakeShift) note(s string) {
@@ -93,7 +94,7 @@ func (f *fakeShift) Unpack(_ context.Context, id string, out io.Writer) (ShiftUn
 	if f.notOK {
 		return ShiftUnpacked{OK: false, Problems: []string{"web läuft nicht"}}, nil
 	}
-	return ShiftUnpacked{OK: true}, nil
+	return ShiftUnpacked{OK: true, Commands: f.cmds}, nil
 }
 func (f *fakeShift) Release(_ context.Context, id string, fwd ShiftForward, out io.Writer) error {
 	f.note("Release " + fwd.IP + " " + strings.Join(fwd.Hosts, ","))

@@ -72,7 +72,7 @@ func TestCertFiles(t *testing.T) {
 func TestSourceRecord(t *testing.T) {
 	st := &shiftState{Projects: []string{"a", "b"}, Dirs: []string{"/opt/a"}, Volumes: []string{"a_db"}, Images: []string{"a:1"}, Marked: []string{"a-web-1"}, Managed: []string{"0f3a"}}
 	rec := sourceRecord(st)
-	if len(rec.Groups) != 2 || !rec.Groups[0].Compose || rec.Groups[0].Paths[0] != "/opt/a" || rec.Groups[0].KeptOff[0] != "a-web-1" || rec.Images[0] != "a:1" || rec.Managed[0] != "0f3a" {
+	if len(rec.Groups) != 2 || !rec.Groups[0].Compose || rec.Groups[0].Paths[0] != "/opt/a" || rec.Groups[0].KeptOff[0] != "a-web-1" || rec.Images[0] != "a:1" || rec.Managed[0] != "0f3a" || strings.Join(rec.Commands, ",") != "a,b" {
 		t.Fatalf("%+v", rec)
 	}
 }

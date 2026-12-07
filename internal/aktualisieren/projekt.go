@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/caddy"
 	"github.com/officialtaxz2/hostdeck/internal/dockerapi"
 )
@@ -133,6 +134,10 @@ type Updater struct {
 	// GitCheck prüft einen Git-Ordner, bevor HostDeck dort Git aufruft
 	// (Standard CheckGitDir; Tests setzen eine Attrappe).
 	GitCheck func(dir string) (GitRepo, error)
+	// Befehle sind die eigenen Befehle der Projekte; nil: keine.
+	Befehle *befehl.Store
+
+	local localFS // Dateisystem; nil: das echte
 }
 
 // load liest ein Projekt mit allem, was das Aktualisieren braucht: Images

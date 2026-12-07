@@ -2,6 +2,24 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.7.0
+
+- **Eigener Befehl beim Aktualisieren:** Für ein Projekt mit eigenem Setup-Skript legst du am Server mit
+  `sudo hostdeck befehl neko --setzen 'bash setup.sh --no-cache'` fest, was beim Aktualisieren statt
+  Compose läuft. Die Vorschau im Leitstand zeigt Befehl, Ordner, Benutzer, Zeitlimit, Herkunft, die neuen
+  Commits und die geänderten Dateien. HostDeck spult Git selbst auf genau diesen Stand vor, führt den
+  Befehl als Besitzer des Projektordners aus, prüft danach alle Dienste, die vorher liefen, und stellt
+  Images und Git bei Problemen von selbst zurück; „Zurück auf vorher“ geht wie sonst. Ruft der Befehl
+  Dateien im Projekt auf, müssen sie in Git liegen und unverändert sein; liegt der Ordner gar nicht in
+  Git, erlaubt `--ohne-git` den Befehl trotzdem. Im Leitstand setzen lässt sich der Befehl bewusst
+  nicht. Backup und Verschieben nehmen ihn mit; Protokoll und Mitteilung nennen die Ankunft. Siehe
+  Handbuch, „Eigener Befehl beim Aktualisieren“.
+- **Behoben:** Dateien, die HostDeck beim Aktualisieren per Git ins Projekt holt, waren nur für ihren
+  Besitzer lesbar (der Dienst läuft mit strenger umask). Ein Image, das sie kopiert, konnte daran
+  scheitern, etwa nginx mit 403. Git und der eigene Befehl laufen jetzt mit der üblichen umask 022.
+- Nach dem Aktualisieren und nach „Zurück auf vorher“ sieht HostDeck für das Projekt gleich neu nach;
+  „Neues da“ verschwindet damit sofort statt erst beim nächsten Prüflauf.
+
 ## 1.6.0
 
 - **Updates für alle Server synchron:** Spielst du auf dem Hauptserver ein Update über den Leitstand ein,

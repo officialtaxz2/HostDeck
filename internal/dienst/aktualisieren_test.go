@@ -18,6 +18,7 @@ import (
 type fakeUpdates struct {
 	mu      sync.Mutex
 	done    []string
+	checked []string
 	release chan struct{}
 }
 
@@ -33,6 +34,9 @@ func (f *fakeUpdates) LastFallback(p string) *aktualisieren.Fallback {
 }
 
 func (f *fakeUpdates) Check(_ context.Context, p string) (aktualisieren.Report, error) {
+	f.mu.Lock()
+	f.checked = append(f.checked, p)
+	f.mu.Unlock()
 	if p == "gibtsnicht" {
 		return aktualisieren.Report{}, fmt.Errorf("%w: gibtsnicht", aktualisieren.ErrNotFound)
 	}
@@ -55,6 +59,15 @@ func (f *fakeUpdates) Do(ctx context.Context, p string, want []string, out io.Wr
 	f.done = append(f.done, "do "+p+" "+strings.Join(want, ","))
 	f.mu.Unlock()
 	return aktualisieren.Result{Project: p, OK: true, Changed: []aktualisieren.Change{{Service: "app"}}}, nil
+}
+
+func (f *fakeUpdates) DoCommand(ctx context.Context, p string, bind aktualisieren.Binding, out io.Writer) (aktualisieren.Result, error) {
+	fmt.Fprintln(out, "Eigener Befehl: bash setup.sh")
+	f.mu.Lock()
+	f.done = append(f.done, "befehl "+p+" "+bind.Target+" "+bind.Sum)
+	f.mu.Unlock()
+	code := 0
+	return aktualisieren.Result{Project: p, OK: true, Exit: &code, GitChanged: true, Changed: []aktualisieren.Change{}}, nil
 }
 
 func (f *fakeUpdates) RevertPlan(p string) (aktualisieren.Plan, error) {
@@ -153,5 +166,10 @@ func TestAktualisierenImLeitstand(t *testing.T) {
 	defer fu.mu.Unlock()
 	if strings.Join(fu.done, ";") != "do shop app;zurueck shop" {
 		t.Errorf("Aufträge: %v", fu.done)
+	}
+	// gibtsnicht prüft der Test selbst; danach sieht der Dienst nach jedem
+	// Auftrag neu nach, sonst bliebe „Neues da“.
+	if strings.Join(fu.checked, ";") != "gibtsnicht;shop;shop" {
+		t.Errorf("Nachsehen danach: %v", fu.checked)
 	}
 }

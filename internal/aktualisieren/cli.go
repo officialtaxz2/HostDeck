@@ -37,6 +37,13 @@ func (Exec) RunAs(ctx context.Context, o Owner, dir string, out io.Writer, name 
 
 func run(ctx context.Context, o *Owner, dir string, out io.Writer, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if name == "git" {
+		// Der Dienst läuft mit umask 077. Dateien, die Git im Projekt
+		// auscheckt, wären dann nur für ihren Besitzer lesbar, und ein Image,
+		// das sie kopiert, liefe kaputt (Labor: nginx mit 403). Git bekommt
+		// deshalb die übliche umask 022.
+		cmd = exec.CommandContext(ctx, "/bin/sh", append([]string{"-c", `umask 022 && exec git "$@"`, "git"}, args...)...)
+	}
 	cmd.Dir = dir
 	env := os.Environ()
 	if name == "git" {

@@ -78,6 +78,22 @@ an, wenn sie zum Projekt gehören oder als Spielserver des umgezogenen Panels ge
 die Quelle dafür schickt, prüft das Ziel, und es entfernt nur Container, die Ordner der Kopie nutzen.
 Systemordner (`/etc`, `/usr`, `/var/lib/docker`, `/var/lib/hostdeck` und andere) löscht es nie.
 
+**Eigene Befehle beim Aktualisieren.** Einen Befehl, der beim Aktualisieren eines Projekts statt
+Compose läuft, setzt nur root am Server (`sudo hostdeck befehl`, über den Socket des Dienstes); unter
+`/api/` gibt es keinen Weg, einen zu schreiben, und `hostdeck gespraech` reicht den Auftrag nicht weiter.
+Die Datei liegt nur für root lesbar in `/var/lib/hostdeck/befehle/`; HostDeck liest sie nur, wenn sie root
+gehört und für niemanden sonst beschreibbar ist. Der Leitstand kann einen Befehl nur auslösen: mit
+Vorschau und Passwort, gebunden an den Stand der Vorschau (Prüfsumme der Datei und Git-Commit). Der
+Befehl läuft als Besitzer seines Ordners mit dessen Gruppen, nie als root (außer der Ordner gehört root),
+ohne Eingabe, mit knapper Umgebung ohne Zugangsdaten von HostDeck und mit Zeitlimit; danach endet seine
+ganze Prozessgruppe. Getragenes Restrisiko: Wer in den Projektordner schreiben kann, bestimmt mit, was
+der Befehl tut. Dateien, die er aufruft, müssen deshalb in Git liegen und unverändert sein; kann HostDeck
+das nicht prüfen (Git-Ordner abgelehnt, Git nicht lesbar), startet er nicht. Nur für einen Ordner ganz
+ohne Git kann root beim Setzen ausdrücklich erlauben, dass er trotzdem läuft (`--ohne-git`). Was diese
+Dateien ihrerseits aufrufen, prüft HostDeck nicht; ist der Besitzer in der Gruppe `docker`, hat der Befehl so viel
+Macht wie root. Beim Verschieben und Zurückspielen kommt der Befehl mit und gilt sofort (wie die
+Compose-Datei, siehe „Verschieben vertraut der Quelle“); Protokoll und Mitteilung nennen die Ankunft.
+
 **Wenn ein Nebenserver übernommen ist.** Wer root auf einem Nebenserver hat, erreicht den Hauptserver nur
 über die Antworten auf dessen Aufträge. Was der Leitstand davon an den Browser weiterreicht, ist auf Daten
 und Dateien beschränkt: nur JSON, NDJSON, Event-Stream oder eine Datei zum Herunterladen, nie eine Seite
@@ -90,7 +106,7 @@ Restrisiko (Entscheidungen E24 und E25):
   Wer einen Nebenserver übernimmt, kann Mitteilungen im Namen von HostDeck auf deine Geräte schicken. Ein
   Klick darauf öffnet nur Seiten des Leitstands.
 - **Verschieben vertraut der Quelle.** Ein Projekt bringt seine Compose-Datei mit, samt Rechten wie
-  `privileged` und Ordnern des Hosts, dazu Ordner außerhalb des Projektordners und die Namen seiner
+  `privileged` und Ordnern des Hosts, seinen eigenen Befehl beim Aktualisieren, dazu Ordner außerhalb des Projektordners und die Namen seiner
   Spielserver. Verschiebst du ein Projekt von einem übernommenen Server, nimmst du den Angreifer mit aufs
   Ziel. Verschiebe deshalb nur von Servern, denen du traust, und sieh dir bei fremden Projekten die
   Compose-Datei an.

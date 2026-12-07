@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -520,6 +521,13 @@ func (d *Dienst) shiftPreview(ctx context.Context, req ShiftRequest) (ShiftPrevi
 	}
 	for _, x := range src.Notes {
 		err("warn", x)
+	}
+	for _, name := range slices.Sorted(maps.Keys(src.Commands)) {
+		if tgt.Commands {
+			err("warn", name+" bringt einen eigenen Befehl beim Aktualisieren mit: "+clipLong(src.Commands[name])+". Er gilt auf "+req.To+" sofort; Herkunft und Wortlaut stehen dort in der Vorschau des Aktualisierens.")
+		} else {
+			err("warn", req.To+" kennt keine eigenen Befehle (älteres HostDeck): "+name+" kommt ohne seinen Befehl an und aktualisiert dort mit Compose. Erst "+req.To+" aktualisieren, dann verschieben.")
+		}
 	}
 	for _, pr := range src.Projects {
 		for _, x := range pr.Notes {

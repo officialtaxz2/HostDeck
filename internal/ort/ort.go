@@ -27,6 +27,7 @@ const (
 	MoveDir       = "umzug"                // Probe-Umzug: bekannte Server, letztes Ziel, Ausgaben
 	StoppedFile   = "gestoppt.json"        // Container, die du im Leitstand gestoppt hast
 	UpdatesDir    = "aktualisieren"        // Prüfstand und Rückfall beim Aktualisieren von Projekten
+	CommandsDir   = "befehle"              // eigene Befehle beim Aktualisieren (nur root, sudo hostdeck befehl)
 	DomainsFile   = "domains.json"         // Prüfsummen der Caddy-Dateien, die HostDeck geschrieben hat
 	TrashDir      = "papierkorb"           // Papierkorb beim Aufräumen (restic-Repository, nur root)
 	ShieldRules   = "schutz.nft"           // nftables-Tabelle von HostDeck mit den geschlossenen Ports

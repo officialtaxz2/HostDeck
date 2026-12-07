@@ -29,6 +29,9 @@ type fakeServer struct {
 	// gitRefused: Der Git-Ordner ist nicht sicher (GitCheck lehnt ab).
 	gitRefused string
 	failPull   bool
+	// Eigener Befehl: was er tut, und die Läufe.
+	script func(f *fakeServer, spec CommandSpec, out io.Writer) (int, error)
+	specs  []CommandSpec
 }
 
 type fakeCtr struct {
@@ -43,6 +46,15 @@ type fakeGit struct {
 	known            bool // Commit der Gegenstelle lokal bekannt
 	diverged         bool // pull --ff-only scheitert
 	time             int64
+	// Für den eigenen Befehl:
+	fetched   string          // FETCH_HEAD nach fetch
+	fetchFail bool            // fetch scheitert
+	split     bool            // Zweige abgewichen (merge-base: nie Vorfahr)
+	changed   []string        // diff --name-only
+	log       []string        // log der neuen Commits
+	untracked map[string]bool // ls-files kennt die Datei nicht
+	modified  map[string]bool // status meldet die Datei
+	resetFail bool            // reset --keep scheitert
 }
 
 const (
@@ -151,6 +163,12 @@ func (f *fakeServer) Run(_ context.Context, dir string, out io.Writer, name stri
 		return f.compose(args[i], args[i+1:], out)
 	}
 	switch {
+	case len(args) == 4 && args[0] == "image" && args[1] == "rm":
+		if f.tags[args[3]] == "" {
+			return nil, &RunError{Cmd: "docker image", Msg: "No such image", Code: 1}
+		}
+		delete(f.tags, args[3])
+		return nil, nil
 	case len(args) == 3 && args[0] == "tag":
 		id := f.tags[args[1]]
 		if strings.HasPrefix(args[1], "sha256:") {
@@ -262,6 +280,48 @@ func (f *fakeServer) runGit(args []string) ([]byte, error) {
 		g.head = g.remoteHead
 		return nil, nil
 	}
+	switch {
+	case len(args) == 6 && args[0] == "fetch":
+		if g.fetchFail {
+			return nil, &RunError{Cmd: "git fetch", Msg: "fatal: unable to access", Code: 128}
+		}
+		g.fetched, g.known = g.remoteHead, true
+		return nil, nil
+	case len(args) == 4 && args[0] == "rev-parse" && args[1] == "--verify":
+		return []byte(g.fetched + "\n"), nil
+	case args[0] == "log" && len(args) == 4:
+		return []byte(strings.Join(g.log, "\n")), nil
+	case args[0] == "rev-list":
+		return []byte(fmt.Sprint(len(g.log))), nil
+	case len(args) == 4 && args[0] == "diff":
+		return []byte(strings.Join(g.changed, "\n")), nil
+	case len(args) == 4 && args[0] == "merge" && args[1] == "--ff-only":
+		if g.split {
+			return nil, &RunError{Cmd: "git merge", Msg: "fatal: Not possible to fast-forward", Code: 128}
+		}
+		g.head = args[3]
+		return nil, nil
+	case len(args) == 3 && args[0] == "ls-files":
+		if g.untracked[args[2]] {
+			return nil, nil
+		}
+		return []byte(args[2] + "\n"), nil
+	case len(args) == 5 && args[0] == "status" && args[3] == "--":
+		if g.modified[args[4]] {
+			return []byte(" M " + args[4] + "\n"), nil
+		}
+		return nil, nil
+	case len(args) == 3 && args[0] == "cat-file":
+		c := strings.TrimSuffix(args[2], "^{commit}")
+		if c == g.head || (c == g.remoteHead && g.known) {
+			return nil, nil
+		}
+		return nil, &RunError{Cmd: "git cat-file", Code: 1}
+	case len(args) == 4 && args[0] == "merge-base" && args[1] == "--is-ancestor" && g.split:
+		return nil, &RunError{Cmd: "git merge-base", Code: 1}
+	case len(args) == 4 && args[0] == "reset" && g.resetFail:
+		return nil, &RunError{Cmd: "git reset", Msg: "error: Entry 'setup.sh' not uptodate. Cannot merge.", Code: 128}
+	}
 	if len(args) == 4 && args[0] == "merge-base" {
 		if !g.known {
 			return nil, &RunError{Cmd: "git merge-base", Msg: "fatal: Not a valid commit name", Code: 128}
@@ -298,4 +358,28 @@ func (f *fakeServer) called(sub string) bool {
 		}
 	}
 	return false
+}
+
+// RunCommand spielt den eigenen Befehl.
+func (f *fakeServer) RunCommand(_ context.Context, spec CommandSpec, out io.Writer) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.specs = append(f.specs, spec)
+	if f.script == nil {
+		return 0, nil
+	}
+	return f.script(f, spec, out)
+}
+
+// recreate legt den Container eines Dienstes mit dem Image neu an, das
+// seine Referenz jetzt hat (wie compose up im Skript).
+func (f *fakeServer) recreate(service string) {
+	for _, c := range f.ctrs {
+		if c.service == service {
+			f.n++
+			c.id = fmt.Sprintf("c-%s-%d", service, f.n)
+			c.image = f.tags[c.ref]
+			c.running = !f.broken[c.image]
+		}
+	}
 }

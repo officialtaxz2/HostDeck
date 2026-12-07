@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/discover"
@@ -219,6 +220,14 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 		hosts = append(hosts, pr.Domains...)
 	}
 	res.Related = verschieben.Related(inv, projects)
+	for _, p := range projects {
+		if f, _, err := commandStore(s.Data).Get(p); err == nil {
+			if res.Commands == nil {
+				res.Commands = map[string]string{}
+			}
+			res.Commands[p] = f.Aktualisieren.Befehl
+		}
+	}
 	if _, problems := verschieben.Manifest(inv, s.userManifest(), projects); len(problems) > 0 {
 		res.Problems = append(res.Problems, problems...)
 	}
@@ -277,7 +286,7 @@ func liveManaged(inv *inventory.Inventory, snap betrieb.Snapshot) {
 
 func (s *projectShifter) TargetCheck(ctx context.Context, need dienst.ShiftNeed) (dienst.ShiftTarget, error) {
 	host, _ := os.Hostname()
-	res := dienst.ShiftTarget{Host: host, Arch: runtime.GOARCH, IPs: ipStrings(hostIPs())}
+	res := dienst.ShiftTarget{Host: host, Arch: runtime.GOARCH, IPs: ipStrings(hostIPs()), Commands: true}
 	cli := &restore.CLI{}
 	if eng, _, err := cli.Version(ctx); err == nil {
 		res.Docker = eng
@@ -660,6 +669,7 @@ func (s *projectShifter) Pack(ctx context.Context, id, password string, projects
 			}
 			return mine
 		},
+		Commands: savedCommands(s.Data),
 		Repo: &restic.Repo{Bin: bin, URL: "rest:http://" + ln.Addr().String() + "/", PasswordFile: pwFile,
 			RestUser: ruser, RestPass: rkey, CacheDir: filepath.Join(dir, "cache"), Host: host,
 			Log: &prefixWriter{w: out, prefix: "      restic: "}},
@@ -875,6 +885,7 @@ func (s *projectShifter) Unpack(ctx context.Context, id string, out io.Writer) (
 	job := &restore.Job{
 		Version: version, StateDir: dir, PasswordFile: pwFile, Input: moveInput{}, Out: out, Hostname: host,
 		RunID: end.Run, UserStoppedFile: s.stoppedFile(), Host: restore.LocalHost{},
+		Commands: commandStore(s.Data), CommandOrigin: befehl.Verschieben,
 		Docker: &restore.CLI{Log: &prefixWriter{w: out, prefix: "      "}},
 		Repo: &restic.Repo{Bin: bin, URL: filepath.Join(dir, "repo"), PasswordFile: pwFile,
 			CacheDir: filepath.Join(dir, "cache"), Host: host, Log: &prefixWriter{w: out, prefix: "      restic: "}},
@@ -897,6 +908,7 @@ func (s *projectShifter) Unpack(ctx context.Context, id string, out io.Writer) (
 			}
 			res.NotRunning = append(res.NotRunning, g.NotRunning...)
 		}
+		res.Commands = rec.Commands
 	}
 	if code != restore.ExitOK && len(res.Problems) == 0 && len(res.NotRunning) == 0 {
 		res.Problems = append(res.Problems, "Zurückspielen endete mit Fehler (siehe oben)")
@@ -1514,7 +1526,7 @@ func (s *projectShifter) halt(ctx context.Context, id string, out io.Writer) err
 
 func (s *projectShifter) probe(dir string, out io.Writer) *restore.Probe {
 	host, _ := os.Hostname()
-	return &restore.Probe{StateDir: dir, Docker: &restore.CLI{}, Out: out, Hostname: host, UserStoppedFile: s.stoppedFile()}
+	return &restore.Probe{StateDir: dir, Docker: &restore.CLI{}, Out: out, Hostname: host, UserStoppedFile: s.stoppedFile(), Commands: commandStore(s.Data)}
 }
 
 func (s *projectShifter) Discard(ctx context.Context, id string, out io.Writer) error {
@@ -1576,7 +1588,8 @@ func (s *projectShifter) discard(ctx context.Context, id string, out io.Writer) 
 // sourceRecord beschreibt die alte Fassung auf der Quelle wie ein
 // zurückgespielter Stand, damit Probe.Wipe sie genau entfernt.
 func sourceRecord(st *shiftState) *restore.Record {
-	rec := &restore.Record{Images: st.Images, Managed: st.Managed}
+	// Die eigenen Befehle gehören zur alten Fassung und gehen mit ihr.
+	rec := &restore.Record{Images: st.Images, Managed: st.Managed, Commands: st.Projects}
 	for i, p := range st.Projects {
 		g := restore.GroupRecord{Name: p, Compose: true}
 		if i == 0 {

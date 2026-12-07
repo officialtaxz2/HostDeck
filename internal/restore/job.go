@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/outdir"
@@ -63,6 +64,12 @@ type Job struct {
 	// auf diesem Server (/var/lib/hostdeck/gestoppt.json). Was du auf dem alten
 	// Server gestoppt hattest, kommt dazu. Leer: nichts schreiben.
 	UserStoppedFile string
+	// Commands: Hier legt das Zurückspielen die eigenen Befehle der
+	// Projekte an (/var/lib/hostdeck/befehle). nil: Sie kommen nicht mit.
+	Commands *befehl.Store
+	// CommandOrigin ist die Herkunft, die sie hier tragen: befehl.Backup
+	// (Standard) oder befehl.Verschieben.
+	CommandOrigin string
 	// Host misst diesen Server vor dem Zurückspielen (Platz, Ports, Uhr).
 	// nil: keine Prüfung.
 	Host HostProbe
@@ -117,6 +124,9 @@ type Record struct {
 	// angelegt hat (nur beim Verschieben gesetzt). Probe.Wipe entfernt sie
 	// mit, statt ihretwegen die Ordner liegen zu lassen.
 	Managed []string `json:"spielserver,omitempty"`
+	// Commands: Projekte, deren eigenen Befehl das Zurückspielen hier
+	// angelegt hat. Probe.Wipe und Probe.Remove entfernen ihn mit.
+	Commands []string `json:"befehle,omitempty"`
 }
 
 // AdoptedText ist der Grund, warum hier nichts mehr als Probe-Kopie gilt.
@@ -317,6 +327,7 @@ func (j *Job) Run(ctx context.Context) int {
 	}
 
 	rec := j.execute(ctx, p)
+	j.keepCommands(p, rec)
 	if err := j.saveRecord(rec); err != nil {
 		j.printf("Hinweis: %s nicht gespeichert: %v\n", RecordPath(j.StateDir), err)
 	}
@@ -1368,6 +1379,61 @@ func (j *Job) keepStopped(p *Plan) error {
 		m[name] = at
 	}
 	return betrieb.SaveStopped(j.UserStoppedFile, m)
+}
+
+// keepCommands legt die eigenen Befehle der Projekte an, die sauber
+// zurückkamen. Sie gelten sofort; ihre Herkunft steht in der Vorschau des
+// Aktualisierens. Einen hier am Server gesetzten Befehl ersetzt das nicht.
+func (j *Job) keepCommands(p *Plan, rec *Record) {
+	if j.Commands == nil || len(p.Commands) == 0 {
+		return
+	}
+	ok := map[string]bool{}
+	for _, g := range rec.Groups {
+		ok[g.Name] = g.Compose && len(g.Errors) == 0
+	}
+	art := j.CommandOrigin
+	if art == "" {
+		art = befehl.Backup
+	}
+	from := p.Source
+	if from == "" {
+		from = "einem anderen Server"
+	}
+	j.printf("\nEigene Befehle beim Aktualisieren\n")
+	for _, d := range p.Commands {
+		if !ok[d.Projekt] {
+			j.printf("  ! %s: Das Projekt kam nicht sauber zurück; sein eigener Befehl kommt nicht mit. Er lautete: %s\n", d.Projekt, d.Aktualisieren.Befehl)
+			continue
+		}
+		old, _, err := j.Commands.Get(d.Projekt)
+		if err == nil && old.Herkunft.Art == befehl.AmServer {
+			if old.Aktualisieren != d.Aktualisieren {
+				j.printf("  ! %s: Hier gilt schon ein am Server gesetzter Befehl (%s). Der mitgebrachte (%s) gilt nicht.\n", d.Projekt, old.Aktualisieren.Befehl, d.Aktualisieren.Befehl)
+			} else {
+				j.printf("  ✓ %s: gleicher Befehl hier schon gesetzt\n", d.Projekt)
+			}
+			continue
+		}
+		nd := *d
+		nd.Herkunft = befehl.Herkunft{Art: art, Von: from, Zeit: j.now().UTC().Truncate(time.Second)}
+		if _, err := j.Commands.Put(&nd); err != nil {
+			j.printf("  ✗ %s: eigener Befehl nicht gespeichert: %v\n", d.Projekt, err)
+			continue
+		}
+		rec.Commands = append(rec.Commands, d.Projekt)
+		j.printf("  ✓ %s: %s\n    Gilt hier sofort beim Aktualisieren. Ansehen oder ändern: sudo hostdeck befehl %s\n", d.Projekt, d.Aktualisieren.Befehl, d.Projekt)
+		if old != nil {
+			j.printf("    Ersetzt den früher mitgebrachten Befehl: %s\n", old.Aktualisieren.Befehl)
+		}
+		// Beim Verschieben meldet der Dienst die Ankunft selbst; aus dem
+		// Backup merkt das Zurückspielen sie für ihn vor.
+		if art == befehl.Backup {
+			if err := j.Commands.MarkArrived(d.Projekt); err != nil {
+				j.printf("    ! Für Protokoll und Mitteilung nicht vorgemerkt: %v\n", err)
+			}
+		}
+	}
 }
 
 func (j *Job) saveRecord(rec *Record) error {

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
+	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 	"github.com/officialtaxz2/hostdeck/internal/pc"
 	"github.com/officialtaxz2/hostdeck/internal/remote"
@@ -148,13 +150,32 @@ func serverRestore(ctx context.Context, r restoreRun) int {
 		Version: version, StateDir: dir, PasswordFile: pwFile, Input: r.input, Out: w, PlanOnly: r.plan, Hostname: host,
 		Password: r.password, InstallDocker: r.installDocker, RunID: r.run,
 		UserStoppedFile: filepath.Join(ort.DataDir, ort.StoppedFile),
+		Commands:        commandStore(ort.DataDir),
 		Host:            restore.LocalHost{},
 		Caddy:           &restore.SystemCaddy{},
 		Docker:          &restore.CLI{Log: &prefixWriter{w: w, prefix: "      "}},
 		Repo: &restic.Repo{Bin: bin, URL: r.repoURL, PasswordFile: pwFile, RestUser: r.restUser, RestPass: r.restPass,
 			CacheDir: filepath.Join(dir, "cache"), Host: host, Log: &prefixWriter{w: w, prefix: "      restic: "}},
 	}
-	return job.Run(ctx)
+	code := job.Run(ctx)
+	if !r.plan {
+		tellArrivedCommands(ctx, job.Commands, w)
+	}
+	return code
+}
+
+// tellArrivedCommands: Kamen eigene Befehle aus dem Backup, meldet der
+// Dienst sie jetzt in Protokoll und Mitteilung. Läuft er nicht, tut er es
+// beim nächsten Start.
+func tellArrivedCommands(ctx context.Context, s *befehl.Store, w io.Writer) {
+	if !s.ArrivedPending() {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := dienst.NewClient(ort.DienstSocket).CommandsArrived(cctx); err != nil {
+		fmt.Fprintln(w, "  Protokoll und Mitteilung zu den eigenen Befehlen folgen, sobald der HostDeck-Dienst wieder läuft.")
+	}
 }
 
 // probeCopy hält die Probe-Kopie auf diesem Server an oder entfernt sie
@@ -183,6 +204,7 @@ func probeCopy(ctx context.Context, remove, confirmed bool, in backup.Input, w i
 		StateDir: dir, Docker: &restore.CLI{}, Input: in, Out: w, Hostname: host,
 		UserStoppedFile: filepath.Join(ort.DataDir, ort.StoppedFile),
 		OwnBackups:      filepath.Join(ort.DataDir, ort.BackupRepo),
+		Commands:        commandStore(ort.DataDir),
 		Caddy:           &restore.SystemCaddy{},
 		Confirmed:       confirmed,
 	}
