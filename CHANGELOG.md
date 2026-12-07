@@ -2,6 +2,14 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.8.0
+
+- **Eigener Befehl im Leitstand:** Den eigenen Befehl beim Aktualisieren legst du jetzt auch im Leitstand
+  fest, änderst oder entfernst ihn: auf der Seite des Projekts in der Karte **Version** unter
+  **Eigener Befehl …** bzw. **Ändern …**. **Prüfen** zeigt vorher, als wer und wo er läuft; Speichern
+  fragt das Leitstand-Passwort frisch ab. Jede Änderung, auch am Server mit `sudo hostdeck befehl`, steht
+  im Protokoll und geht als Mitteilung hinaus.
+
 ## 1.7.0
 
 - **Eigener Befehl beim Aktualisieren:** Für ein Projekt mit eigenem Setup-Skript legst du am Server mit

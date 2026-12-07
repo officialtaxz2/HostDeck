@@ -31,7 +31,7 @@ import (
 
 // Herkunft eines Befehls.
 const (
-	AmServer    = "am-server"   // mit sudo hostdeck befehl gesetzt
+	AmServer    = "am-server"   // hier gesetzt: mit sudo hostdeck befehl oder im Leitstand (Von)
 	Verschieben = "verschieben" // per Verschieben von einem anderen Server
 	Backup      = "backup"      // beim Wiederherstellen aus einem Backup
 )
@@ -71,6 +71,11 @@ type Aktualisieren struct {
 	// Dateien im Projekt aufruft, nur damit. Nur am Server setzbar.
 	OhneGit bool `json:"ohne_git,omitempty"`
 }
+
+// ImLeitstand steht bei einem hier gesetzten Befehl (AmServer) in Von, wenn
+// er im Leitstand gesetzt wurde. Ältere Versionen lesen ihn als „am Server
+// gesetzt“.
+const ImLeitstand = "Leitstand"
 
 // Herkunft sagt, woher der Befehl kam.
 type Herkunft struct {
@@ -116,6 +121,9 @@ func (h Herkunft) Text() string {
 		return "kam am " + when + " per Verschieben von " + h.Von
 	case Backup:
 		return "kam am " + when + " beim Wiederherstellen aus dem Backup von " + h.Von
+	}
+	if h.Von == ImLeitstand {
+		return "im Leitstand gesetzt am " + when
 	}
 	return "am Server gesetzt am " + when
 }
@@ -191,6 +199,9 @@ func Check(d *Datei) error {
 	}
 	switch d.Herkunft.Art {
 	case AmServer:
+		if d.Herkunft.Von != "" && d.Herkunft.Von != ImLeitstand {
+			return errors.New("Herkunft mit unbekannter Angabe, wo gesetzt")
+		}
 	case Verschieben, Backup:
 		if d.Herkunft.Von == "" || len(d.Herkunft.Von) > maxOriginFromLn || CheckCommand(d.Herkunft.Von) != nil {
 			return errors.New("Herkunft ohne gültige Angabe, woher")

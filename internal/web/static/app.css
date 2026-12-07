@@ -870,6 +870,11 @@ a.pr-p:hover { color: var(--ink); }
 .up-cmd .up-cmd-text { min-height: 0; max-height: 10rem; }
 .up-cmd .op-kv { margin-top: 10px; }
 .up-cmd .op-kv dd { min-width: 0; overflow-wrap: anywhere; }
+.cmd-form { display: flex; flex-direction: column; gap: 14px; }
+.cmd-form textarea.fld { min-height: 5.5rem; resize: vertical; font-family: var(--f-mono); font-size: 14.5px; line-height: 1.45; }
+.cmd-form .fld.mono { font-family: var(--f-mono); font-size: 14.5px; }
+.cmd-dlg .cmd-rm { margin-right: auto; color: var(--erri); }
+.cmd-side { gap: 6px; }
 .up-commits { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
 .up-tag { font-size: 11px; padding: 1px 7px; vertical-align: 1px; }
 .up-dlg { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }

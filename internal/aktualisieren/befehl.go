@@ -239,7 +239,7 @@ func checkNoGit(gerr error, called []string, d *befehl.Datei) string {
 	case errors.Is(gerr, errNoGit) && d.Aktualisieren.OhneGit:
 		return ""
 	case errors.Is(gerr, errNoGit):
-		return "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl so nicht aus. Soll er ohne Git laufen, erlaube das am Server: sudo hostdeck befehl " + d.Projekt + " --setzen '…' --ohne-git"
+		return "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl so nicht aus. Soll er ohne Git laufen, erlaube das beim Befehl: im Leitstand „Auch ausführen, wenn der Projektordner nicht in Git liegt“, am Server --ohne-git."
 	}
 	return "Git-Stand nicht lesbar (" + firstLine(gerr.Error()) + "). HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl nicht aus."
 }
@@ -276,7 +276,7 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 	}
 	env, err := u.envFor(ctx, p, d)
 	if err != nil {
-		pl.Problem = err.Error() + ". Ändern am Server: sudo hostdeck befehl " + p.Name
+		pl.Problem = err.Error() + ". Ändern unter Version › Eigener Befehl › Ändern oder am Server: sudo hostdeck befehl " + p.Name
 		return pl, nil
 	}
 	cp.Dir, cp.User, cp.Groups, cp.Docker = env.dir, env.acc.Name, env.acc.GroupNames, env.acc.Docker

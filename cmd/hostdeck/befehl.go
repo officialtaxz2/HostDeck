@@ -16,8 +16,8 @@ import (
 )
 
 // befehlCmd zeigt, setzt und entfernt den eigenen Befehl, der beim
-// Aktualisieren eines Projekts statt Compose läuft. Das geht nur hier, als
-// root auf dem Server; der Leitstand zeigt den Befehl nur.
+// Aktualisieren eines Projekts statt Compose läuft, als root auf dem Server.
+// Im Leitstand geht dasselbe unter Version, mit frisch eingegebenem Passwort.
 func befehlCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return befehlRun(ctx, args, stdout, stderr, os.Geteuid() == 0 && runtime.GOOS == "linux")
 }

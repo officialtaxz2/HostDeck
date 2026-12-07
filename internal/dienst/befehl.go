@@ -12,9 +12,10 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 )
 
-// Eigene Befehle beim Aktualisieren: setzen, ansehen und entfernen nur als
-// root am Server (sudo hostdeck befehl), über /intern/. Unter /api/ gibt es
-// keinen Weg, einen Befehl zu schreiben.
+// Eigene Befehle beim Aktualisieren: setzen, ansehen und entfernen als root
+// am Server (sudo hostdeck befehl, über /intern/) oder im Leitstand (/api/,
+// Setzen nur mit frisch eingegebenem Passwort). Jede Änderung steht im
+// Protokoll und geht als Mitteilung hinaus.
 
 // CommandRequest setzt oder entfernt den eigenen Befehl eines Projekts.
 type CommandRequest struct {
@@ -60,17 +61,82 @@ func (d *Dienst) handleCommands(w http.ResponseWriter, r *http.Request) {
 
 func (d *Dienst) handleSetCommand(w http.ResponseWriter, r *http.Request) {
 	var req CommandRequest
-	// Größer als decode erlaubt: JSON schreibt & als &.
+	// Größer als decode erlaubt: JSON schreibt & als \u0026.
 	if err := decodeShift(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "Anfrage nicht lesbar."})
 		return
 	}
+	d.setCommand(w, r, req, commandSource{addr: AdminAddr}, false)
+}
+
+func (d *Dienst) handleRemoveCommand(w http.ResponseWriter, r *http.Request) {
+	var req CommandRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	d.removeCommand(w, req, commandSource{addr: AdminAddr})
+}
+
+// Im Leitstand: Vorschau ohne Bestätigung, Setzen nur mit frisch
+// eingegebenem Passwort, Entfernen mit Bestätigung (siehe dienst.go).
+
+func (d *Dienst) handleCommandPreview(w http.ResponseWriter, r *http.Request) {
+	var req CommandRequest
+	if err := decodeShift(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Anfrage nicht lesbar."})
+		return
+	}
+	d.setCommand(w, r, req, webSource(r), true)
+}
+
+func (d *Dienst) handleCommandSave(w http.ResponseWriter, r *http.Request) {
+	var req CommandRequest
+	if err := decodeShift(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Anfrage nicht lesbar."})
+		return
+	}
+	d.setCommand(w, r, req, webSource(r), false)
+}
+
+func (d *Dienst) handleCommandRemove(w http.ResponseWriter, r *http.Request) {
+	var req CommandRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	d.removeCommand(w, req, webSource(r))
+}
+
+// commandSource sagt, wo ein Befehl gesetzt oder entfernt wird: am Server
+// (sudo hostdeck befehl) oder im Leitstand, dann mit Adresse und Eingang.
+type commandSource struct {
+	web        bool
+	addr, gate string
+}
+
+func webSource(r *http.Request) commandSource {
+	gate, addr := visitor(r)
+	return commandSource{web: true, addr: addr, gate: gate}
+}
+
+func (s commandSource) where() string {
+	if s.web {
+		return "im Leitstand"
+	}
+	return "am Server"
+}
+
+// setCommand prüft einen Befehl gegen das Projekt und speichert ihn; mit
+// dryRun nur die Prüfung (Vorschau im Leitstand).
+func (d *Dienst) setCommand(w http.ResponseWriter, r *http.Request, req CommandRequest, src commandSource, dryRun bool) {
 	f, err := befehl.New(req.Project, req.Command, req.Dir, req.Timeout, d.now())
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: err.Error()})
 		return
 	}
 	f.Aktualisieren.OhneGit = req.WithoutGit
+	if src.web {
+		f.Herkunft.Von = befehl.ImLeitstand
+	}
 	var notes []string
 	if c, ok := d.Updates.(commandChecker); ok && c != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
@@ -84,7 +150,14 @@ func (d *Dienst) handleSetCommand(w http.ResponseWriter, r *http.Request) {
 	before, _, err := d.Befehle.Get(req.Project)
 	if err != nil && !errors.Is(err, befehl.ErrNone) {
 		// Eine kaputte Datei wird ersetzt; das Protokoll sagt es.
-		notes = append(notes, "Die bisherige Befehlsdatei war nicht lesbar ("+err.Error()+") und ist jetzt ersetzt.")
+		notes = append(notes, "Die bisherige Befehlsdatei war nicht lesbar ("+err.Error()+") und wird ersetzt.")
+	}
+	if notes == nil {
+		notes = []string{}
+	}
+	if dryRun {
+		writeJSON(w, http.StatusOK, CommandReply{File: f, Notes: notes, Before: before})
+		return
 	}
 	sum, err := d.Befehle.Put(f)
 	if err != nil {
@@ -95,21 +168,16 @@ func (d *Dienst) handleSetCommand(w http.ResponseWriter, r *http.Request) {
 	if before != nil {
 		what = "geändert"
 	}
-	d.note(protokoll.Entry{Kind: protokoll.Projekt, Addr: AdminAddr,
-		Text:    clip("Eigener Befehl für " + f.Projekt + " " + what + " (am Server): " + f.Aktualisieren.Befehl),
+	d.note(protokoll.Entry{Kind: protokoll.Projekt, Addr: src.addr, Gate: src.gate,
+		Text:    clip("Eigener Befehl für " + f.Projekt + " " + what + " (" + src.where() + "): " + f.Aktualisieren.Befehl),
 		Details: commandDetails(f, before)})
-	d.logf("Eigener Befehl für %s %s", f.Projekt, what)
-	if notes == nil {
-		notes = []string{}
-	}
+	d.logf("Eigener Befehl für %s %s (%s)", f.Projekt, what, src.where())
+	msg := "Beim Aktualisieren von " + f.Projekt + " läuft jetzt statt Compose:\n" + clipLong(f.Aktualisieren.Befehl)
+	d.commandNotice(f.Projekt, "eigener Befehl "+what, msg, src)
 	writeJSON(w, http.StatusOK, CommandReply{File: f, Sum: sum, Notes: notes, Before: before})
 }
 
-func (d *Dienst) handleRemoveCommand(w http.ResponseWriter, r *http.Request) {
-	var req CommandRequest
-	if !decode(w, r, &req) {
-		return
-	}
+func (d *Dienst) removeCommand(w http.ResponseWriter, req CommandRequest, src commandSource) {
 	if !befehl.ValidProject(req.Project) || req.Command != "" || req.Dir != "" || req.Timeout != "" || req.WithoutGit {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "Ungültiger Projektname."})
 		return
@@ -121,15 +189,30 @@ func (d *Dienst) handleRemoveCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if removed {
-		text := "Eigener Befehl für " + req.Project + " entfernt (am Server); Aktualisieren läuft wieder wie üblich"
+		text := "Eigener Befehl für " + req.Project + " entfernt (" + src.where() + "); Aktualisieren läuft wieder wie üblich"
 		var details []string
+		msg := "Aktualisieren läuft für " + req.Project + " wieder wie üblich mit Compose."
 		if before != nil {
 			details = []string{clipLong("Bisher: " + before.Aktualisieren.Befehl)}
+			msg += "\nBisher: " + clipLong(before.Aktualisieren.Befehl)
 		}
-		d.note(protokoll.Entry{Kind: protokoll.Projekt, Addr: AdminAddr, Text: clip(text), Details: details})
-		d.logf("Eigener Befehl für %s entfernt", req.Project)
+		d.note(protokoll.Entry{Kind: protokoll.Projekt, Addr: src.addr, Gate: src.gate, Text: clip(text), Details: details})
+		d.logf("Eigener Befehl für %s entfernt (%s)", req.Project, src.where())
+		d.commandNotice(req.Project, "eigener Befehl entfernt", msg, src)
 	}
 	writeJSON(w, http.StatusOK, CommandRemoved{Removed: removed})
+}
+
+// commandNotice: Jede Änderung an einem eigenen Befehl geht als Mitteilung
+// hinaus, mit Ort und Adresse: Ein Befehl läuft mit den Rechten des
+// Projektordners, oft mit Zugriff auf Docker.
+func (d *Dienst) commandNotice(project, title, msg string, src commandSource) {
+	who := src.where()
+	if src.web && src.addr != "" {
+		who += " von " + src.addr
+	}
+	msg += "\nGeändert " + who + ". Ansehen im Leitstand unter Projekte › " + project + " › Version oder am Server: sudo hostdeck befehl " + project
+	d.sendNotice(melden.Message{Title: project + ": " + title, Text: msg, Priority: 3, Tags: []string{"wrench"}, Tag: "befehl-" + project})
 }
 
 // commandDetails sind die Einzelheiten im Protokoll: der ganze Wortlaut,
@@ -195,7 +278,7 @@ func (d *Dienst) noteArrivedCommands(projects []string, fromBackup bool) {
 		if wording != "" {
 			msg += ":\n" + clipLong(wording)
 		}
-		msg += "\nAnsehen, ändern oder entfernen am Server: sudo hostdeck befehl " + p
+		msg += "\nAnsehen, ändern oder entfernen im Leitstand unter Projekte › " + p + " › Version oder am Server: sudo hostdeck befehl " + p
 		d.sendNotice(melden.Message{Title: p + ": eigener Befehl mitgebracht", Text: msg, Priority: 3, Tags: []string{"wrench"}, Tag: "befehl-" + p})
 	}
 }
