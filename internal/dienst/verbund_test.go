@@ -22,6 +22,7 @@ import (
 type fakeServers struct {
 	mu       sync.Mutex
 	forwards []string
+	follow   map[string]UpdateFollow
 }
 
 func (f *fakeServers) Self() string { return "haupt" }
@@ -43,6 +44,14 @@ func (f *fakeServers) Pair(context.Context, PairRequest, backup.Input, io.Writer
 func (f *fakeServers) Connect(context.Context, string, backup.Input, io.Writer) int   { return 0 }
 func (f *fakeServers) Unpair(context.Context, string, bool) (string, error)           { return "weg", nil }
 func (f *fakeServers) Update(context.Context, string) (string, error)                 { return "läuft", nil }
+func (f *fakeServers) Follow() map[string]UpdateFollow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.follow
+}
+func (f *fakeServers) UpdateAll(context.Context) (string, error) {
+	return "power bekommt Version 2.0", nil
+}
 func (f *fakeServers) Forward(w http.ResponseWriter, r *http.Request, name, from string) {
 	f.mu.Lock()
 	f.forwards = append(f.forwards, r.Method+" "+r.URL.RequestURI()+" "+name+" "+from)
@@ -116,6 +125,22 @@ func TestWeiterreichenMitServerWahl(t *testing.T) {
 	var p ServerPage
 	if code != http.StatusOK || json.Unmarshal([]byte(b), &p) != nil || p.Self != "haupt" || len(p.Servers) != 1 || p.Key != "SHA256:test" {
 		t.Fatalf("Seite Server: %d %s", code, b)
+	}
+	if strings.Contains(b, `"nachziehen"`) {
+		t.Fatalf("Nachziehen ohne Anlass: %s", b)
+	}
+	// Nachziehen: Stand auf der Seite, Knopf „Alle auf Version X bringen“.
+	fs.mu.Lock()
+	fs.follow = map[string]UpdateFollow{"power": {Version: "2.0.0", Have: "1.9.0", State: "fehlgeschlagen", Error: "Signatur", Reachable: true}}
+	fs.mu.Unlock()
+	if code, b := r.api(t, "GET", "/api/server", sid, ""); code != http.StatusOK || !strings.Contains(b, `"nachziehen":{"power":{"version":"2.0.0","hat":"1.9.0","zustand":"fehlgeschlagen"`) {
+		t.Fatalf("Seite mit Nachziehen: %d %s", code, b)
+	}
+	if code, b := r.api(t, "POST", "/api/server/update-alle", sid, `{}`); code != http.StatusOK || !strings.Contains(b, "power bekommt Version 2.0") {
+		t.Fatalf("Alle aktualisieren: %d %s", code, b)
+	}
+	if j := journal(t, r); !strings.Contains(j, "update|Alle Nebenserver auf diese Version bringen: power bekommt Version 2.0") {
+		t.Errorf("Protokoll:\n%s", j)
 	}
 	// Namen prüfen.
 	if code, b := r.api(t, "POST", "/api/server/befehl", sid, `{"name":"haupt","adresse":"203.0.113.5"}`); code != http.StatusBadRequest || !strings.Contains(b, "heißt schon dieser Server") {

@@ -53,11 +53,35 @@ type Servers interface {
 	Recheck(name string) bool
 	// Update bringt einen Server auf die Version dieses Servers.
 	Update(ctx context.Context, name string) (string, error)
+	// Follow sagt je Nebenserver mit anderer Version, wie es mit dem
+	// Nachziehen auf die Version dieses Servers steht.
+	Follow() map[string]UpdateFollow
+	// UpdateAll bringt alle Nebenserver, die es brauchen, nacheinander im
+	// Hintergrund auf die Version dieses Servers; der Text sagt, wen.
+	UpdateAll(ctx context.Context) (string, error)
 	// Key ist der Fingerabdruck des Schlüssels dieses Hauptservers.
 	Key() string
 	// Open schickt einen internen Auftrag ohne Zeitgrenze und gibt die
 	// Antwort zum Lesen zurück (Projekt verschieben).
 	Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error)
+}
+
+// UpdateFollow ist der Stand eines Nebenservers beim Nachziehen auf die
+// Version des Hauptservers.
+type UpdateFollow struct {
+	Version string `json:"version"` // die des Hauptservers
+	Have    string `json:"hat"`
+	Arch    string `json:"arch,omitempty"`
+	// State: sendet, gesendet (spielt ein), geplant (kommt von selbst),
+	// fehlgeschlagen, datei-fehlt (keine Datei für seine Bauart), neuer
+	// (der Nebenserver ist neuer als der Hauptserver) oder von-hand (das
+	// Update des Hauptservers ist nicht als geglückt vermerkt; nur der
+	// Knopf zieht nach).
+	State     string     `json:"zustand"`
+	Error     string     `json:"fehler,omitempty"`
+	At        *time.Time `json:"zeit,omitempty"`
+	Next      *time.Time `json:"naechster,omitempty"`
+	Reachable bool       `json:"erreichbar"`
 }
 
 // PairRequest ist ein Koppeln im Browser.
@@ -88,6 +112,8 @@ type ServerPage struct {
 	Neben *NebenInfo `json:"nebenserver,omitempty"`
 	// Stand ist der Kurzstand dieses Servers für seine Zeile.
 	Stand *Kurzstand `json:"stand,omitempty"`
+	// Follow: Nebenserver, die noch nicht die Version dieses Servers haben.
+	Follow map[string]UpdateFollow `json:"nachziehen,omitempty"`
 }
 
 // NebenInfo sagt im Notausgang eines Nebenservers, zu welchem
@@ -363,6 +389,9 @@ func (d *Dienst) serverPage(from int) ServerPage {
 	}
 	p.Self, p.Key = d.Verbund.Self(), d.Verbund.Key()
 	p.Servers = d.Verbund.List()
+	if f := d.Verbund.Follow(); len(f) > 0 {
+		p.Follow = f
+	}
 	if o := d.Verbund.Offers(); o != nil {
 		p.Offers = o
 		for i := range p.Offers {
@@ -657,6 +686,22 @@ func (d *Dienst) handleServerUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	d.note(protokoll.Entry{Kind: protokoll.Update, Text: "Update für " + req.Name + " weitergereicht: " + clip(msg), Addr: addr, Gate: gate})
 	writeJSON(w, http.StatusOK, map[string]any{"text": msg})
+}
+
+// handleServerUpdateAll: POST /api/server/update-alle
+func (d *Dienst) handleServerUpdateAll(w http.ResponseWriter, r *http.Request) {
+	if d.Verbund == nil {
+		writeJSON(w, http.StatusNotFound, apiError{Error: "Hier gibt es keine Nebenserver."})
+		return
+	}
+	gate, addr := visitor(r)
+	msg, err := d.Verbund.UpdateAll(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusConflict, apiError{Error: err.Error()})
+		return
+	}
+	d.note(protokoll.Entry{Kind: protokoll.Update, Text: "Alle Nebenserver auf diese Version bringen: " + clip(msg), Addr: addr, Gate: gate})
+	writeJSON(w, http.StatusOK, map[string]any{"text": msg, "seite": d.serverPage(0)})
 }
 
 // sendNotice schickt eine Mitteilung aufs Handy, wenn Nachrichten

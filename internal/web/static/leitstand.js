@@ -8494,6 +8494,7 @@ window.hostdeckLeitstand = function (core) {
     '/api/server/verbinden': 'Verbinden schließt die Kopplung ab; danach steuert dieser Server den anderen.',
     '/api/server/entkoppeln': 'Entkoppeln nimmt den Schlüssel dieses Servers vom anderen.',
     '/api/server/update': 'Das Update spielt auf dem anderen Server eine neue Version von HostDeck ein.',
+    '/api/server/update-alle': 'Die Nebenserver spielen nacheinander die Version dieses Servers ein; jeder prüft die Signatur selbst.',
     '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
     '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
   };
@@ -8816,6 +8817,25 @@ window.hostdeckLeitstand = function (core) {
     };
     setTimeout(tick, 2500);
   }
+  // Vorschau auf dem Hauptserver: wer nach dem Update von selbst folgt.
+  function upFollowers(arch) {
+    if (core.target()) return null;
+    const r = vbRep();
+    const list = (r && r.selbst && r.server) || [];
+    if (!list.length) return null;
+    const archOfSrv = x => (x.hallo && x.hallo.arch) || x.arch || '';
+    const names = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' und ' + xs[xs.length - 1];
+    // Die Version steht im Dateinamen (hostdeck-1.6.0-linux-amd64.hdu);
+    // wer sie schon hat, folgt nicht.
+    const m = /^hostdeck-(.+)-linux-[a-z0-9]+\.hdu$/i.exec(up.file ? up.file.name : '');
+    const need = list.filter(x => !m || vbVersion(x) !== m[1]);
+    const same = need.filter(x => !arch || archOfSrv(x) === arch).map(x => x.name);
+    const other = need.filter(x => arch && archOfSrv(x) !== arch);
+    if (!same.length && !other.length) return null;
+    return el('p', { class: 'ls-note', role: 'note', 'data-fid': 'up-follow' }, ic('server', 16), el('span', {},
+      same.length ? 'Danach bringt HostDeck auch ' + names(same) + ' auf die neue Version, einen nach dem anderen. Jeder prüft die Signatur selbst und hat seinen eigenen Rückweg. Wer gerade nicht antwortet, bekommt sie, sobald er wieder da ist. ' : '',
+      other.map(x => x.name + ' hat die Bauart „' + archOfSrv(x) + '“ und braucht seine eigene Datei: hochladen unter Server › ' + x.name + '. ').join('')));
+  }
   function upBox(sv) {
     if (up.phase === 'sending') {
       const fill = el('span');
@@ -8840,7 +8860,8 @@ window.hostdeckLeitstand = function (core) {
     if (up.phase === 'done') {
       return el('div', { class: 'ls-stack sm' },
         el('div', { class: 'ls-empty ok' }, ic('done', 26), el('div', {}, el('b', {}, 'Version ' + up.to + ' läuft.'),
-          el('p', {}, 'Eingespielt um ' + hm(new Date(up.done)) + ' Uhr. Die vorige Version ' + up.from + ' liegt als Rückfall auf dem Server.'))),
+          el('p', {}, 'Eingespielt um ' + hm(new Date(up.done)) + ' Uhr. Die vorige Version ' + up.from + ' liegt als Rückfall auf dem Server.'
+            + (!core.target() && vbAll().length ? ' Die Nebenserver folgen in den nächsten Minuten; den Stand siehst du unten unter „Version je Server“.' : '')))),
         el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Neu laden zeigt die Oberfläche der neuen Version.'),
           el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'up-reload', onclick: () => location.reload() }, ic('refresh', 16), 'Seite neu laden')));
     }
@@ -8861,6 +8882,7 @@ window.hostdeckLeitstand = function (core) {
         el('div', {}, el('b', { class: 'mono' }, up.file.name), el('small', {}, size(up.file.size) + (archOf(up.file.name) ? ' · für ' + archOf(up.file.name) : '')))) : null,
       up.error && up.phase !== 'failed' ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, up.error)) : null,
       drop,
+      up.file && !up.error ? upFollowers(arch) : null,
       el('div', { class: 'ls-row-end' },
         el('span', { class: 'ls-mut' }, why || 'Dauert etwa eine Minute. Du bestätigst vorher mit deinem Passwort.'),
         el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'up-go', disabled: !up.file || !!up.error && up.phase !== 'failed' || !!why, onclick: startUpdate },
@@ -8945,6 +8967,36 @@ window.hostdeckLeitstand = function (core) {
     const curName = (vbAll().find(vbIsCur) || {}).name;
     const hist = (jr.list || []).filter(e => e.art === 'update' && (!jr.multi || e.server === curName)).slice(0, 8);
     const all = vbAll();
+    const mine = (all[0] && all[0].k || {}).version;
+    // Solange Nebenserver nachziehen, alle 10 Sekunden frisch.
+    const moving = all.some(c => {
+      const f = !c.haupt && vbFollow(c.name);
+      return f && (f.zustand === 'sendet' || f.zustand === 'gesendet' || f.zustand === 'geplant' && f.erreichbar);
+    });
+    if (moving && !vb.upTimer) {
+      vb.upTimer = setTimeout(() => {
+        vb.upTimer = 0;
+        if (ui.page === 'updates' && document.visibilityState === 'visible' && !vb.loading && !vb.act) loadServers();
+      }, 10000);
+    }
+    const versions = list => {
+      const can = list.some(c => !c.haupt && vbFollowCan(vbFollow(c.name)));
+      return el('div', { class: 'ls-stack sm' },
+        el('ul', { class: 'vb-vers' }, list.map(c => {
+          const v = c.haupt ? c.k.version : vbVersion(c.x);
+          const same = c.haupt || v === mine;
+          const f = c.haupt ? null : vbFollow(c.name);
+          return el('li', {}, c.haupt ? el('b', {}, c.name) : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name),
+            el('span', { class: 'sub' }, c.haupt ? 'Hauptserver' : 'Nebenserver'),
+            v ? el('span', { class: 'tag ' + (same ? 't-ok' : 't-open') }, v) : el('span', { class: 'ls-mut' }, '–'),
+            f ? st(...vbFollowText(f)) : !same && v ? el('span', { class: 'ls-mut' }, 'Update auf seiner Seite unter „Server“') : null);
+        })),
+        ...vbMsg(),
+        can ? el('div', { class: 'ls-row-end' },
+          el('span', { class: 'ls-mut' }, 'Holt nach, was nicht von selbst ging. Jeder Server prüft die Signatur selbst und hat seinen eigenen Rückweg.'),
+          el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'up-all', disabled: !!vb.act, onclick: vbUpdateAll }, ic('updates', 17),
+            vb.act === '/api/server/update-alle' ? 'Startet …' : 'Alle auf Version ' + mine + ' bringen')) : null);
+    };
     return [head({
       i: 'updates', k: 'Updates · Programm auf dem Server', h,
       p: 'Ein Update bringt eine neue Version von HostDeck auf den Server. HostDeck spielt nur Dateien ein, die mit dem Schlüssel von HostDeck unterschrieben sind.',
@@ -8953,14 +9005,7 @@ window.hostdeckLeitstand = function (core) {
       sec('Update einspielen', upBox(sv), { cls: 'c7' }),
       sec('So läuft ein Update', steps, { cls: 'c5' }),
       sec('Neue Versionen', nvBox(), { cls: 'c12' }),
-      all.length ? sec('Version je Server', el('ul', { class: 'vb-vers' }, all.map(c => {
-        const v = c.haupt ? c.k.version : vbVersion(c.x);
-        const same = c.haupt || v === (all[0].k || {}).version;
-        return el('li', {}, c.haupt ? el('b', {}, c.name) : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name),
-          el('span', { class: 'sub' }, c.haupt ? 'Hauptserver' : 'Nebenserver'),
-          v ? el('span', { class: 'tag ' + (same ? 't-ok' : 't-open') }, v) : el('span', { class: 'ls-mut' }, '–'),
-          !same ? el('span', { class: 'ls-mut' }, 'Update auf seiner Seite unter „Server“') : null);
-      })), { cls: 'c12', sub: 'Der Hauptserver reicht sein Update an die Nebenserver weiter.' }) : null,
+      all.length ? sec('Version je Server', versions(all), { cls: 'c12', sub: 'Nach einem Update hier bringt der Hauptserver die Nebenserver von selbst auf dieselbe Version.' }) : null,
       sec('Bisherige Updates', hist.length ? el('ul', { class: 'ls-jl' }, hist.map(jrow))
         : el('p', { class: 'ls-mut' }, jr.list ? 'Über den Leitstand kam noch kein Update.' : 'Lädt …'), { cls: 'c12', sub: 'aus dem Protokoll' }))];
   }
@@ -9465,6 +9510,27 @@ window.hostdeckLeitstand = function (core) {
   function vbSelf() { const r = vb.rep; return (r && r.selbst) || core.hostName(); }
   function vbStand(x) { return x && x.stand && typeof x.stand === 'object' ? x.stand : null; }
   function vbVersion(x) { return (x.hallo && x.hallo.version) || (vbStand(x) || {}).version || ''; }
+  // Nachziehen: Nach einem Update des Hauptservers bringt er die
+  // Nebenserver von selbst auf seine Version (/api/server, nachziehen).
+  function vbFollow(name) { const r = vb.rep; return (r && r.nachziehen && r.nachziehen[name]) || null; }
+  function vbFollowText(f) {
+    switch (f.zustand) {
+      case 'sendet': return ['acc', 'Update geht hinüber …'];
+      case 'gesendet': return ['acc', 'spielt Version ' + f.version + ' ein …'];
+      case 'geplant':
+        if (!f.erreichbar) return ['idle', 'bekommt Version ' + f.version + ', sobald er wieder antwortet'];
+        if (f.fehler) return ['idle', 'nächster Versuch ' + (f.naechster ? when(f.naechster) : 'gleich') + ' (' + f.fehler + ')'];
+        return ['idle', 'bekommt Version ' + f.version + ' gleich von selbst'];
+      case 'fehlgeschlagen': return ['err', 'Version ' + f.version + ' nicht übernommen' + (f.fehler ? ': ' + f.fehler : '')];
+      case 'datei-fehlt': return ['warn', 'braucht die Update-Datei für „' + (f.arch || '?') + '“'];
+      case 'neuer': return ['warn', 'neuer als der Hauptserver (' + f.version + '); spiel Version ' + f.hat + ' auch auf dem Hauptserver ein'];
+      case 'von-hand': return ['warn', 'kommt nicht von selbst nach: Das Update des Hauptservers auf ' + f.version + ' ist nicht als geglückt vermerkt'];
+    }
+    return ['idle', f.zustand];
+  }
+  // Was der Knopf „Alle auf Version X bringen“ nachholen kann.
+  function vbFollowCan(f) { return !!f && (f.zustand === 'fehlgeschlagen' || f.zustand === 'von-hand' || f.zustand === 'geplant' && f.erreichbar && !!f.fehler); }
+  function vbUpdateAll() { return vbPost('/api/server/update-alle', {}); }
   function vbDone(job) {
     jr.stale = true;
     const name = vb.rep && vb.rep.auftrag_server;
@@ -9479,9 +9545,15 @@ window.hostdeckLeitstand = function (core) {
     if (!r) return;
     for (const x of r.server || []) {
       const href = '#/server/' + encodeURIComponent(x.name);
+      const f = vbFollow(x.name);
+      // Kommt das Update gerade von selbst, braucht es dich nicht.
+      const coming = f && ['sendet', 'gesendet', 'geplant'].includes(f.zustand);
       if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'));
       else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'));
-      else if (x.zustand === 'update-noetig') add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'));
+      else if (x.zustand === 'update-noetig' && !coming) add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'));
+      if (f && x.zustand !== 'update-noetig' && ['fehlgeschlagen', 'datei-fehlt', 'neuer', 'von-hand'].includes(f.zustand)) {
+        add('warn', 'updates', x.name + ' hat Version ' + f.hat + ', der Hauptserver ' + f.version, vbFollowText(f)[1] + '.', link('#/updates', 'Zu den Updates'));
+      }
       // Die Warnungen des gewählten Servers kommen mit seinen Hinweisen.
       if (x.zustand === 'verbunden' && x.name !== core.target()) vbWarnAtt(add, x.name, vbStand(x), href);
     }
@@ -9775,6 +9847,7 @@ window.hostdeckLeitstand = function (core) {
     const ver = self ? k.version : vbVersion(x);
     const arch = self ? k.arch : (x.hallo && x.hallo.arch) || x.arch || k.arch;
     const old = !self && ver && ver !== mine;
+    const fol = self ? null : vbFollow(name);
     const stale = !live && x.stand_von ? 'Stand ' + when(x.stand_von) : '';
     const h = self ? ['Hauptserver, ', em('ok', 'dieser Server'), '.']
       : x.zustand === 'verbunden' ? ['Nebenserver, ', em('ok', 'verbunden'), x.antwortzeit_ms ? ', Antwort in ' + x.antwortzeit_ms + ' ms.' : '.']
@@ -9797,8 +9870,9 @@ window.hostdeckLeitstand = function (core) {
     const version = sec('HostDeck', el('div', { class: 'ls-stack sm' },
       el('div', { class: 'ls-kvs' },
         el('div', { class: 'ls-kv' }, el('span', {}, 'Version'), el('span', {}, ver || '–', old ? el('span', { class: 'tag t-open vb-tag' }, 'Hauptserver: ' + mine) : null)),
-        el('div', { class: 'ls-kv' }, el('span', {}, 'System'), el('span', {}, [k.system, arch].filter(Boolean).join(' · ') || '–'))),
-      self ? el('p', { class: 'ls-mut' }, 'Updates für diesen Server spielst du unter ', el('a', { href: '#/updates' }, 'Einstellungen › Updates'), ' ein. HostDeck hebt die Datei auf und reicht sie an Nebenserver gleicher Bauart weiter.')
+        el('div', { class: 'ls-kv' }, el('span', {}, 'System'), el('span', {}, [k.system, arch].filter(Boolean).join(' · ') || '–')),
+        fol ? el('div', { class: 'ls-kv' }, el('span', {}, 'Nachziehen'), el('span', { class: 'vb-fol' }, st(...vbFollowText(fol)))) : null),
+      self ? el('p', { class: 'ls-mut' }, 'Updates für diesen Server spielst du unter ', el('a', { href: '#/updates' }, 'Einstellungen › Updates'), ' ein. HostDeck hebt die Datei auf und bringt danach die Nebenserver gleicher Bauart von selbst auf dieselbe Version, einen nach dem anderen.')
         : old || upd ? [el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, upd ? 'Bis zum Update gehen für ' + x.name + ' nur Update und Entkoppeln.' : x.name + ' prüft die Signatur selbst und hat einen Rückweg.'),
           el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-upd', disabled: !!vb.act || !(live || upd), onclick: () => vbUpdate(x.name) }, ic('updates', 17), vb.act === '/api/server/update' ? 'Spielt ein …' : 'Update auf ' + mine)),
         vbUpload(x.name, arch)]
@@ -10099,7 +10173,7 @@ window.hostdeckLeitstand = function (core) {
   function vbCol(c) {
     const k = c.k;
     const gs = vbGroups(k);
-    const at = !c.live && c.x && c.x.stand_von ? 'Stand ' + whenT(c.x.stand_von) : '';
+    const at = !c.live && c.x && c.x.stand_von ? ['Stand ', whenT(c.x.stand_von)] : null;
     return shDropZone(el('article', { class: 'vb-col' + (vbIsCur(c) ? ' cur' : '') + (c.live ? '' : ' vb-stale'), 'aria-label': c.name },
       el('header', { class: 'vb-col-h' }, el('span', { class: 'ov-ic vb-ic' + (c.live ? ' c-v' : '') }, ic('server', 16)),
         el('div', {}, el('b', {}, c.haupt ? c.name : el('a', { href: '#/server/' + encodeURIComponent(c.name) }, c.name)), el('span', { class: 'sub' }, [c.haupt ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))),
@@ -10125,7 +10199,7 @@ window.hostdeckLeitstand = function (core) {
     if (!others.length) return null;
     return el('div', { class: 'ls-grid' }, others.map(c => {
       const gs = vbGroups(c.k);
-      const at = !c.live && c.x && c.x.stand_von ? 'Werte von ' + whenT(c.x.stand_von) : '';
+      const at = !c.live && c.x && c.x.stand_von ? 'Werte von ' + when(c.x.stand_von) : '';
       const srv = c.haupt ? '' : c.name;
       const res = op.vres && op.vres.srv === srv ? opResult(op.vres, 'vb-res', () => { op.vres = null; }) : null;
       // Die Rollen bleiben gesetzt, weil die schmale Ansicht Zeilen und Zellen als Blöcke zeigt.
@@ -10463,7 +10537,7 @@ window.hostdeckLeitstand = function (core) {
     return el('ul', { class: 'vb-disks', 'aria-label': 'Platten aller Server' }, all.map(c => {
       const k = c.k;
       const free = k.platte_gesamt > 0 ? k.platte_gesamt - k.platte : -1;
-      const body = [el('b', {}, c.name), vbLoad(k.platte, k.platte_gesamt), el('span', { class: 'sub' }, [free >= 0 ? size(free) + ' frei' : '', !c.live && c.x && c.x.stand_von ? 'Stand ' + whenT(c.x.stand_von) : ''].filter(Boolean).join(' · '))];
+      const body = [el('b', {}, c.name), vbLoad(k.platte, k.platte_gesamt), el('span', { class: 'sub' }, free >= 0 ? size(free) + ' frei' : '', free >= 0 && !c.live && c.x && c.x.stand_von ? ' · ' : '', !c.live && c.x && c.x.stand_von ? ['Stand ', whenT(c.x.stand_von)] : null)];
       return el('li', { class: vbIsCur(c) ? 'cur' : '' }, vbIsCur(c) ? el('div', { 'aria-current': 'true' }, body)
         : el('button', { type: 'button', 'data-fid': 'vb-disk-' + c.name, disabled: !c.haupt && !c.live, title: !c.haupt && !c.live ? c.name + ' ist ' + vbWhy(c.x) + '.' : null, onclick: vbGo(c, 'platz') }, body, el('span', { class: 'sr' }, ', bedienen')));
     }));
