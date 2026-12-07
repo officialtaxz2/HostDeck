@@ -288,13 +288,26 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 			}
 		}
 	}
-	if cp.Target != "" && cp.Target != g.Head {
-		pl.Steps = append(pl.Steps, fmt.Sprintf("Git in %s auf %s vorspulen (%d neue Commits), nur ohne Zusammenführen. Neuere Commits bleiben für das nächste Mal.", g.Dir, ShortID(cp.Target), len(cp.Commits)+cp.More))
+	back := "Rückfall sichern: die Images von " + strings.Join(run, ", ")
+	if g != nil {
+		back += " und den Git-Stand"
 	}
-	pl.Steps = append(pl.Steps, "Rückfall sichern: die Images von "+strings.Join(run, ", ")+" und den Git-Stand.")
+	pl.Steps = append(pl.Steps, back+".")
+	if cp.Target != "" && cp.Target != g.Head {
+		n := len(cp.Commits) + cp.More
+		commits := fmt.Sprintf("%d neue Commits", n)
+		if n == 1 {
+			commits = "1 neuer Commit"
+		}
+		pl.Steps = append(pl.Steps, fmt.Sprintf("Git in %s auf %s vorspulen (%s), nur ohne Zusammenführen. Neuere Commits bleiben für das nächste Mal.", g.Dir, ShortID(cp.Target), commits))
+	}
 	pl.Steps = append(pl.Steps, fmt.Sprintf("Eigenen Befehl ausführen in %s als %s, höchstens %s: %s", cp.Dir, cp.User, cp.Timeout, cp.Command))
 	pl.Steps = append(pl.Steps, "Dienste, die danach nicht mit ihrem neuen Image laufen oder stehen, neu anlegen.")
-	check := "Prüfen: " + strings.Join(run, ", ") + " laufen und bleiben ruhig, Healthchecks sind grün"
+	verb := " laufen und bleiben ruhig"
+	if len(run) == 1 {
+		verb = " läuft und bleibt ruhig"
+	}
+	check := "Prüfen: " + strings.Join(run, ", ") + verb + ", Healthchecks sind grün"
 	if u.Domains != nil {
 		pl.Domains = u.Domains(p.Name)
 	}
@@ -302,7 +315,11 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 		check += ", " + strings.Join(pl.Domains, ", ") + " antwortet wie vorher"
 	}
 	pl.Steps = append(pl.Steps, check+".")
-	pl.Back = "Geht etwas schief, kommen die Images und der Git-Stand von selbst zurück. Was der Befehl sonst ändert (Dateien außerhalb von Git, Volumes, Datenbanken, Pakete), bleibt."
+	what := "die Images und der Git-Stand"
+	if g == nil {
+		what = "die Images"
+	}
+	pl.Back = "Geht etwas schief, kommen " + what + " von selbst zurück. Was der Befehl sonst ändert (Dateien außerhalb von Git, Volumes, Datenbanken, Pakete), bleibt."
 	pl.Services = run
 	if !cp.FromHere {
 		pl.Notes = append(pl.Notes, "Der Befehl "+cp.Origin+". Sieh ihn dir an, bevor du ihn ausführst.")
@@ -801,15 +818,18 @@ func shellEnv(home string) []string {
 // läuft und was HostDeck beim Aktualisieren verlangen wird.
 func (u *Updater) CheckFile(ctx context.Context, d *befehl.Datei) ([]string, error) {
 	if err := befehl.Check(d); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadChoice, err)
+		return nil, err
 	}
 	p, err := u.load(ctx, d.Projekt)
+	if errors.Is(err, ErrNotFound) {
+		return nil, fmt.Errorf("Docker kennt hier kein Compose-Projekt %s (Name wie im Leitstand)", d.Projekt)
+	}
 	if err != nil {
 		return nil, err
 	}
 	env, err := u.envFor(ctx, p, d)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadChoice, err)
+		return nil, err
 	}
 	who := "Läuft in " + env.dir + " als " + env.acc.Name
 	if env.acc.Docker {

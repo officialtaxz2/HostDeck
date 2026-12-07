@@ -12,6 +12,11 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   Images und Git bei Problemen von selbst zurück; „Zurück auf vorher“ geht wie sonst. Im Leitstand
   setzen lässt sich der Befehl bewusst nicht. Backup und Verschieben nehmen ihn mit. Siehe Handbuch,
   „Eigener Befehl beim Aktualisieren“.
+- **Behoben:** Dateien, die HostDeck beim Aktualisieren per Git ins Projekt holt, waren nur für ihren
+  Besitzer lesbar (der Dienst läuft mit strenger umask). Ein Image, das sie kopiert, konnte daran
+  scheitern, etwa nginx mit 403. Git und der eigene Befehl laufen jetzt mit der üblichen umask 022.
+- Nach dem Aktualisieren und nach „Zurück auf vorher“ sieht HostDeck für das Projekt gleich neu nach;
+  „Neues da“ verschwindet damit sofort statt erst beim nächsten Prüflauf.
 
 ## 1.6.0
 

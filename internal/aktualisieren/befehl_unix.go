@@ -22,7 +22,10 @@ import (
 func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, spec.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", spec.Script)
+	// umask wie in einer üblichen Shell, nicht die strenge des Dienstes:
+	// Sonst wären Dateien, die das Skript anlegt, nur für den Besitzer
+	// lesbar.
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", "umask 022\n"+spec.Script)
 	cmd.Dir = spec.Dir
 	home := "/root"
 	if spec.Owner != nil {

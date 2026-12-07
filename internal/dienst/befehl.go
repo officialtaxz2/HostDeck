@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
@@ -74,11 +73,7 @@ func (d *Dienst) handleSetCommand(w http.ResponseWriter, r *http.Request) {
 		notes, err = c.CheckFile(ctx, f)
 		cancel()
 		if err != nil {
-			code := http.StatusUnprocessableEntity
-			if !errors.Is(err, aktualisieren.ErrBadChoice) && !errors.Is(err, aktualisieren.ErrNotFound) {
-				code = http.StatusBadGateway
-			}
-			writeJSON(w, code, apiError{Error: err.Error()})
+			writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: err.Error()})
 			return
 		}
 	}

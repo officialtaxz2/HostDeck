@@ -18,6 +18,7 @@ import (
 type fakeUpdates struct {
 	mu      sync.Mutex
 	done    []string
+	checked []string
 	release chan struct{}
 }
 
@@ -33,6 +34,9 @@ func (f *fakeUpdates) LastFallback(p string) *aktualisieren.Fallback {
 }
 
 func (f *fakeUpdates) Check(_ context.Context, p string) (aktualisieren.Report, error) {
+	f.mu.Lock()
+	f.checked = append(f.checked, p)
+	f.mu.Unlock()
 	if p == "gibtsnicht" {
 		return aktualisieren.Report{}, fmt.Errorf("%w: gibtsnicht", aktualisieren.ErrNotFound)
 	}
@@ -162,5 +166,10 @@ func TestAktualisierenImLeitstand(t *testing.T) {
 	defer fu.mu.Unlock()
 	if strings.Join(fu.done, ";") != "do shop app;zurueck shop" {
 		t.Errorf("Aufträge: %v", fu.done)
+	}
+	// gibtsnicht prüft der Test selbst; danach sieht der Dienst nach jedem
+	// Auftrag neu nach, sonst bliebe „Neues da“.
+	if strings.Join(fu.checked, ";") != "gibtsnicht;shop;shop" {
+		t.Errorf("Nachsehen danach: %v", fu.checked)
 	}
 }

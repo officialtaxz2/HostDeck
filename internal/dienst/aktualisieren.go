@@ -340,6 +340,15 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 			_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapProject, Level: ueberwachung.LevelOK, Project: req.Project, Title: title, Text: clip(firstSentence(text)), Link: "#/projekte/project:" + req.Project})
 		}
 		d.logf("Aktualisieren: %s", text)
+		// Danach stimmt der Prüfstand nicht mehr („Neues da“): einmal für
+		// dieses Projekt neu nachsehen, bevor der Auftrag als fertig gilt.
+		if err == nil && (res.OK || res.RolledBack) {
+			cctx, ccancel := context.WithTimeout(base, 2*time.Minute)
+			if _, cerr := d.Updates.Check(cctx, req.Project); cerr != nil {
+				d.logf("Aktualisieren: Nachsehen danach: %v", cerr)
+			}
+			ccancel()
+		}
 		now := d.now()
 		d.mu.Lock()
 		job.Running = false

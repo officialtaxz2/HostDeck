@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
@@ -26,10 +25,10 @@ type checkingUpdates struct {
 
 func (c *checkingUpdates) CheckFile(_ context.Context, f *befehl.Datei) ([]string, error) {
 	if f.Projekt != "neko" {
-		return nil, aktualisieren.ErrNotFound
+		return nil, errors.New("Docker kennt hier kein Compose-Projekt " + f.Projekt)
 	}
 	if strings.HasPrefix(f.Aktualisieren.Ordner, "/etc") {
-		return nil, errors.New("Ordner des Befehls /etc liegt nicht im Projektordner: " + aktualisieren.ErrBadChoice.Error())
+		return nil, errors.New("Ordner des Befehls /etc liegt nicht im Projektordner /opt/neko")
 	}
 	return []string{"Läuft in /srv/neko als matze, mit Zugriff auf Docker, höchstens 45m0s."}, nil
 }
