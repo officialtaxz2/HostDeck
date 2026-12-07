@@ -2,6 +2,14 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.4.1
+
+- **Behoben:** Kam zu einem Projekt eine Domain dazu, nachdem HostDeck den Server zuletzt erfasst hatte,
+  sah die Vorschau beim Verschieben sie nicht und prüfte Caddy auf dem Ziel nicht. Fehlte dort Caddy,
+  brach der Umzug erst nach dem Kopieren und Starten ab und nahm alles zurück. Die Vorschau erfasst die
+  Domains jetzt frisch, so wie der Umzug selbst, und nennt den fehlenden Caddy vorher. Außerdem prüft
+  das Ziel Caddy, bevor es etwas zurückspielt.
+
 ## 1.4.0
 
 - **Docker kommt beim Koppeln mit:** Fehlt auf einem neuen Nebenserver Docker, richtet HostDeck es beim

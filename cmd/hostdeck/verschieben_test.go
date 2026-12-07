@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+	"github.com/officialtaxz2/hostdeck/internal/caddy"
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
+	"github.com/officialtaxz2/hostdeck/internal/domains"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/verschieben"
 )
@@ -172,5 +177,67 @@ func TestConfirmNachAblauf(t *testing.T) {
 	put(shiftState{ID: "20261206-120000-dddddd", Role: "quelle", Stage: srcResumed})
 	if err := s.Release(ctx, "20261206-120000-dddddd", dienst.ShiftForward{}, io.Discard); err == nil {
 		t.Fatal("Loslassen nach Wiederstart geht durch")
+	}
+}
+
+// Die Vorschau nimmt die Domains aus einer frischen Erfassung wie das
+// Packen: Eine Domain, die nach der letzten Bestandsaufnahme dazukam, muss
+// sie sehen, sonst prüft sie Caddy auf dem Ziel nicht.
+func TestSourceCheckDomainsFrisch(t *testing.T) {
+	result := t.TempDir()
+	stored := inventory.Inventory{Projects: []inventory.Project{{Key: "project:neko", Name: "neko", DirExists: true}}}
+	b, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(result, "inventory.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := &inventory.Inventory{Projects: []inventory.Project{{Key: "project:neko", Name: "neko", DirExists: true, Domains: []string{"neko.example.org"}}}}
+	s := &projectShifter{Data: t.TempDir(), Result: result, Discover: func(context.Context) (*inventory.Inventory, error) { return fresh, nil }}
+	src, err := s.SourceCheck(context.Background(), []string{"neko"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(src.Projects) != 1 || len(src.Projects[0].Domains) != 1 || src.Projects[0].Domains[0] != "neko.example.org" {
+		t.Fatalf("Domains: %+v", src.Projects)
+	}
+	if why, ok := src.Sites["neko.example.org"]; !ok || why == "" {
+		t.Fatalf("Seite ohne Caddy: %q %v", why, ok)
+	}
+
+	s.Discover = func(context.Context) (*inventory.Inventory, error) { return nil, errors.New("Docker antwortet nicht") }
+	if _, err := s.SourceCheck(context.Background(), []string{"neko"}); err == nil {
+		t.Fatal("Vorschau ohne frische Erfassung")
+	}
+}
+
+// Ohne Caddy hier fängt das Zurückspielen gar nicht erst an, wenn
+// Domains mitkommen.
+func TestUnpackOhneCaddy(t *testing.T) {
+	const id = "20261207-120000-aaaaaa"
+	end := verschieben.Ende{Run: "20261207-120000", Projects: []string{"neko"},
+		Sites: []verschieben.SiteFile{{Hosts: []string{"neko.example.org"}, Name: "neko.example.org.caddy", Text: "neko.example.org {\n}\n"}}}
+	notFound := &domains.Service{Find: func(context.Context) (*caddy.Caddy, error) { return nil, caddy.ErrNotFound }}
+	for name, dms := range map[string]*domains.Service{"ohne Dienst": nil, "Caddy fehlt": notFound} {
+		s := &projectShifter{Data: t.TempDir(), Domains: dms}
+		if err := os.MkdirAll(s.dir(id), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.save(&shiftState{ID: id, Role: "ziel", Stage: dstReceived}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(end)
+		if err := os.WriteFile(filepath.Join(s.dir(id), "ende.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Unpack(context.Background(), id, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "Zurückgespielt wurde nichts") || !strings.Contains(err.Error(), "neko.example.org") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		st, _ := s.load(id, "ziel")
+		if st == nil || st.Stage != dstReceived {
+			t.Fatalf("%s: Stand %+v", name, st)
+		}
 	}
 }

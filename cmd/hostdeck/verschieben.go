@@ -109,8 +109,20 @@ type projectShifter struct {
 	Domains              *domains.Service
 	Security             *sicherheit.Service
 	Containers           *betrieb.Service
+	// Discover erfasst den Server frisch, ohne Größen; nil: hostdeck
+	// discover hier (Tests setzen ein festes Inventar).
+	Discover func(context.Context) (*inventory.Inventory, error)
 
 	mu sync.Mutex
+}
+
+// discover erfasst den Server frisch, ohne Größen: Messen dauert Minuten.
+func (s *projectShifter) discover(ctx context.Context) (*inventory.Inventory, error) {
+	if s.Discover != nil {
+		return s.Discover(ctx)
+	}
+	deps := discover.Deps{Docker: dockerapi.New(s.Socket), FS: hostfs.New("/"), Git: discover.ExecGit{}, Caddy: discover.ExecCaddy{}}
+	return discover.Run(ctx, deps, discover.Options{ToolVersion: "HostDeck " + version, NoSizes: true, Euid: os.Geteuid(), Log: io.Discard})
 }
 
 func (s *projectShifter) dir(id string) string { return filepath.Join(s.Data, shiftDirName, id) }
@@ -190,9 +202,18 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 			liveManaged(inv, x)
 		}
 	}
+	// Die Domains kommen aus einer frischen Erfassung, wie beim Packen: Kam
+	// eine Domain nach der letzten Bestandsaufnahme dazu, sähe die Vorschau
+	// sie sonst nicht und prüfte Caddy auf dem Ziel gar nicht; der Umzug
+	// bräche dann erst beim Zurückspielen ab.
+	fresh, err := s.discover(ctx)
+	if err != nil {
+		return dienst.ShiftSource{}, fmt.Errorf("Erfassen: %v", err)
+	}
 	var names, hosts []string
 	for _, p := range projects {
 		pr := verschieben.Describe(inv, p)
+		pr.Domains = verschieben.Describe(fresh, p).Domains
 		res.Projects = append(res.Projects, pr)
 		names = append(names, pr.Containers...)
 		hosts = append(hosts, pr.Domains...)
@@ -483,10 +504,7 @@ func (s *projectShifter) Pack(ctx context.Context, id, password string, projects
 		return err
 	}
 	fmt.Fprintf(out, "Server wird erfasst …\n")
-	deps := discover.Deps{Docker: dockerapi.New(s.Socket), FS: hostfs.New("/"), Git: discover.ExecGit{}, Caddy: discover.ExecCaddy{}}
-	disc := func(ctx context.Context) (*inventory.Inventory, error) {
-		return discover.Run(ctx, deps, discover.Options{ToolVersion: "HostDeck " + version, NoSizes: true, Euid: os.Geteuid(), Log: io.Discard})
-	}
+	disc := s.discover
 	inv, err := disc(ctx)
 	if err != nil {
 		return fmt.Errorf("Erfassen: %v", err)
@@ -823,6 +841,17 @@ func (s *projectShifter) Unpack(ctx context.Context, id string, out io.Writer) (
 	if err != nil {
 		return res, err
 	}
+	// Ohne Caddy hier gingen die Domains erst nach dem Zurückspielen schief;
+	// dann lieber gar nicht erst anfangen.
+	if len(end.Sites) > 0 {
+		if why := s.caddyMissing(ctx); why != "" {
+			var hosts []string
+			for _, sf := range end.Sites {
+				hosts = append(hosts, sf.Hosts...)
+			}
+			return res, fmt.Errorf("%s; die Domains %s brauchen ihn. Zurückgespielt wurde nichts", why, strings.Join(hosts, ", "))
+		}
+	}
 	state, err := stateDir()
 	if err != nil {
 		return res, err
@@ -908,6 +937,22 @@ func (s *projectShifter) Unpack(ctx context.Context, id string, out io.Writer) (
 	s.checkPorts(ctx, end.Ports, out)
 	res.OK = true
 	return res, nil
+}
+
+// caddyMissing sagt, warum Caddy hier keine Seiten aufnehmen kann; leer:
+// Caddy läuft als Dienst und ist geordnet.
+func (s *projectShifter) caddyMissing(ctx context.Context) string {
+	if s.Domains == nil {
+		return "Caddy läuft hier nicht als Dienst"
+	}
+	switch s.Domains.CaddyState(ctx) {
+	case "da":
+		return ""
+	case "ungeordnet":
+		return "Caddy ist hier noch nicht geordnet (Seite Domains)"
+	default:
+		return "Caddy läuft hier nicht als Dienst"
+	}
 }
 
 // putCerts legt Zertifikate in den Datenordner von Caddy, die es dort noch
