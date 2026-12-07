@@ -3,12 +3,17 @@ package serverebene
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 )
@@ -409,5 +414,66 @@ func TestGitZugang(t *testing.T) {
 	bad("setuid", func(it *Item) { it.Files[0].Mode = 0o4755 })
 	if err := CheckGitAccess(&Level{}); err == nil {
 		t.Error("leer angenommen")
+	}
+}
+
+// sshKey macht ein Schlüsselpaar: privat (OpenSSH-Format) und öffentlich
+// (Zeile für authorized_keys).
+func sshKey(t *testing.T) (string, string) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := ssh.MarshalPrivateKey(priv, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(blk)), string(ssh.MarshalAuthorizedKey(pk))
+}
+
+func TestGitZugangPlan(t *testing.T) {
+	s := Source{Root: t.TempDir()}
+	fakeIDs(t, s.Root)
+	privA, pubA := sshKey(t)
+	privB, pubB := sshKey(t)
+	privC, _ := sshKey(t)
+	put(t, s.Root, "/root/.ssh/id_ed25519", privA, 0o600)
+	put(t, s.Root, "/root/.ssh/id_ed25519.pub", pubA, 0o644)
+	put(t, s.Root, "/root/.ssh/deploy", privB, 0o600) // ohne .pub, nur über config
+	put(t, s.Root, "/root/.ssh/fremd", privC, 0o600)  // weder .pub noch config: bleibt
+	put(t, s.Root, "/root/.ssh/config", "Host github.com\n  IdentityFile ~/.ssh/deploy\n  IdentityFile=/opt/keys/gh\nHost x\n\tidentityfile %d/.ssh/authorized_keys\n  IdentityFile ~/.ssh/fehlt\n", 0o600)
+	put(t, s.Root, "/root/.ssh/authorized_keys", "# Anmeldung\nkaputt\n"+pubB, 0o600)
+
+	p := s.GitPlan()
+	if got := strings.Join(p.Shown, " "); got != "~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub ~/.ssh/deploy ~/.ssh/config" {
+		t.Errorf("Dateien: %s", got)
+	}
+	// deploy meldet sich hier als root an (öffentlicher Teil aus dem
+	// privaten Schlüssel, weil die .pub fehlt).
+	if strings.Join(p.Login, " ") != "~/.ssh/deploy" {
+		t.Errorf("Anmeldung: %v", p.Login)
+	}
+	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "/opt/keys/gh") || !strings.Contains(p.Notes[1], "%d/.ssh/authorized_keys") {
+		t.Errorf("Hinweise: %q", p.Notes)
+	}
+	it, ok := s.GitAccess()
+	if !ok || len(it.Files) != 4 || it.Title != GitAccessTitle(p.Shown) {
+		t.Fatalf("Punkt: %v %+v", ok, it.Title)
+	}
+	if err := CheckGitAccess(&Level{Items: []Item{it}}); err != nil {
+		t.Errorf("Prüfen: %v", err)
+	}
+	// Steht der Schlüssel mit .pub in authorized_keys, zählt er auch.
+	put(t, s.Root, "/root/.ssh/authorized_keys2", pubA, 0o600)
+	if got := strings.Join(s.GitPlan().Login, " "); got != "~/.ssh/id_ed25519 ~/.ssh/deploy" {
+		t.Errorf("Anmeldung mit authorized_keys2: %s", got)
+	}
+	if names, notes := identityFiles([]byte("IdentityFile none\n# IdentityFile ~/.ssh/x\nIdentityFile \"~/.ssh/mit leer\"\n")); len(names) != 1 || names[0] != "mit leer" || len(notes) != 0 {
+		t.Errorf("config: %q %q", names, notes)
 	}
 }

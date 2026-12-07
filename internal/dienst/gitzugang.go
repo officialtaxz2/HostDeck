@@ -32,10 +32,14 @@ const gitAccessPath = verbund.InternalPrefix + "git-zugang"
 const gitAccessWhen = "beim Übernehmen"
 
 // GitAccessInfo nennt auf der Seite Server, was dieser Server als
-// Git-Zugang weitergeben würde: nur Namen, keine Inhalte.
+// Git-Zugang weitergeben würde: nur Namen, keine Inhalte. Login sind
+// Schlüssel, die sich auch an diesem Server als root anmelden; Notes
+// nennt, was ~/.ssh/config braucht, aber nicht mitgeht.
 type GitAccessInfo struct {
 	Title string   `json:"titel"`
 	Files []string `json:"dateien"`
+	Login []string `json:"meldet_an,omitempty"`
+	Notes []string `json:"hinweise,omitempty"`
 }
 
 // GitAccessReply ist die Antwort des Nebenservers: Zeilen wie beim Umzug
@@ -47,23 +51,27 @@ type GitAccessReply struct {
 	Applied bool     `json:"uebernommen"`
 }
 
-func (d *Dienst) gitAccessItem() (serverebene.Item, bool) {
-	if d.GitAccess != nil {
-		return d.GitAccess()
-	}
-	return serverebene.Source{}.GitAccess()
-}
-
+// gitAccessInfo liest keine Inhalte (die Seite Server fragt sie laufend
+// ab), siehe serverebene.GitPlan.
 func (d *Dienst) gitAccessInfo() *GitAccessInfo {
-	it, ok := d.gitAccessItem()
-	if !ok {
+	p := d.GitSource.GitPlan()
+	if len(p.Paths) == 0 {
 		return nil
 	}
-	info := &GitAccessInfo{Title: it.Title, Files: []string{}}
-	for _, f := range it.Files {
-		info.Files = append(info.Files, f.Path)
+	return &GitAccessInfo{Title: serverebene.GitAccessTitle(p.Shown), Files: p.Paths, Login: p.Login, Notes: p.Notes}
+}
+
+// gitAccessWarnings sind die Hinweise zum Git-Zugang als „!“-Zeilen, wie
+// sie auch der Nebenserver schreibt.
+func gitAccessWarnings(info *GitAccessInfo, name string) []string {
+	var out []string
+	for _, k := range info.Login {
+		out = append(out, "! "+k+" meldet sich auch an diesem Server als root an: Wer root auf "+name+" ist, kommt damit auch hierher.")
 	}
-	return info
+	for _, n := range info.Notes {
+		out = append(out, "! "+n)
+	}
+	return out
 }
 
 // gitAccessTo schickt den Git-Zugang an einen Nebenserver; ohne apply nur
@@ -71,7 +79,7 @@ func (d *Dienst) gitAccessInfo() *GitAccessInfo {
 // noch nicht: wait wartet bis zu einer halben Minute auf sie.
 func (d *Dienst) gitAccessTo(ctx context.Context, name string, apply, wait bool) (GitAccessReply, error) {
 	var rep GitAccessReply
-	it, ok := d.gitAccessItem()
+	it, ok := d.GitSource.GitAccess()
 	if !ok {
 		return rep, errors.New("Auf diesem Server hat root weder SSH-Schlüssel noch known_hosts oder ~/.gitconfig; es gibt nichts weiterzugeben.")
 	}
@@ -107,6 +115,11 @@ func (d *Dienst) gitAccessTo(ctx context.Context, name string, apply, wait bool)
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rep); err != nil {
 		return rep, fmt.Errorf("Antwort von %s nicht lesbar: %v", name, err)
 	}
+	if info := d.gitAccessInfo(); info != nil {
+		w := gitAccessWarnings(info, name)
+		rep.Lines = append(w, rep.Lines...)
+		rep.Warn += len(w)
+	}
 	return rep, nil
 }
 
@@ -139,7 +152,8 @@ func (d *Dienst) handleGitAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gate, addr := visitor(r)
-	rep, err := d.giveGitAccess(r.Context(), req.Name, false, gate, addr)
+	// Die Übergabe läuft zu Ende, auch wenn der Browser vorher geht.
+	rep, err := d.giveGitAccess(context.WithoutCancel(r.Context()), req.Name, false, gate, addr)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: err.Error()})
 		return
@@ -156,8 +170,8 @@ func (d *Dienst) giveGitAccess(ctx context.Context, name string, wait bool, gate
 		return rep, err
 	}
 	title := "Git-Zugang von root"
-	if it, ok := d.gitAccessItem(); ok {
-		title = it.Title
+	if info := d.gitAccessInfo(); info != nil {
+		title = info.Title
 	}
 	d.note(protokoll.Entry{Kind: protokoll.Verbund, Text: "Git-Zugang von root an " + name + " gegeben", Addr: addr, Gate: gate, Details: rep.Lines})
 	who := ""

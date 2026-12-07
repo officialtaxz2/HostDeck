@@ -452,14 +452,18 @@ Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
 **Git-Zugang:** Holt git auf dem Nebenserver Code per SSH, etwa `git pull` von
 `git@github.com:…`, braucht root dort dieselben Schlüssel wie hier. Beim Koppeln (mit Passwort
-oder mit Befehl) gibt der Haken **Git-Zugang von root mitgeben** (vorbelegt, sobald root auf diesem
-Server welche hat) dem Nebenserver nach dem Koppeln die Dateien von root mit: die SSH-Schlüssel samt
-`.pub`, `~/.ssh/config`, `~/.ssh/known_hosts` und `~/.gitconfig`. `authorized_keys` geht nie mit.
-Was dort schon liegt, bleibt; `known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen
-Namens nennt die Ausgabe. Für einen schon gekoppelten Server geht dasselbe unter **Server › Name ›
-Git-Zugang geben …**: Die Vorschau zeigt, was drüben dazukäme, dann bestätigst du mit dem
-Leitstand-Passwort. Jede Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung
-hinaus. Klappt sie beim Koppeln nicht, ist der Server trotzdem gekoppelt.
+oder mit Befehl) gibt der Haken **Git-Zugang von root mitgeben** dem Nebenserver nach dem Koppeln
+die Dateien von root mit: die SSH-Schlüssel samt `.pub` (auch solche, die `~/.ssh/config` mit
+`IdentityFile` nennt, wenn sie direkt in `~/.ssh` liegen), `~/.ssh/config`, `~/.ssh/known_hosts` und
+`~/.gitconfig`. `authorized_keys` geht nie mit. Der Haken ist gesetzt, sobald root auf diesem Server
+solche Dateien hat; meldet sich einer der Schlüssel auch an diesem Server als root an, ist er nicht
+gesetzt, und HostDeck sagt, welcher es ist: Wer root auf dem Nebenserver ist, käme damit auch auf
+diesen Server. Was dort schon liegt, bleibt (git nutzt dann weiter die Datei des Nebenservers);
+`known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen Namens nennt die Ausgabe. Für
+einen schon gekoppelten Server geht dasselbe unter **Server › Name › Git-Zugang geben …**: Die
+Vorschau zeigt, was drüben dazukäme, dann bestätigst du jedes Mal mit dem Leitstand-Passwort. Jede
+Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung hinaus. Klappt sie beim
+Koppeln nicht, ist der Server trotzdem gekoppelt. Entkoppeln nimmt den Git-Zugang nicht wieder weg.
 
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
 Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;
@@ -490,7 +494,9 @@ hast, lädst du dort die passende `.hdu`-Datei hoch. Passen die Versionen nicht 
 dahin gehen nur Update und Entkoppeln.
 
 **Entkoppeln:** unter **Server › Name** oder im Zeilenmenü. Das nimmt den Schlüssel vom Nebenserver;
-seine Projekte laufen weiter. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter
+seine Projekte laufen weiter. Einen übergebenen Git-Zugang (Schlüssel von root in `~/.ssh`,
+`~/.gitconfig`) lässt es dort; den löschst du auf dem Nebenserver selbst, wenn er ihn nicht mehr haben
+soll. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter
 `/var/lib/hostdeck` bleiben). Antwortet der Nebenserver nicht, entkoppelst du ihn am Server selbst:
 
 ```bash

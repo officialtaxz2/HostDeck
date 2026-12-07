@@ -8658,7 +8658,7 @@ window.hostdeckLeitstand = function (core) {
     '/api/server/verbinden': 'Verbinden schließt die Kopplung ab; danach steuert dieser Server den anderen.',
     '/api/server/entkoppeln': 'Entkoppeln nimmt den Schlüssel dieses Servers vom anderen.',
     '/api/server/update': 'Das Update spielt auf dem anderen Server eine neue Version von HostDeck ein.',
-    '/api/server/git-zugang': 'Danach liegen die SSH-Schlüssel von root (und was die Vorschau sonst nennt) auch auf dem anderen Server; wer dort root ist, kann sie benutzen.',
+    '/api/server/git-zugang': 'Danach liegen die SSH-Schlüssel von root (und was die Vorschau sonst nennt) auch auf dem anderen Server; wer dort root ist, kann sie benutzen. Entkoppeln nimmt sie nicht wieder weg.',
     '/api/server/update-alle': 'Die Nebenserver spielen nacheinander die Version dieses Servers ein; jeder prüft die Signatur selbst.',
     '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
     '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
@@ -9748,14 +9748,24 @@ window.hostdeckLeitstand = function (core) {
   // ~/.gitconfig dieses Servers gehen an einen Nebenserver, damit git dort
   // wie hier Code holt. Beim Koppeln ein Haken (vorbelegt), danach auf der
   // Seite des Servers mit Vorschau von drüben.
-  function vbGitWanted() { return vb.rep && vb.rep.git_zugang && vb.git !== false ? { git_zugang: true } : {}; }
+  // Der Haken ist gesetzt, solange kein mitgehender Schlüssel auch diesen
+  // Server als root öffnet; dann muss ihn wer bewusst setzen.
+  function vbGitOn() {
+    const info = vb.rep && vb.rep.git_zugang;
+    return !!info && (vb.git === undefined ? !(info.meldet_an || []).length : vb.git);
+  }
+  function vbGitWanted() { return vbGitOn() ? { git_zugang: true } : {}; }
   function vbGitFiles(info) { return info.dateien.map(f => f.replace(/^\/root\//, '~/')).join(', '); }
   function vbGitOpt(run) {
     const info = vb.rep && vb.rep.git_zugang;
     if (!info) return null;
-    return el('label', { class: 'up-opt' }, el('input', { type: 'checkbox', 'data-fid': 'vb-git', checked: vb.git !== false, disabled: run, onchange: e => { vb.git = e.target.checked; } }),
-      el('span', {}, el('b', {}, 'Git-Zugang von root mitgeben'),
-        el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben.')));
+    const login = info.meldet_an || [];
+    return el('div', { class: 'ls-stack sm' },
+      el('label', { class: 'up-opt' }, el('input', { type: 'checkbox', 'data-fid': 'vb-git', checked: vbGitOn(), disabled: run, 'aria-describedby': login.length ? 'vb-git-w' : null, onchange: e => { vb.git = e.target.checked; } }),
+        el('span', {}, el('b', {}, 'Git-Zugang von root mitgeben'),
+          el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben. Wer dort root ist, kann die Schlüssel dann auch benutzen.'))),
+      login.length ? el('p', { class: 'ls-note op-warn', id: 'vb-git-w' }, ic('warn', 16), el('span', {}, login.join(', ') + (login.length === 1 ? ' meldet' : ' melden') + ' sich auch an diesem Server als root an. Wer root auf dem neuen Server ist, käme damit auch hierher; deshalb ist der Haken nicht gesetzt.')) : null,
+      ...(info.hinweise || []).map(h => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, h))));
   }
   function vbGitBox(x, live) {
     const info = vb.rep.git_zugang;
@@ -9785,7 +9795,8 @@ window.hostdeckLeitstand = function (core) {
       el('section', { class: 'op-part' }, el('h3', {}, 'Auf ' + name),
         el('ul', { class: 'op-list' }, lines.filter(l => !vbGitWarn(l)).map(l => el('li', {}, vbGitText(l))))),
       ...lines.filter(vbGitWarn).map(l => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, vbGitText(l)))),
-      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, 'Wer auf ' + name + ' root ist, kann diese Schlüssel dann auch benutzen, etwa für deine Repos bei GitHub. Protokoll und Mitteilung halten die Übergabe fest.')),
+      lines.some(l => /liegt hier schon anders/.test(l)) ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'Was auf ' + name + ' schon anders liegt, bleibt; git nutzt dort dafür weiter die Dateien von ' + name + '.')) : null,
+      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, 'Wer auf ' + name + ' root ist, kann diese Schlüssel dann auch benutzen: für deine Repos etwa bei GitHub und für jeden Server, der sie in authorized_keys hat. Entkoppeln nimmt sie nicht wieder weg. Protokoll und Mitteilung halten die Übergabe fest.')),
       el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
         el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-git-ok', onclick: () => done(true) }, ic('lock', 16), 'Übergeben'))]);
     if (!ok) { core.rerender(); focusFid('vb-git-go'); return; }
@@ -9815,7 +9826,8 @@ window.hostdeckLeitstand = function (core) {
           el('li', {}, 'Auf ' + x.name + ' fällt der Schlüssel dieses Servers weg; danach erreicht ihn dieser Leitstand nicht mehr.'),
           el('li', {}, x.name + ' verschwindet aus der Liste. Antwortet er gerade nicht, sagt HostDeck, was du an ihm noch selbst tun musst.'))),
       el('section', { class: 'op-part' }, el('h3', {}, 'Was bleibt'),
-        el('ul', { class: 'op-list' }, el('li', {}, 'Projekte, Container, Daten und Caddy auf ' + x.name + ' laufen weiter wie bisher.'), el('li', {}, 'Backups auf ' + x.name + ' und sein Backup-Passwort.'))),
+        el('ul', { class: 'op-list' }, el('li', {}, 'Projekte, Container, Daten und Caddy auf ' + x.name + ' laufen weiter wie bisher.'), el('li', {}, 'Backups auf ' + x.name + ' und sein Backup-Passwort.'),
+          el('li', {}, 'Ein übergebener Git-Zugang: die Schlüssel von root in ~/.ssh und ~/.gitconfig. Die löschst du auf ' + x.name + ' selbst, wenn er sie nicht mehr haben soll.'))),
       el('label', { class: 'vb-chk' }, el('input', { type: 'checkbox', 'data-fid': 'vb-rm', onchange: e => { remove = e.target.checked; } }),
         el('span', {}, 'HostDeck auf ' + x.name + ' danach ganz entfernen (Dienst und Programm; Daten von HostDeck bleiben im Ordner /var/lib/hostdeck)')),
       el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
@@ -9959,11 +9971,12 @@ window.hostdeckLeitstand = function (core) {
         link('#/server/' + encodeURIComponent(first.name), 'Einzelheiten', 'btn'))) : null,
     ...vbMsg(),
     vbJob(),
-    (r.offen || []).length ? sec('Wartet auf den Befehl', el('ul', { class: 'vb-offers' }, r.offen.map(o => el('li', {},
+    (r.offen || []).length ? sec('Wartet auf den Befehl', el('div', { class: 'ls-stack sm' }, el('ul', { class: 'vb-offers' }, r.offen.map(o => el('li', {},
       el('span', {}, el('b', {}, o.name), ' · ' + o.adresse + (o.port && o.port !== 22 ? ':' + o.port : '') + ' · Befehl gilt bis ' + when(o.gilt_bis)),
       el('span', { class: 'acts' },
         el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'vb-go-' + o.name, disabled: vb.watching || !!vb.busy, onclick: () => startJob(vb, false, Object.assign({ name: o.name }, vbGitWanted()), 'Verbinden', 'verbinden') }, 'Verbinden'),
         el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'vb-drop-' + o.name, disabled: !!vb.act, onclick: () => vbPost('/api/server/verwerfen', { name: o.name }, 'Befehl für ' + o.name + ' verworfen.') }, 'Verwerfen'))))),
+      vbGitOpt(vb.watching)),
     { cls: 'c12', sub: 'Erst den Befehl auf dem neuen Server ausführen, dann Verbinden' }) : null,
     sec('', el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t ls-pt vb-t' },
       el('caption', { class: 'sr' }, 'Gekoppelte Server'),

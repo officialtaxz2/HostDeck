@@ -98,8 +98,8 @@ Macht wie root. Wer das Leitstand-Passwort hat, kann deshalb Befehle mit diesen 
 das ist bewusst so entschieden, und die Mitteilung bei jeder Änderung macht es sichtbar. Beim Verschieben und Zurückspielen kommt der Befehl mit und gilt sofort (wie die
 Compose-Datei, siehe „Verschieben vertraut der Quelle“); Protokoll und Mitteilung nennen die Ankunft.
 
-**Wenn ein Nebenserver übernommen ist.** Wer root auf einem Nebenserver hat, erreicht den Hauptserver nur
-über die Antworten auf dessen Aufträge. Was der Leitstand davon an den Browser weiterreicht, ist auf Daten
+**Wenn ein Nebenserver übernommen ist.** Wer root auf einem Nebenserver hat, erreicht den Hauptserver über
+HostDeck nur über die Antworten auf dessen Aufträge (zum Git-Zugang siehe unten). Was der Leitstand davon an den Browser weiterreicht, ist auf Daten
 und Dateien beschränkt: nur JSON, NDJSON, Event-Stream oder eine Datei zum Herunterladen, nie eine Seite
 oder ein Skript, kein Cookie und keine Umleitung, immer mit `Content-Security-Policy: sandbox`. Links aus
 Hinweisen und Ereignissen führen nur auf Seiten des Leitstands. Drei Dinge bleiben als getragenes
@@ -111,12 +111,16 @@ Restrisiko (Entscheidungen E24 und E25; den Git-Zugang bewusst so gewählt):
   Klick darauf öffnet nur Seiten des Leitstands.
 - **Git-Zugang.** Gibst du einem Nebenserver den Git-Zugang (Haken beim Koppeln oder **Git-Zugang
   geben**), liegen die SSH-Schlüssel von root samt config, known_hosts und `~/.gitconfig` auch dort.
-  Wer den Nebenserver übernimmt, kommt damit überall hin, wohin diese Schlüssel führen, etwa an deine
-  Repos bei GitHub. Der Nebenserver nimmt dabei nur Dateien von root in `~/.ssh` (nie
+  Wer den Nebenserver übernimmt, kommt damit überall hin, wohin diese Schlüssel führen: an deine
+  Repos etwa bei GitHub und auf jeden Server und Speicher, der sie in `authorized_keys` hat. Steht einer
+  davon in `authorized_keys` von root auf dem Hauptserver selbst, öffnet er auch den Hauptserver; das
+  erkennt HostDeck, setzt den Haken dann nicht von sich aus und warnt beim Haken, in der Vorschau und
+  in der Ausgabe. Der Nebenserver nimmt nur Dateien von root direkt in `~/.ssh` (nie
   `authorized_keys`, `rc` oder `environment`) und `~/.gitconfig` an, überschreibt nichts und nimmt
-  Schreibrechte für andere weg. Jede Übergabe steht auf beiden Servern im Protokoll und geht als
-  Mitteilung hinaus. Wer das vermeiden will, lässt den Haken weg und legt auf dem Nebenserver einen
-  eigenen Schlüssel an (etwa einen Deploy-Key je Repo).
+  Schreibrechte für andere weg. Die Übergabe unter **Server › Name** verlangt jedes Mal das
+  Leitstand-Passwort. Jede Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung
+  hinaus. Entkoppeln nimmt die Schlüssel nicht wieder weg. Wer das alles vermeiden will, lässt den
+  Haken weg und legt auf dem Nebenserver einen eigenen Schlüssel an (etwa einen Deploy-Key je Repo).
 - **Verschieben vertraut der Quelle.** Ein Projekt bringt seine Compose-Datei mit, samt Rechten wie
   `privileged` und Ordnern des Hosts, seinen eigenen Befehl beim Aktualisieren, dazu Ordner außerhalb des Projektordners und die Namen seiner
   Spielserver. Verschiebst du ein Projekt von einem übernommenen Server, nimmst du den Angreifer mit aufs

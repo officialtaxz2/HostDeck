@@ -2,7 +2,10 @@ package dienst
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/officialtaxz2/hostdeck/internal/serverebene"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
@@ -23,6 +28,10 @@ type gitServers struct {
 	fakeServers
 	neben *rig
 	t     *testing.T
+}
+
+func (g *gitServers) Offers() []verbund.Offer {
+	return []verbund.Offer{{Name: "klein", Host: "203.0.113.30", Port: 22, Until: time.Now().Add(time.Hour)}}
 }
 
 func (g *gitServers) Open(ctx context.Context, name, method, path string, hdr http.Header, body io.Reader) (*http.Response, error) {
@@ -91,7 +100,7 @@ func TestGitZugangFuerNebenserver(t *testing.T) {
 	haupt, _ := doorRigWith(t, nil, func(d *Dienst) {
 		d.Verbund = gs
 		d.Notify = sent
-		d.GitAccess = func() (serverebene.Item, bool) { return serverebene.Source{Root: src}.GitAccess() }
+		d.GitSource = serverebene.Source{Root: src}
 	})
 	ctx := context.Background()
 	if err := haupt.c.SetPassword(ctx, testPW); err != nil {
@@ -145,25 +154,42 @@ func TestGitZugangFuerNebenserver(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("koppeln: %d %s", code, b)
 	}
-	var lines string
-	for i := 0; i < 100; i++ {
-		haupt.d.mu.Lock()
-		run := haupt.d.srun
-		done := run != nil && !run.job.Running
-		if done {
-			lines = strings.Join(run.job.Lines, "\n")
-		}
-		haupt.d.mu.Unlock()
-		if done {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	lines := serverJobLines(haupt)
 	if !strings.Contains(lines, "Git-Zugang von root an mini") || !strings.Contains(lines, "/root/.gitconfig liegt hier schon anders") {
 		t.Errorf("Lauf:\n%s", lines)
 	}
 	if readAt(t, dst, "/root/.gitconfig") != "[user]\n\tname = Neben\n" {
 		t.Error("vorhandene .gitconfig überschrieben")
+	}
+
+	// Koppeln mit Befehl (Verbinden), und ein Schlüssel, der sich auch am
+	// Hauptserver als root anmeldet: Der Lauf warnt davor.
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := ssh.MarshalPrivateKey(priv, "deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := ssh.NewPublicKey(priv.Public())
+	writeAt(t, src, "/root/.ssh/deploy", string(pem.EncodeToMemory(blk)), 0o600)
+	writeAt(t, src, "/root/.ssh/config", "Host github.com\n  IdentityFile ~/.ssh/deploy\n", 0o600)
+	writeAt(t, src, "/root/.ssh/authorized_keys", string(ssh.MarshalAuthorizedKey(pk)), 0o600)
+	code, b = haupt.api(t, "GET", "/api/server", sid, "")
+	if code != 200 || !strings.Contains(b, `"meldet_an":["~/.ssh/deploy"]`) {
+		t.Fatalf("Seite Server mit Anmelde-Schlüssel: %d %s", code, b)
+	}
+	code, b = haupt.api(t, "POST", "/api/server/verbinden", sid, `{"name":"klein","git_zugang":true}`)
+	if code != http.StatusAccepted {
+		t.Fatalf("verbinden: %d %s", code, b)
+	}
+	lines = serverJobLines(haupt)
+	if !strings.Contains(lines, "Git-Zugang von root an klein") || !strings.Contains(lines, "! ~/.ssh/deploy meldet sich auch an diesem Server als root an: Wer root auf klein ist") {
+		t.Errorf("Lauf Verbinden:\n%s", lines)
+	}
+	if readAt(t, dst, "/root/.ssh/deploy") == "(fehlt)" || readAt(t, dst, "/root/.ssh/config") == "(fehlt)" || readAt(t, dst, "/root/.ssh/authorized_keys") != "(fehlt)" {
+		t.Error("Verbinden: drüben nicht wie erwartet")
 	}
 
 	// Direkt, ohne Hauptserver, nimmt der Nebenserver nichts an; vom
@@ -181,4 +207,24 @@ func TestGitZugangFuerNebenserver(t *testing.T) {
 	if readAt(t, dst, "/root/.ssh/authorized_keys") != "(fehlt)" {
 		t.Error("authorized_keys geschrieben")
 	}
+}
+
+// serverJobLines wartet, bis der Server-Lauf (Koppeln, Verbinden) fertig
+// ist, und gibt seine Ausgabe.
+func serverJobLines(r *rig) string {
+	for i := 0; i < 200; i++ {
+		r.d.mu.Lock()
+		run := r.d.srun
+		done := run != nil && !run.job.Running
+		var lines string
+		if done {
+			lines = strings.Join(run.job.Lines, "\n")
+		}
+		r.d.mu.Unlock()
+		if done {
+			return lines
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return "(läuft noch)"
 }

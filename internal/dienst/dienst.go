@@ -180,10 +180,9 @@ type Dienst struct {
 	Neben func() *verbund.Neben
 	// NebenSide tut auf dem Nebenserver, was der Hauptserver aufträgt.
 	NebenSide NebenSide
-	// GitAccess stellt auf dem Hauptserver den Git-Zugang von root
-	// zusammen, den ein Nebenserver bekommen kann. nil:
-	// serverebene.Source{}.GitAccess.
-	GitAccess func() (serverebene.Item, bool)
+	// GitSource stellt auf dem Hauptserver den Git-Zugang von root
+	// zusammen, den ein Nebenserver bekommen kann (Root für Tests; leer: /).
+	GitSource serverebene.Source
 	// GitRoot ist auf dem Nebenserver die Wurzel, unter der der Git-Zugang
 	// landet (Tests); leer: /.
 	GitRoot string
@@ -533,7 +532,7 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/server/update", d.session(true, d.handleServerUpdate))
 		mux.HandleFunc("POST /api/server/update-alle", d.session(true, d.handleServerUpdateAll))
 		mux.HandleFunc("POST /api/server/git-zugang/vorschau", d.session(false, d.handleGitAccessPreview))
-		mux.HandleFunc("POST /api/server/git-zugang", d.session(true, d.handleGitAccess))
+		mux.HandleFunc("POST /api/server/git-zugang", d.guard(fresh, d.handleGitAccess))
 	}
 	if d.Shift != nil {
 		mux.HandleFunc("POST "+shiftPath, d.session(false, d.fromLeitstand(d.handleShift)))
