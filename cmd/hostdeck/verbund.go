@@ -1190,10 +1190,10 @@ func withVerbund(ctx context.Context, d *dienst.Dienst, data string, notify *mel
 			notify.Send(m)
 		}
 	})
-	v.Connected = func(ctx context.Context, name string) {
+	v.Connected = func(ctx context.Context, name string, renewed bool) {
 		s.pushNotify(ctx, name, true)
 		// Nicht in der Verbindung warten: Eine Update-Datei braucht eine Weile.
-		go s.follow.Check(ctx, name, true)
+		go s.follow.Check(ctx, name, renewed)
 	}
 	if notify != nil {
 		notify.Changed = func() {

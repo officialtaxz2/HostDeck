@@ -8825,8 +8825,13 @@ window.hostdeckLeitstand = function (core) {
     if (!list.length) return null;
     const archOfSrv = x => (x.hallo && x.hallo.arch) || x.arch || '';
     const names = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' und ' + xs[xs.length - 1];
-    const same = list.filter(x => !arch || archOfSrv(x) === arch).map(x => x.name);
-    const other = list.filter(x => arch && archOfSrv(x) !== arch);
+    // Die Version steht im Dateinamen (hostdeck-1.6.0-linux-amd64.hdu);
+    // wer sie schon hat, folgt nicht.
+    const m = /^hostdeck-(.+)-linux-[a-z0-9]+\.hdu$/i.exec(up.file ? up.file.name : '');
+    const need = list.filter(x => !m || vbVersion(x) !== m[1]);
+    const same = need.filter(x => !arch || archOfSrv(x) === arch).map(x => x.name);
+    const other = need.filter(x => arch && archOfSrv(x) !== arch);
+    if (!same.length && !other.length) return null;
     return el('p', { class: 'ls-note', role: 'note', 'data-fid': 'up-follow' }, ic('server', 16), el('span', {},
       same.length ? 'Danach bringt HostDeck auch ' + names(same) + ' auf die neue Version, einen nach dem anderen. Jeder prüft die Signatur selbst und hat seinen eigenen Rückweg. Wer gerade nicht antwortet, bekommt sie, sobald er wieder da ist. ' : '',
       other.map(x => x.name + ' hat die Bauart „' + archOfSrv(x) + '“ und braucht seine eigene Datei: hochladen unter Server › ' + x.name + '. ').join('')));
@@ -8964,7 +8969,10 @@ window.hostdeckLeitstand = function (core) {
     const all = vbAll();
     const mine = (all[0] && all[0].k || {}).version;
     // Solange Nebenserver nachziehen, alle 10 Sekunden frisch.
-    const moving = all.some(c => !c.haupt && ['sendet', 'gesendet', 'geplant'].includes((vbFollow(c.name) || {}).zustand));
+    const moving = all.some(c => {
+      const f = !c.haupt && vbFollow(c.name);
+      return f && (f.zustand === 'sendet' || f.zustand === 'gesendet' || f.zustand === 'geplant' && f.erreichbar);
+    });
     if (moving && !vb.upTimer) {
       vb.upTimer = setTimeout(() => {
         vb.upTimer = 0;
@@ -9515,7 +9523,7 @@ window.hostdeckLeitstand = function (core) {
         return ['idle', 'bekommt Version ' + f.version + ' gleich von selbst'];
       case 'fehlgeschlagen': return ['err', 'Version ' + f.version + ' nicht übernommen' + (f.fehler ? ': ' + f.fehler : '')];
       case 'datei-fehlt': return ['warn', 'braucht die Update-Datei für „' + (f.arch || '?') + '“'];
-      case 'neuer': return ['warn', 'neuer als der Hauptserver (' + f.version + '); spiel die Version auch dort ein'];
+      case 'neuer': return ['warn', 'neuer als der Hauptserver (' + f.version + '); spiel Version ' + f.hat + ' auch auf dem Hauptserver ein'];
       case 'von-hand': return ['warn', 'kommt nicht von selbst nach: Das Update des Hauptservers auf ' + f.version + ' ist nicht als geglückt vermerkt'];
     }
     return ['idle', f.zustand];

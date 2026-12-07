@@ -37,6 +37,7 @@ const followFile = "nachziehen.json"
 const (
 	followSending = "sendet"         // Datei geht gerade hinüber
 	followSent    = "gesendet"       // angenommen, der Server spielt ein
+	followDone    = "fertig"         // lief schon mit der Version; nicht noch einmal von selbst
 	followPlanned = "geplant"        // kommt von selbst (auch: wartet auf nächsten Versuch)
 	followFailed  = "fehlgeschlagen" // nicht übernommen; Knopf
 	followNoFile  = "datei-fehlt"    // keine Datei für seine Bauart
@@ -64,7 +65,7 @@ type followRec struct {
 	At      time.Time `json:"zeit"`
 	Error   string    `json:"fehler,omitempty"`
 	Tries   int       `json:"versuche,omitempty"`
-	Next    time.Time `json:"naechster,omitempty"`
+	Next    time.Time `json:"naechster,omitzero"`
 	// Manual: Der Knopf hat es angestoßen; es braucht dann nicht das
 	// eingespielte Update des Hauptservers.
 	Manual bool `json:"von_hand,omitempty"`
@@ -203,11 +204,12 @@ func reachable(st verbund.Status) bool {
 	return st.Hello != nil && (st.State == verbund.StateUp || st.State == verbund.StateUpdate)
 }
 
-// Check sieht nach einem Server; fresh: gleich nach einer neuen Verbindung.
-func (f *follower) Check(ctx context.Context, name string, fresh bool) {
+// Check sieht nach einem Server gleich nach einer neuen Verbindung;
+// renewed: Die Verbindung davor endete, weil HostDeck dort erneuert wurde.
+func (f *follower) Check(ctx context.Context, name string, renewed bool) {
 	for _, st := range f.List() {
 		if st.Name == name {
-			f.check(ctx, st, fresh)
+			f.check(ctx, st, true, renewed)
 			return
 		}
 	}
@@ -221,7 +223,7 @@ func (f *follower) CheckAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		f.check(ctx, st, false)
+		f.check(ctx, st, false, false)
 	}
 }
 
@@ -260,30 +262,45 @@ func (f *follower) Run(ctx context.Context) {
 	}
 }
 
-func (f *follower) check(ctx context.Context, st verbund.Status, fresh bool) {
+// check sieht nach einem Server. fresh: gleich nach einer neuen
+// Verbindung; renewed: Sie folgt darauf, dass HostDeck dort erneuert wurde.
+//
+// Die Version im Hallo ist die des Programms auf der Platte des Servers.
+// Nach dem Austausch zeigt sie die neue Version, auch solange der Dienst
+// sie noch erprobt; nimmt er den Rückweg, wieder die alte. Deshalb bleibt
+// der Eintrag nach dem Erfolg stehen („fertig“): Kommt die alte Version
+// zurück, ist das ein Fehlschlag und kein Anlass, die Datei noch einmal zu
+// schicken.
+func (f *follower) check(ctx context.Context, st verbund.Status, fresh, renewed bool) {
 	if !reachable(st) {
 		return
 	}
 	name, have := st.Name, st.Hello.Version
 	r, ok := f.rec(name)
 	if have == f.Version {
-		if ok && r.State == followSent {
-			f.note(name, name+" läuft jetzt mit Version "+f.Version+" wie der Hauptserver", ueberwachung.LevelOK)
-		}
-		if ok {
-			f.drop(name)
+		if ok && (r.State == followSent || r.State == followFailed) && st.Hello.Dienst {
+			text := name + " läuft jetzt mit Version " + f.Version + " wie der Hauptserver"
+			if r.State == followFailed {
+				text = name + " läuft jetzt doch mit Version " + f.Version + " wie der Hauptserver"
+			}
+			r.State, r.Error, r.At = followDone, "", f.now()
+			f.put(name, r)
+			f.note(name, text, ueberwachung.LevelOK)
 		}
 		return
 	}
 	if !neueversion.Newer(have, f.Version) {
 		return
 	}
-	if ok && r.State == followSent {
+	if ok && (r.State == followSent || r.State == followDone) {
+		// Nach dem Senden startet die alte Version dort nur noch beim
+		// Rückweg neu: Eine Verbindung nach dem Erneuern mit alter Version
+		// heißt „nicht übernommen“, ohne zu warten.
 		waited := f.now().Sub(r.At)
-		if fresh && waited >= followSettle || waited >= followGiveUp {
-			r.State, r.Error = followFailed, name+" läuft weiter mit Version "+have
+		if r.State == followDone || renewed || fresh && waited >= followSettle || waited >= followGiveUp {
+			r.State, r.Error = followFailed, name+" läuft mit Version "+have
 			f.put(name, r)
-			f.note(name, name+" hat Version "+f.Version+" nicht übernommen und läuft weiter mit "+have+". Warum, steht im Protokoll von "+name+"; nochmal versuchen: Einstellungen › Updates, „Alle auf Version "+f.Version+" bringen“", ueberwachung.LevelWarn)
+			f.note(name, name+" hat Version "+f.Version+" nicht übernommen und läuft mit "+have+". Warum, steht im Protokoll von "+name+"; nochmal versuchen: Einstellungen › Updates, „Alle auf Version "+f.Version+" bringen“", ueberwachung.LevelWarn)
 		}
 		return
 	}
@@ -311,8 +328,9 @@ func (f *follower) check(ctx context.Context, st verbund.Status, fresh bool) {
 func (f *follower) sendTo(ctx context.Context, name string, r followRec) {
 	f.send.Lock()
 	defer f.send.Unlock()
-	// Inzwischen kann ein anderer Durchgang ihn erledigt haben.
-	if cur, ok := f.rec(name); ok && (cur.State == followSent || cur.State == followFailed) {
+	// Inzwischen kann ein anderer Durchgang ihn erledigt oder einen Versuch
+	// gemacht haben, nach dem erst später wieder einer dran ist.
+	if cur, ok := f.rec(name); ok && (cur.State == followSent || cur.State == followFailed || cur.State == followDone || f.now().Before(cur.Next)) {
 		return
 	}
 	f.mu.Lock()
@@ -394,6 +412,12 @@ func (f *follower) View() map[string]dienst.UpdateFollow {
 			v.State, v.Error = r.State, r.Error
 			at := r.At
 			v.At = &at
+		case ok && r.State == followDone:
+			// Lief schon mit der Version und ist wieder zurück; der nächste
+			// Durchgang meldet es.
+			v.State, v.Error = followFailed, st.Name+" läuft mit Version "+have
+			at := r.At
+			v.At = &at
 		default:
 			h, kept := f.Kept(v.Arch)
 			switch {
@@ -424,7 +448,7 @@ func (f *follower) View() map[string]dienst.UpdateFollow {
 // und schickt die Dateien nacheinander im Hintergrund. Der Text sagt, was
 // passiert.
 func (f *follower) All(ctx context.Context) (string, error) {
-	var run, skip []string
+	var run, later, skip []string
 	for _, st := range f.List() {
 		have := haveOf(st)
 		if have == "" || have == f.Version || !neueversion.Newer(have, f.Version) {
@@ -435,26 +459,33 @@ func (f *follower) All(ctx context.Context) (string, error) {
 			skip = append(skip, st.Name+" (keine Update-Datei für "+arch+")")
 			continue
 		}
-		if !reachable(st) {
-			skip = append(skip, st.Name+" (gerade nicht verbunden; holt es nach, sobald er antwortet)")
-		}
 		if r, ok := f.rec(st.Name); ok && r.State == followSent && f.now().Sub(r.At) < followGiveUp {
 			continue // spielt gerade ein
 		}
 		f.put(st.Name, followRec{State: followPlanned, At: f.now(), Manual: true})
 		if reachable(st) {
 			run = append(run, st.Name)
+		} else {
+			later = append(later, st.Name)
 		}
 	}
 	sort.Strings(run)
-	if len(run) == 0 {
+	sort.Strings(later)
+	if len(run) == 0 && len(later) == 0 {
 		if len(skip) > 0 {
 			return "", errors.New("Gerade lässt sich kein Server nachziehen: " + strings.Join(skip, ", ") + ".")
 		}
 		return "", errors.New("Alle Nebenserver haben schon Version " + f.Version + " oder spielen sie gerade ein.")
 	}
-	go f.CheckAll(context.WithoutCancel(ctx))
-	text := joinNames(run) + " " + map[bool]string{true: "bekommt", false: "bekommen nacheinander"}[len(run) == 1] + " Version " + f.Version + "; jeder prüft die Signatur selbst."
+	var parts []string
+	if len(run) > 0 {
+		go f.CheckAll(context.WithoutCancel(ctx))
+		parts = append(parts, joinNames(run)+" "+map[bool]string{true: "bekommt", false: "bekommen nacheinander"}[len(run) == 1]+" Version "+f.Version+"; jeder prüft die Signatur selbst.")
+	}
+	if len(later) > 0 {
+		parts = append(parts, joinNames(later)+" "+map[bool]string{true: "antwortet", false: "antworten"}[len(later) == 1]+" gerade nicht und "+map[bool]string{true: "bekommt", false: "bekommen"}[len(later) == 1]+" Version "+f.Version+", sobald "+map[bool]string{true: "er", false: "sie"}[len(later) == 1]+" wieder da "+map[bool]string{true: "ist", false: "sind"}[len(later) == 1]+".")
+	}
+	text := strings.Join(parts, " ")
 	if len(skip) > 0 {
 		text += " Nicht dabei: " + strings.Join(skip, ", ") + "."
 	}

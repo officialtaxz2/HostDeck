@@ -117,7 +117,7 @@ func (r *followRig) take() (sent, notes []string) {
 }
 
 func nebenStatus(name, arch, have, state string) verbund.Status {
-	return verbund.Status{Server: verbund.Server{Name: name, Arch: arch}, State: state, Hello: &verbund.Hello{Version: have, Arch: arch}}
+	return verbund.Status{Server: verbund.Server{Name: name, Arch: arch}, State: state, Hello: &verbund.Hello{Version: have, Arch: arch, Dienst: true}}
 }
 
 func writeInstalled(t *testing.T, dir, v string) {
@@ -226,15 +226,16 @@ func TestNachziehenFehlgeschlagen(t *testing.T) {
 	ctx := context.Background()
 	r.f.CheckAll(ctx)
 	r.take()
-	// Neue Verbindung gleich nach dem Senden: zählt noch nicht.
+	// Neue Verbindung (aus anderem Grund) gleich nach dem Senden: zählt
+	// noch nicht.
 	r.later(5 * time.Second)
-	r.f.Check(ctx, "power", true)
+	r.f.Check(ctx, "power", false)
 	if _, notes := r.take(); len(notes) != 0 {
 		t.Fatalf("zu früh: %v", notes)
 	}
 	r.later(time.Minute)
-	r.f.Check(ctx, "power", true)
-	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelWarn, "power hat Version 2.0.0 nicht übernommen und läuft weiter mit 1.9.0") {
+	r.f.Check(ctx, "power", false)
+	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelWarn, "power hat Version 2.0.0 nicht übernommen und läuft mit 1.9.0") {
 		t.Fatalf("Notizen: %v", notes)
 	}
 	if v := r.f.View()["power"]; v.State != followFailed {
@@ -325,7 +326,7 @@ func TestNachziehenNacheinander(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, n := range []string{"power", "klein", "weg", "power"} {
 		wg.Add(1)
-		go func() { defer wg.Done(); r.f.Check(ctx, n, true) }()
+		go func() { defer wg.Done(); r.f.Check(ctx, n, false) }()
 	}
 	wg.Wait()
 	sent, _ := r.take()
@@ -398,8 +399,96 @@ func TestNachziehenAusKurzstand(t *testing.T) {
 	if v := r.f.View()["weg"]; v.State != followPlanned || v.Reachable || v.Have != "1.9.0" {
 		t.Fatalf("Ansicht: %+v", v)
 	}
+	// Der Knopf merkt ihn vor und sagt das, statt einen Fehler zu melden.
 	text, err := r.f.All(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "weg (gerade nicht verbunden") {
+	if err != nil || text != "weg antwortet gerade nicht und bekommt Version 2.0.0, sobald er wieder da ist." {
 		t.Fatalf("Knopf: %q %v", text, err)
+	}
+}
+
+// Nimmt der Nebenserver gleich den Rückweg, verbindet der Hauptserver nach
+// dem Erneuern dort neu und sieht die alte Version: sofort „nicht
+// übernommen“, nicht erst nach followGiveUp.
+func TestNachziehenRueckwegSofort(t *testing.T) {
+	r := newFollowRig(t, true)
+	ctx := context.Background()
+	r.f.CheckAll(ctx)
+	r.take()
+	r.later(5 * time.Second)
+	r.f.Check(ctx, "power", true)
+	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelWarn, "power hat Version 2.0.0 nicht übernommen und läuft mit 1.9.0") {
+		t.Fatalf("Notizen: %v", notes)
+	}
+	if v := r.f.View()["power"]; v.State != followFailed {
+		t.Fatalf("Ansicht: %+v", v)
+	}
+	if text, err := r.f.All(ctx); err != nil || !strings.Contains(text, "power bekommt") {
+		t.Fatalf("Knopf lässt power aus: %q %v", text, err)
+	}
+	waitSent(t, r, "power")
+}
+
+// Das Hallo zeigt die Version des Programms auf der Platte, auch während
+// der Dienst sie noch erprobt. Kommt danach die alte zurück (langsamer
+// Rückweg), ist das ein Fehlschlag, und der Hauptserver schickt die Datei
+// nicht in einer Schleife wieder. Läuft sie später doch, wird entwarnt.
+func TestNachziehenRueckwegNachErfolg(t *testing.T) {
+	r := newFollowRig(t, true)
+	ctx := context.Background()
+	r.f.CheckAll(ctx)
+	r.take()
+	// Neue Version auf der Platte, Dienst antwortet noch nicht: abwarten.
+	r.mu.Lock()
+	r.list[0].Hello.Version, r.list[0].Hello.Dienst = "2.0.0", false
+	r.mu.Unlock()
+	r.f.Check(ctx, "power", true)
+	if _, notes := r.take(); len(notes) != 0 {
+		t.Fatalf("ohne Dienst: %v", notes)
+	}
+	r.mu.Lock()
+	r.list[0].Hello.Dienst = true
+	r.mu.Unlock()
+	r.later(10 * time.Second)
+	r.f.CheckAll(ctx)
+	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelOK, "power läuft jetzt mit Version 2.0.0") {
+		t.Fatalf("Notizen: %v", notes)
+	}
+	// Rückweg nach einer Minute.
+	r.later(time.Minute)
+	r.set("power", "1.9.0")
+	r.f.Check(ctx, "power", true)
+	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelWarn, "power hat Version 2.0.0 nicht übernommen") {
+		t.Fatalf("Notizen: %v", notes)
+	}
+	for i := 0; i < 3; i++ {
+		r.later(time.Hour)
+		r.f.CheckAll(ctx)
+		r.f.Check(ctx, "power", true)
+	}
+	if sent, notes := r.take(); len(sent) != 0 || len(notes) != 0 {
+		t.Fatalf("nach dem Rückweg von selbst: %v %v", sent, notes)
+	}
+	// Läuft die Version später doch (etwa nach Warten auf die Laufsperre):
+	// Entwarnung.
+	r.set("power", "2.0.0")
+	r.f.CheckAll(ctx)
+	if _, notes := r.take(); !hasNote(notes, ueberwachung.LevelOK, "power läuft jetzt doch mit Version 2.0.0") {
+		t.Fatalf("Notizen: %v", notes)
+	}
+}
+
+// Wartet ein Durchgang auf einen anderen, der gerade einen Versuch hatte,
+// hält er dessen Pause ein.
+func TestNachziehenPauseNachWarten(t *testing.T) {
+	r := newFollowRig(t, true)
+	r.err["power"] = &verbund.CallError{Code: http.StatusConflict, Msg: "beschäftigt"}
+	rec, _ := r.f.rec("power")
+	r.f.CheckAll(context.Background())
+	r.take()
+	// Ein zweiter Durchgang, der vor dem ersten angesetzt war, kommt erst
+	// jetzt an die Reihe.
+	r.f.sendTo(context.Background(), "power", rec)
+	if sent, _ := r.take(); len(sent) != 0 {
+		t.Fatalf("Pause übergangen: %v", sent)
 	}
 }
