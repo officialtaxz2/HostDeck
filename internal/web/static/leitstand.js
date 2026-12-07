@@ -2271,9 +2271,11 @@ window.hostdeckLeitstand = function (core) {
   }
   // Der eigene Befehl in der Vorschau: Wortlaut, wo und als wer er läuft,
   // was an Git neu ist. Ändern geht über cmdEdit (Karte Version).
+  // Als wer ein eigener Befehl läuft (Vorschau beim Aktualisieren und beim Setzen).
+  const cmdWho = c => c.benutzer ? c.benutzer + ((c.gruppen || []).length ? ' (Gruppen ' + c.gruppen.join(', ') + ')' : '') + (c.docker ? ' · mit Zugriff auf Docker' : ' · ohne Zugriff auf Docker') : '';
   function upCmdBox(project, c) {
     const kv = (k, v) => v ? [el('dt', {}, k), el('dd', {}, v)] : [];
-    const who = c.benutzer ? c.benutzer + ((c.gruppen || []).length ? ' (Gruppen ' + c.gruppen.join(', ') + ')' : '') + (c.docker ? ' · mit Zugriff auf Docker' : ' · ohne Zugriff auf Docker') : '';
+    const who = cmdWho(c);
     const git = c.git ? (c.ziel && c.stand && !c.ziel.startsWith(c.stand) ? c.stand + ' → ' + c.ziel.slice(0, 12) : 'bleibt auf ' + c.stand) + ' · ' + c.git : '';
     const commits = (c.commits || []).length ? el('ul', { class: 'op-list up-commits' }, c.commits.map(x => el('li', { class: 'mono' }, x)),
       c.weitere_commits ? el('li', { class: 'ls-mut' }, 'und ' + c.weitere_commits + ' weitere') : null) : null;
@@ -2295,38 +2297,53 @@ window.hostdeckLeitstand = function (core) {
     core.rerender();
     const r = await core.call('/api/befehl');
     pu.checking = '';
-    if (!r.ok) { pu.result = { ok: false, text: (r.data && r.data.error) || 'Der eigene Befehl ließ sich nicht laden (Fehler ' + r.status + ').' }; core.rerender(); return; }
+    if (!r.ok) { pu.result = { ok: false, text: cmdFail(r, 'Der eigene Befehl ließ sich nicht laden') }; core.rerender(); return; }
     const cur = (r.data || []).find(e => e.projekt === project) || null;
     const text = await cmdDialog(project, cur);
+    if (text) pu.result = { ok: true, text };
     core.rerender();
-    if (!text) return;
-    pu.result = { ok: true, text };
+    // Zurück auf die Karte: abgebrochen auf „Ändern …“ oder „Eigener Befehl …“,
+    // sonst auf die Meldung (die Knöpfe sind beim Nachsehen gesperrt).
+    if (!text) { focusFid('cmd-edit-' + project) || focusFid('cmd-new-' + project); return; }
+    focusFid('up-res-x');
     core.announce(text);
     upCheck(project);
+  }
+  // Ein älterer Server (vor 1.8.0, etwa ein Nebenserver) kennt den Weg nicht:
+  // 404 ohne JSON. Ein 404 mit Meldung (etwa „Server gibt es nicht“) bleibt.
+  function cmdFail(r, what) {
+    if (r.status === 404 && /^Antwort nicht lesbar/.test((r.data && r.data.error) || '')) return 'Dafür braucht dieser Server HostDeck 1.8.0 oder neuer.';
+    return (r.data && r.data.error) || what + ' (Fehler ' + r.status + ').';
   }
   function cmdDialog(project, cur) {
     return new Promise(resolve => {
       const a = cur && cur.datei ? cur.datei.aktualisieren : {};
       const f = { befehl: a.befehl || '', ordner: a.ordner || '', zeitlimit: a.zeitlimit || '', ohne_git: !!a.ohne_git };
-      let close = null, stage = 'edit', busy = false, err = '', pre = null;
+      let close = null, stage = 'edit', busy = false, err = '', errField = '', pre = null;
       const done = text => { close(); resolve(text); };
       const body = () => ({ projekt: project, befehl: f.befehl, ordner: f.ordner.trim(), zeitlimit: f.zeitlimit, ohne_git: f.ohne_git });
       const box = el('div', { class: 'gt-dlg op-dlg up-dlg cmd-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cmd-h' });
-      const fail = r => (r.data && r.data.error) || 'Das ging nicht (Fehler ' + r.status + ').';
       const go = async (path, req, ok) => {
-        busy = true; err = ''; draw();
+        busy = true; err = ''; errField = ''; draw();
         const r = await core.call(path, req);
         busy = false;
         if (r.ok) return ok(r.data);
-        if (!(r.data && r.data.abgebrochen)) err = fail(r);
+        if (!(r.data && r.data.abgebrochen)) {
+          err = cmdFail(r, 'Das ging nicht');
+          // Fehler am Ordner (der Dienst nennt das Feld) gehören in die Eingabe.
+          if (r.data && r.data.feld === 'ordner' && stage !== 'remove') { stage = 'edit'; errField = 'ordner'; }
+        }
         draw();
+        if (errField) box.querySelector('#cmd-dir').focus();
       };
       const check = ev => {
         ev.preventDefault();
-        if (!f.befehl.trim()) { err = 'Bitte einen Befehl eingeben.'; draw(); box.querySelector('#cmd-text').focus(); return; }
+        if (!f.befehl.trim()) { err = 'Bitte einen Befehl eingeben.'; errField = 'befehl'; draw(); box.querySelector('#cmd-text').focus(); return; }
         go('/api/befehl/vorschau', body(), d => { pre = d; stage = 'check'; draw(); });
       };
-      const errBox = () => err ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, err)) : null;
+      const errBox = () => err ? el('p', { class: 'gt-err', id: 'cmd-err', role: 'alert' }, ic('warn', 16), el('span', {}, err)) : null;
+      // Ein Fehler an einem Feld markiert es und hängt die Meldung daran.
+      const bad = name => errField === name ? { 'aria-invalid': 'true', 'aria-describedby': 'cmd-err' } : {};
       // Ein am Server gesetztes Zeitlimit außerhalb der Liste bleibt wählbar.
       const goDur = v => v.replace(/(\d+)h/, '$1 h ').replace(/(\d+)m(?!s)/, '$1 min ').replace(/(\d+)s/, '$1 s').replace(/\b0 (min|s)\s*/g, '').trim();
       const limits = CMD_LIMITS.some(([v]) => v === f.zeitlimit) ? CMD_LIMITS : CMD_LIMITS.concat([[f.zeitlimit, goDur(f.zeitlimit)]]);
@@ -2340,9 +2357,9 @@ window.hostdeckLeitstand = function (core) {
             el('form', { class: 'cmd-form', onsubmit: check },
               el('div', { class: 'gt-fld' }, el('label', { for: 'cmd-text' }, 'Befehl'),
                 el('textarea', { class: 'fld mono', id: 'cmd-text', 'data-fid': 'cmd-text', rows: 3, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', placeholder: 'bash setup.sh --no-cache',
-                  disabled: busy, 'aria-invalid': err && !f.befehl.trim() ? 'true' : null, oninput: e => { f.befehl = e.target.value; } }, f.befehl)),
+                  disabled: busy, ...bad('befehl'), oninput: e => { f.befehl = e.target.value; } }, f.befehl)),
               el('div', { class: 'gt-fld' }, el('label', { for: 'cmd-dir' }, 'Ordner (leer: Compose-Ordner des Projekts)'),
-                el('input', { class: 'fld mono', id: 'cmd-dir', 'data-fid': 'cmd-dir', type: 'text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: f.ordner, disabled: busy, oninput: e => { f.ordner = e.target.value; } })),
+                el('input', { class: 'fld mono', id: 'cmd-dir', 'data-fid': 'cmd-dir', type: 'text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: f.ordner, disabled: busy, ...bad('ordner'), oninput: e => { f.ordner = e.target.value; } })),
               el('div', { class: 'gt-fld' }, el('label', { for: 'cmd-limit' }, 'Zeitlimit'),
                 el('select', { class: 'fld', id: 'cmd-limit', 'data-fid': 'cmd-limit', disabled: busy, onchange: e => { f.zeitlimit = e.target.value; } },
                   limits.map(([v, t]) => el('option', { value: v, selected: v === f.zeitlimit }, t)))),
@@ -2351,28 +2368,33 @@ window.hostdeckLeitstand = function (core) {
                   el('span', { class: 'ls-mut blk' }, 'Dann prüft HostDeck nicht, ob Dateien, die der Befehl aufruft, verändert sind.'))),
               errBox(),
               el('div', { class: 'gt-acts' },
-                cur ? el('button', { type: 'button', class: 'btn btn-g cmd-rm', 'data-fid': 'cmd-rm', disabled: busy, onclick: () => { stage = 'remove'; err = ''; draw(); } }, ic('trash', 16), 'Entfernen …') : null,
+                cur ? el('button', { type: 'button', class: 'btn btn-g cmd-rm', 'data-fid': 'cmd-rm', disabled: busy, onclick: () => { stage = 'remove'; err = ''; errField = ''; draw(); } }, ic('trash', 16), 'Entfernen …') : null,
                 el('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => done(null) }, 'Abbrechen'),
                 el('button', { type: 'submit', class: 'btn btn-p', 'data-fid': 'cmd-check', disabled: busy, 'aria-busy': busy ? 'true' : null }, ic('eye', 16), busy ? 'Prüft …' : 'Prüfen')))];
         } else if (stage === 'check') {
-          const d = pre.datei.aktualisieren;
+          const d = pre.datei.aktualisieren, run = pre.laeuft;
+          const same = !!pre.unveraendert;
           parts = [
-            el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts gespeichert')),
-            el('h2', { id: 'cmd-h' }, 'Eigenen Befehl für ' + project + ' speichern?'),
+            el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, same ? 'Vorschau · unverändert' : 'Vorschau · noch ist nichts gespeichert')),
+            el('h2', { id: 'cmd-h' }, same ? 'Eigener Befehl für ' + project + ' ist schon so gespeichert' : 'Eigenen Befehl für ' + project + ' speichern?'),
             el('section', { class: 'op-part up-cmd' },
               el('pre', { class: 'bk-log up-cmd-text', 'aria-label': 'Befehl' }, d.befehl),
               el('dl', { class: 'op-kv' },
-                el('dt', {}, 'Ordner'), el('dd', {}, d.ordner ? el('span', { class: 'mono' }, d.ordner) : 'Compose-Ordner des Projekts'),
+                el('dt', {}, 'Ordner'), el('dd', {}, run ? [el('span', { class: 'mono' }, run.ordner), d.ordner ? null : ' (Compose-Ordner)'] : d.ordner ? el('span', { class: 'mono' }, d.ordner) : 'Compose-Ordner des Projekts'),
+                run ? [el('dt', {}, 'Läuft als'), el('dd', {}, cmdWho(run)), el('dt', {}, 'Zeitlimit'), el('dd', {}, run.zeitlimit)] : null,
                 el('dt', {}, 'Ohne Git'), el('dd', {}, d.ohne_git ? 'erlaubt' : 'nein: aufgerufene Dateien müssen in Git liegen und unverändert sein'),
-                pre.vorher ? [el('dt', {}, 'Bisher'), el('dd', {}, el('span', { class: 'mono' }, pre.vorher.aktualisieren.befehl))] : null)),
-            ...(pre.hinweise || []).map((h, i) => el('p', { class: 'ls-note' + (i ? ' op-warn' : '') }, ic(i ? 'warn' : 'info', 16), el('span', {}, h))),
-            el('p', { class: 'ls-mut' }, 'Ab dann läuft beim Aktualisieren dieser Befehl statt Compose. Zum Speichern fragt HostDeck dein Passwort; Protokoll und Mitteilung nennen die Änderung.'),
+                pre.vorher && !same ? [el('dt', {}, 'Bisher'), el('dd', {}, el('span', { class: 'mono' }, pre.vorher.aktualisieren.befehl))] : null)),
+            // Die Stufe legt der Dienst fest: Warnungen (Rechte, Start verhindert) vor Hinweisen.
+            ...(pre.warnungen || []).map(h => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, h))),
+            ...(pre.hinweise || []).map(h => el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, h))),
+            same ? null : el('p', { class: 'ls-mut' }, 'Ab dann läuft beim Aktualisieren dieser Befehl statt Compose. Zum Speichern fragt HostDeck dein Passwort; Protokoll und Mitteilung nennen die Änderung.'),
             errBox(),
             el('div', { class: 'gt-acts' },
-              el('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => { stage = 'edit'; err = ''; draw(); } }, 'Zurück'),
-              el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'cmd-save', disabled: busy, 'aria-busy': busy ? 'true' : null,
-                onclick: () => go('/api/befehl/setzen', body(), () => done('Eigener Befehl für ' + project + ' gespeichert. Er läuft beim nächsten Aktualisieren.')) },
-                ic('done', 16), busy ? 'Speichert …' : 'Speichern'))];
+              el('button', { type: 'button', class: 'btn', 'data-fid': 'cmd-back', disabled: busy, onclick: () => { stage = 'edit'; err = ''; draw(); } }, 'Zurück'),
+              same ? el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'cmd-close', onclick: () => done(null) }, 'Schließen') :
+                el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'cmd-save', disabled: busy, 'aria-busy': busy ? 'true' : null,
+                  onclick: () => go('/api/befehl/setzen', body(), () => done('Eigener Befehl für ' + project + ' gespeichert. Er läuft beim nächsten Aktualisieren.')) },
+                  ic('done', 16), busy ? 'Speichert …' : 'Speichern'))];
         } else {
           parts = [
             el('h2', { id: 'cmd-h' }, 'Eigenen Befehl für ' + project + ' entfernen?'),
@@ -2381,7 +2403,7 @@ window.hostdeckLeitstand = function (core) {
             errBox(),
             el('div', { class: 'gt-acts' },
               el('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => { stage = 'edit'; err = ''; draw(); } }, 'Zurück'),
-              el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'cmd-rm-go', disabled: busy, 'aria-busy': busy ? 'true' : null,
+              el('button', { type: 'button', class: 'btn btn-err', 'data-fid': 'cmd-rm-go', disabled: busy, 'aria-busy': busy ? 'true' : null,
                 onclick: () => go('/api/befehl/entfernen', { projekt: project }, () => done('Eigener Befehl für ' + project + ' entfernt. Aktualisieren läuft wieder mit Compose.')) },
                 ic('trash', 16), busy ? 'Entfernt …' : 'Entfernen'))];
         }
@@ -2389,7 +2411,7 @@ window.hostdeckLeitstand = function (core) {
         box.replaceChildren(...parts.filter(Boolean));
         const keep = had && box.querySelector('[data-fid="' + had + '"]:not([disabled])');
         if (keep) keep.focus();
-        else if (!busy) (box.querySelector('#cmd-text') || box.querySelector('.btn-p') || box.querySelector('.btn')).focus();
+        else if (!busy) (box.querySelector('#cmd-text') || box.querySelector('.btn-p, .btn-err') || box.querySelector('.btn')).focus();
       };
       draw();
       close = modal(box, () => { if (!busy) done(null); });
@@ -2446,11 +2468,11 @@ window.hostdeckLeitstand = function (core) {
         ic('refresh', 16), 'Aktualisieren …'),
       canBack ? el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'up-back-' + x.name, disabled: !!pu.checking || running, onclick: () => upRun(x.name, true) },
         ic('undo', 16), 'Zurück auf vorher') : null,
-      own || !pc ? null : el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'cmd-new-' + x.name, disabled: !!pu.checking || running, onclick: () => cmdEdit(x.name) },
+      own ? null : el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'cmd-new-' + x.name, disabled: !!pu.checking || running, onclick: () => cmdEdit(x.name) },
         ic('edit', 16), 'Eigener Befehl …'));
     const res = pu.result && (!j || !j.laeuft) ? el('div', { class: 'ls-note op-res ' + (pu.result.ok ? 'is-ok' : 'is-err'), role: 'status' }, ic(pu.result.ok ? 'done' : 'warn', 16),
       el('span', {}, pu.result.text),
-      el('button', { type: 'button', class: 'ls-ibtn op-x', 'aria-label': 'Meldung schließen', onclick: () => { pu.result = null; core.rerender(); } }, ic('x', 16))) : null;
+      el('button', { type: 'button', class: 'ls-ibtn op-x', 'data-fid': 'up-res-x', 'aria-label': 'Meldung schließen', onclick: () => { pu.result = null; core.rerender(); } }, ic('x', 16))) : null;
     const log = j && (j.laeuft || j.zeilen.length) ? [
       el('p', { class: 'ls-mut' }, j.laeuft ? (j.zurueck ? 'Zurückstellen läuft …' : 'Aktualisieren läuft … Du kannst die Seite schließen; es läuft weiter.') : 'Ausgabe des letzten Laufs'),
       el('pre', { class: 'bk-log up-log', tabindex: '0', 'aria-label': 'Ausgabe', 'aria-live': j.laeuft ? 'polite' : null }, j.zeilen.join('\n'))] : [];
@@ -8639,12 +8661,14 @@ window.hostdeckLeitstand = function (core) {
     '/api/server/update-alle': 'Die Nebenserver spielen nacheinander die Version dieses Servers ein; jeder prüft die Signatur selbst.',
     '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
     '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
+    '/api/befehl/setzen': 'Der eigene Befehl läuft beim Aktualisieren statt Compose, mit den Rechten, die die Vorschau gezeigt hat. Dafür verlangt HostDeck dein Passwort frisch, nicht älter als eine Minute; Protokoll und Mitteilung halten die Änderung fest.',
+    '/api/befehl/entfernen': 'Danach aktualisiert HostDeck das Projekt wieder mit Compose; Protokoll und Mitteilung halten das fest.',
   };
-  // Schritte, für die HostDeck eine frische Eingabe verlangt (gilt nicht fünf Minuten).
-  const CONFIRM_FRESH = ['/api/backup/passwort'];
   // Bestätigen mit dem Passwort vor Schritten, die etwas ändern. Gilt fünf
-  // Minuten; mit Link Angemeldete fragt der Dienst gar nicht erst.
-  function confirmStep(path) {
+  // Minuten; mit Link Angemeldete fragt der Dienst gar nicht erst. fresh: Der
+  // Dienst verlangt für diesen Schritt eine eben erst gemachte Eingabe (Antwort
+  // mit „frisch“); sie gilt dann nur für diesen Schritt.
+  function confirmStep(path, fresh) {
     path = String(path || '').split('?')[0];
     if (gate.confirming) return gate.confirming;
     gate.confirming = new Promise(resolve => {
@@ -8655,7 +8679,7 @@ window.hostdeckLeitstand = function (core) {
         s.stop();
         gate.confirming = null;
         close();
-        if (ok) core.announce('Bestätigt, gilt fünf Minuten');
+        if (ok) core.announce(fresh ? 'Bestätigt' : 'Bestätigt, gilt fünf Minuten');
         if (!ok && d && d.anmelden) { signIn().then(() => resolve(false)); return; }
         resolve(ok);
       };
@@ -8663,7 +8687,7 @@ window.hostdeckLeitstand = function (core) {
       const box = el('div', { class: 'gt-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gt-cf-h', 'aria-describedby': 'gt-cf-d' },
         el('p', { class: 'ls-eyb' }, ic('lock', 16), el('span', {}, 'Bestätigen')),
         el('h2', { id: 'gt-cf-h' }, 'Mit Passwort bestätigen'),
-        el('p', { id: 'gt-cf-d', class: 'gt-lead' }, (CONFIRM_WHAT[path] || 'Dieser Schritt ändert etwas auf dem Server.') + (CONFIRM_FRESH.includes(path) ? '' : ' Gib dazu dein Leitstand-Passwort ein; die Bestätigung gilt dann fünf Minuten.')),
+        el('p', { id: 'gt-cf-d', class: 'gt-lead' }, (CONFIRM_WHAT[path] || 'Dieser Schritt ändert etwas auf dem Server.') + (fresh ? '' : ' Gib dazu dein Leitstand-Passwort ein; die Bestätigung gilt dann fünf Minuten.')),
         el('form', { class: 'gt-form', novalidate: true, onsubmit: e => { e.preventDefault(); s.submit(); } }, userField(), f.wrap,
           el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, 'Abbrechen'), btn)));
       close = modal(box, () => finish(false));

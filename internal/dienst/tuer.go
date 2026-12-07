@@ -298,7 +298,8 @@ func (d *Dienst) guard(level int, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if level >= confirm && !d.Sessions.Confirmed(info) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Bitte bestätige diesen Schritt mit deinem Leitstand-Passwort.", "bestaetigen": true})
+			// frisch: Der Leitstand sagt dann nicht „gilt fünf Minuten“.
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Bitte bestätige diesen Schritt mit deinem Leitstand-Passwort.", "bestaetigen": true, "frisch": level >= fresh})
 			return
 		}
 		if level >= fresh && !d.freshlyConfirmed(info) {

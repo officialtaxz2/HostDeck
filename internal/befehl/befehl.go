@@ -5,8 +5,8 @@
 // Ein Befehl läuft als root oder als Besitzer des Projektordners. Darum
 // liegt er nicht im Projektordner, wo ein Container oder ein „git pull“ ihn
 // ändern könnte, sondern in einer Datei von HostDeck, die nur root lesen und
-// schreiben darf. Setzen geht nur am Server (sudo hostdeck befehl); der
-// Leitstand zeigt ihn nur an und löst ihn aus.
+// schreiben darf. Setzen geht am Server (sudo hostdeck befehl) oder im
+// Leitstand mit frisch eingegebenem Passwort, beides über den Dienst.
 package befehl
 
 import (
@@ -164,16 +164,23 @@ func CheckCommand(s string) error {
 	return nil
 }
 
+// DirError ist ein Fehler an der Angabe des Ordners; der Leitstand
+// markiert dann dieses Feld.
+type DirError struct{ Err error }
+
+func (e *DirError) Error() string { return e.Err.Error() }
+func (e *DirError) Unwrap() error { return e.Err }
+
 // CheckDir prüft die Angabe des Ordners (ohne Dateisystem).
 func CheckDir(s string) error {
 	if s == "" {
 		return nil
 	}
 	if !filepath.IsAbs(s) || filepath.Clean(s) != s || strings.Contains(s, "..") {
-		return fmt.Errorf("Ordner %q muss ein absoluter Pfad ohne .. sein", s)
+		return &DirError{fmt.Errorf("Ordner %q muss ein absoluter Pfad ohne .. sein", s)}
 	}
 	if err := CheckCommand(s); err != nil {
-		return fmt.Errorf("Ordner: %v", err)
+		return &DirError{fmt.Errorf("Ordner: %v", err)}
 	}
 	return nil
 }

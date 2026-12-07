@@ -80,9 +80,10 @@ Systemordner (`/etc`, `/usr`, `/var/lib/docker`, `/var/lib/hostdeck` und andere)
 
 **Eigene Befehle beim Aktualisieren.** Einen Befehl, der beim Aktualisieren eines Projekts statt
 Compose läuft, setzt root am Server (`sudo hostdeck befehl`, über den Socket des Dienstes) oder wer im
-Leitstand angemeldet ist, dann nur mit frisch eingegebenem Passwort (auch über den Hauptserver für einen
-Nebenserver). Jedes Setzen, Ändern und Entfernen steht im Protokoll und geht als Mitteilung hinaus, mit
-Ort und Adresse. Die Datei liegt nur für root lesbar in `/var/lib/hostdeck/befehle/`; HostDeck liest sie
+Leitstand angemeldet ist, dann nur mit frisch eingegebenem Passwort (nicht älter als eine Minute; am
+Notausgang genügt der Link; auch über den Hauptserver für einen Nebenserver). Jedes Setzen, Ändern und
+Entfernen steht im Protokoll und geht als eigene Mitteilung hinaus, mit Ort und Adresse; eine spätere
+ersetzt keine frühere. Die Datei liegt nur für root lesbar in `/var/lib/hostdeck/befehle/`; HostDeck liest sie
 nur, wenn sie root gehört und für niemanden sonst beschreibbar ist. Ausgelöst wird ein Befehl nur mit
 Vorschau und Passwort, gebunden an den Stand der Vorschau (Prüfsumme der Datei und Git-Commit). Der
 Befehl läuft als Besitzer seines Ordners mit dessen Gruppen, nie als root (außer der Ordner gehört root),
@@ -90,7 +91,8 @@ ohne Eingabe, mit knapper Umgebung ohne Zugangsdaten von HostDeck und mit Zeitli
 ganze Prozessgruppe. Getragenes Restrisiko: Wer in den Projektordner schreiben kann, bestimmt mit, was
 der Befehl tut. Dateien, die er aufruft, müssen deshalb in Git liegen und unverändert sein; kann HostDeck
 das nicht prüfen (Git-Ordner abgelehnt, Git nicht lesbar), startet er nicht. Nur für einen Ordner ganz
-ohne Git kann root beim Setzen ausdrücklich erlauben, dass er trotzdem läuft (`--ohne-git`). Was diese
+ohne Git lässt sich beim Setzen ausdrücklich erlauben, dass er trotzdem läuft (`--ohne-git`, im Leitstand
+„Auch ausführen, wenn …“). Was diese
 Dateien ihrerseits aufrufen, prüft HostDeck nicht; ist der Besitzer in der Gruppe `docker`, hat der Befehl so viel
 Macht wie root. Wer das Leitstand-Passwort hat, kann deshalb Befehle mit diesen Rechten ausführen;
 das ist bewusst so entschieden, und die Mitteilung bei jeder Änderung macht es sichtbar. Beim Verschieben und Zurückspielen kommt der Befehl mit und gilt sofort (wie die

@@ -328,7 +328,7 @@
       return call(path, body, bg, true, srv);
     }
     if (r.status === 403 && data.bestaetigen) {
-      if (!(await LS.confirmStep(path))) return { ok: false, status: 403, data: { error: 'Nicht bestätigt.', abgebrochen: true } };
+      if (!(await LS.confirmStep(path, !!data.frisch))) return { ok: false, status: 403, data: { error: 'Nicht bestätigt.', abgebrochen: true } };
       return call(path, body, bg, true, srv);
     }
     return res;
@@ -2302,7 +2302,7 @@
       return;
     }
     if (e.key !== 'Tab') return;
-    const f = [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex="0"]')].filter(x => x.offsetParent !== null);
+    const f = [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]')].filter(x => x.offsetParent !== null);
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) { e.preventDefault(); last.focus(); }

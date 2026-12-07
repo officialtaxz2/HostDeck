@@ -150,9 +150,11 @@ dieser Befehl statt Compose.
 
 **Im Leitstand:** Auf der Seite des Projekts in der Karte **Version** auf **Eigener Befehl …** (oder bei
 einem schon gesetzten Befehl auf **Ändern …**). Dort trägst du Befehl, Ordner (leer: der
-Compose-Ordner) und Zeitlimit ein; **Prüfen** zeigt, als wer und wo er laufen wird. **Speichern** fragt
-dein Leitstand-Passwort, auch wenn du es eben schon eingegeben hast: Der Befehl läuft mit den Rechten
-des Projektordners. **Entfernen …** stellt das Projekt wieder auf Compose.
+Compose-Ordner) und Zeitlimit ein; **Prüfen** zeigt, als wer und wo er laufen wird, und warnt, wenn
+das root ist oder der Benutzer Docker benutzen darf. **Speichern** verlangt dein Leitstand-Passwort
+frisch (nicht älter als eine Minute; am Notausgang genügt der Link), denn der Befehl läuft mit den
+Rechten des Projektordners. Jede Änderung steht im Protokoll und kommt als eigene Mitteilung.
+**Entfernen …** stellt das Projekt wieder auf Compose.
 
 **Am Server** geht dasselbe mit:
 

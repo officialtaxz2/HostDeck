@@ -6,9 +6,14 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
 - **Eigener Befehl im Leitstand:** Den eigenen Befehl beim Aktualisieren legst du jetzt auch im Leitstand
   fest, änderst oder entfernst ihn: auf der Seite des Projekts in der Karte **Version** unter
-  **Eigener Befehl …** bzw. **Ändern …**. **Prüfen** zeigt vorher, als wer und wo er läuft; Speichern
-  fragt das Leitstand-Passwort frisch ab. Jede Änderung, auch am Server mit `sudo hostdeck befehl`, steht
-  im Protokoll und geht als Mitteilung hinaus.
+  **Eigener Befehl …** bzw. **Ändern …**, auch bevor HostDeck für das Projekt nachgesehen hat. **Prüfen**
+  zeigt vorher, als wer und wo er läuft, und warnt bei root oder Zugriff auf Docker; Speichern fragt das
+  Leitstand-Passwort frisch ab. Jede Änderung, auch am Server mit `sudo hostdeck befehl`, steht im
+  Protokoll und geht als eigene Mitteilung hinaus; eine spätere ersetzt keine frühere. Ein unveränderter
+  Befehl wird nicht neu gespeichert.
+- Die Passwortabfrage vor Schritten, die eine frische Eingabe verlangen, sagt nicht mehr „gilt fünf
+  Minuten“. Die Fokusfalle in Dialogen schließt jetzt auch mehrzeilige Textfelder ein. Warnhinweise in
+  Vorschauen und Karten erscheinen wieder gelb statt blau wie ein Hinweis.
 
 ## 1.7.0
 

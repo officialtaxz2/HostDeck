@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
@@ -30,11 +31,19 @@ type CommandRequest struct {
 
 // CommandReply ist die Antwort auf das Setzen.
 type CommandReply struct {
-	File  *befehl.Datei `json:"datei"`
-	Sum   string        `json:"pruefsumme"`
-	Notes []string      `json:"hinweise"`
+	File *befehl.Datei `json:"datei"`
+	Sum  string        `json:"pruefsumme"`
+	// RunAs: wo und als wer er läuft; nil, wenn der Dienst nicht prüft.
+	RunAs *aktualisieren.RunAs `json:"laeuft,omitempty"`
+	// Warnings braucht Vorsicht (Rechte, Start verhindert); Notes ist zur
+	// Kenntnis.
+	Warnings []string `json:"warnungen"`
+	Notes    []string `json:"hinweise"`
 	// Before ist der Befehl, der vorher galt; nil: keiner.
 	Before *befehl.Datei `json:"vorher,omitempty"`
+	// Unchanged: So ist er schon gesetzt; Setzen ändert nichts und meldet
+	// nichts.
+	Unchanged bool `json:"unveraendert,omitempty"`
 }
 
 // CommandRemoved ist die Antwort auf das Entfernen.
@@ -44,8 +53,12 @@ type CommandRemoved struct {
 
 // commandChecker prüft einen Befehl gegen das Projekt (Updater).
 type commandChecker interface {
-	CheckFile(ctx context.Context, d *befehl.Datei) ([]string, error)
+	CheckFile(ctx context.Context, d *befehl.Datei) (aktualisieren.FileCheck, error)
 }
+
+// Der Updater prüft; ändert sich seine Signatur, fällt es hier auf und
+// nicht erst still beim Setzen.
+var _ commandChecker = (*aktualisieren.Updater)(nil)
 
 func (d *Dienst) handleCommands(w http.ResponseWriter, r *http.Request) {
 	list, err := d.Befehle.List()
@@ -130,24 +143,27 @@ func (s commandSource) where() string {
 func (d *Dienst) setCommand(w http.ResponseWriter, r *http.Request, req CommandRequest, src commandSource, dryRun bool) {
 	f, err := befehl.New(req.Project, req.Command, req.Dir, req.Timeout, d.now())
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: err.Error()})
+		writeJSON(w, http.StatusUnprocessableEntity, commandError(err))
 		return
 	}
 	f.Aktualisieren.OhneGit = req.WithoutGit
 	if src.web {
 		f.Herkunft.Von = befehl.ImLeitstand
 	}
-	var notes []string
+	var fc aktualisieren.FileCheck
+	var runAs *aktualisieren.RunAs
 	if c, ok := d.Updates.(commandChecker); ok && c != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		notes, err = c.CheckFile(ctx, f)
+		fc, err = c.CheckFile(ctx, f)
 		cancel()
 		if err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, apiError{Error: err.Error()})
+			writeJSON(w, http.StatusUnprocessableEntity, commandError(err))
 			return
 		}
+		runAs = &fc.RunAs
 	}
-	before, _, err := d.Befehle.Get(req.Project)
+	notes, warnings := fc.Notes, fc.Warnings
+	before, beforeSum, err := d.Befehle.Get(req.Project)
 	if err != nil && !errors.Is(err, befehl.ErrNone) {
 		// Eine kaputte Datei wird ersetzt; das Protokoll sagt es.
 		notes = append(notes, "Die bisherige Befehlsdatei war nicht lesbar ("+err.Error()+") und wird ersetzt.")
@@ -155,8 +171,16 @@ func (d *Dienst) setCommand(w http.ResponseWriter, r *http.Request, req CommandR
 	if notes == nil {
 		notes = []string{}
 	}
-	if dryRun {
-		writeJSON(w, http.StatusOK, CommandReply{File: f, Notes: notes, Before: before})
+	if warnings == nil {
+		warnings = []string{}
+	}
+	same := before != nil && before.Aktualisieren == f.Aktualisieren && before.Herkunft.Art == f.Herkunft.Art && before.Herkunft.Von == f.Herkunft.Von
+	if dryRun || same {
+		rep := CommandReply{File: f, RunAs: runAs, Warnings: warnings, Notes: notes, Before: before, Unchanged: same}
+		if same && !dryRun {
+			rep.File, rep.Sum = before, beforeSum
+		}
+		writeJSON(w, http.StatusOK, rep)
 		return
 	}
 	sum, err := d.Befehle.Put(f)
@@ -174,7 +198,7 @@ func (d *Dienst) setCommand(w http.ResponseWriter, r *http.Request, req CommandR
 	d.logf("Eigener Befehl für %s %s (%s)", f.Projekt, what, src.where())
 	msg := "Beim Aktualisieren von " + f.Projekt + " läuft jetzt statt Compose:\n" + clipLong(f.Aktualisieren.Befehl)
 	d.commandNotice(f.Projekt, "eigener Befehl "+what, msg, src)
-	writeJSON(w, http.StatusOK, CommandReply{File: f, Sum: sum, Notes: notes, Before: before})
+	writeJSON(w, http.StatusOK, CommandReply{File: f, Sum: sum, RunAs: runAs, Warnings: warnings, Notes: notes, Before: before})
 }
 
 func (d *Dienst) removeCommand(w http.ResponseWriter, req CommandRequest, src commandSource) {
@@ -203,16 +227,33 @@ func (d *Dienst) removeCommand(w http.ResponseWriter, req CommandRequest, src co
 	writeJSON(w, http.StatusOK, CommandRemoved{Removed: removed})
 }
 
+// fieldError ist ein Fehler mit dem Feld, an dem er liegt (Leitstand).
+type fieldError struct {
+	Error string `json:"error"`
+	Field string `json:"feld,omitempty"`
+}
+
+func commandError(err error) fieldError {
+	var de *befehl.DirError
+	if errors.As(err, &de) {
+		return fieldError{Error: err.Error(), Field: "ordner"}
+	}
+	return fieldError{Error: err.Error()}
+}
+
 // commandNotice: Jede Änderung an einem eigenen Befehl geht als Mitteilung
 // hinaus, mit Ort und Adresse: Ein Befehl läuft mit den Rechten des
-// Projektordners, oft mit Zugriff auf Docker.
+// Projektordners, oft mit Zugriff auf Docker. Ohne Tag: Eine Mitteilung mit
+// Tag ersetzt die vorige zum selben Anlass (Ausgang, Web Push, Handy). Wer
+// einen Befehl setzt und gleich wieder zurücksetzt, ließe so nur die letzte
+// stehen; jede Änderung soll aber sichtbar bleiben.
 func (d *Dienst) commandNotice(project, title, msg string, src commandSource) {
 	who := src.where()
 	if src.web && src.addr != "" {
 		who += " von " + src.addr
 	}
 	msg += "\nGeändert " + who + ". Ansehen im Leitstand unter Projekte › " + project + " › Version oder am Server: sudo hostdeck befehl " + project
-	d.sendNotice(melden.Message{Title: project + ": " + title, Text: msg, Priority: 3, Tags: []string{"wrench"}, Tag: "befehl-" + project})
+	d.sendNotice(melden.Message{Title: project + ": " + title, Text: msg, Priority: 3, Tags: []string{"wrench"}})
 }
 
 // commandDetails sind die Einzelheiten im Protokoll: der ganze Wortlaut,
@@ -279,7 +320,7 @@ func (d *Dienst) noteArrivedCommands(projects []string, fromBackup bool) {
 			msg += ":\n" + clipLong(wording)
 		}
 		msg += "\nAnsehen, ändern oder entfernen im Leitstand unter Projekte › " + p + " › Version oder am Server: sudo hostdeck befehl " + p
-		d.sendNotice(melden.Message{Title: p + ": eigener Befehl mitgebracht", Text: msg, Priority: 3, Tags: []string{"wrench"}, Tag: "befehl-" + p})
+		d.sendNotice(melden.Message{Title: p + ": eigener Befehl mitgebracht", Text: msg, Priority: 3, Tags: []string{"wrench"}}) // ohne Tag wie commandNotice
 	}
 }
 

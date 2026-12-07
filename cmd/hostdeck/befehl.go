@@ -81,12 +81,24 @@ func befehlRun(ctx context.Context, args []string, stdout, stderr io.Writer, roo
 		if err != nil {
 			return fail(err)
 		}
-		if rep.Before != nil {
+		if rep.Unchanged {
+			fmt.Fprintf(stdout, "Eigener Befehl für %s ist schon so gesetzt; nichts geändert.\n\n", project)
+		} else if rep.Before != nil {
 			fmt.Fprintf(stdout, "Eigener Befehl für %s geändert. Vorher: %s\n\n", project, rep.Before.Aktualisieren.Befehl)
 		} else {
 			fmt.Fprintf(stdout, "Eigener Befehl für %s gesetzt.\n\n", project)
 		}
 		showCommand(stdout, befehl.Entry{Name: project, Datei: rep.File, Sum: rep.Sum})
+		if a := rep.RunAs; a != nil {
+			docker := "ohne Zugriff auf Docker"
+			if a.Docker {
+				docker = "mit Zugriff auf Docker"
+			}
+			fmt.Fprintf(stdout, "Läuft in %s als %s, %s, höchstens %s.\n", a.Dir, a.User, docker, a.Timeout)
+		}
+		for _, w := range rep.Warnings {
+			fmt.Fprintln(stdout, "Achtung:", w)
+		}
 		for _, n := range rep.Notes {
 			fmt.Fprintln(stdout, "Hinweis:", n)
 		}
