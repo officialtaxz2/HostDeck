@@ -281,8 +281,12 @@ func TestSourceCheckCaddyUngeordnet(t *testing.T) {
 			t.Fatal(err)
 		}
 		why, ok := src.Sites["neko.example.org"]
-		if !ok || c.bad != strings.Contains(why, "noch nicht geordnet") || !c.bad && why != "" {
-			t.Fatalf("%s: %q %v", name, why, ok)
+		if !ok || why != "" {
+			t.Fatalf("%s: Seite %q %v", name, why, ok)
+		}
+		said := strings.Join(src.Problems, "\n")
+		if c.bad != (len(src.Problems) == 1 && strings.Contains(said, "noch nicht geordnet") && strings.Contains(said, "neko.example.org")) {
+			t.Fatalf("%s: Probleme %q", name, src.Problems)
 		}
 	}
 }
