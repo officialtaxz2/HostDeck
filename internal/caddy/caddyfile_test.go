@@ -176,3 +176,33 @@ func TestGleicheKonfigurationMitLogs(t *testing.T) {
 		t.Error("vertauschte Logs nicht erkannt")
 	}
 }
+
+// Ein Caddyfile ohne Seiten (nur import sites/*.caddy, der Ordner noch leer)
+// ergibt bei caddy adapt {} und danach eine Warnung: leere Konfiguration,
+// keine Hosts. Nur Log-Zeilen sind keine Konfiguration.
+func TestAdaptOhneSeiten(t *testing.T) {
+	out := []byte("{}\n" + `{"level":"warn","ts":1796659764.2,"msg":"No files matching import glob pattern","pattern":"sites/*.caddy"}` + "\n")
+	raw, err := configJSON(out)
+	if err != nil || string(raw) != "{}" {
+		t.Fatalf("configJSON: %q %v", raw, err)
+	}
+	hosts, err := HostsFromJSON(out)
+	if err != nil || len(hosts) != 0 {
+		t.Fatalf("Hosts: %v %v", hosts, err)
+	}
+	if same, _, err := SameConfig(raw, []byte("{}")); err != nil || !same {
+		t.Fatalf("SameConfig: %v %v", same, err)
+	}
+	logs := []byte(`{"level":"warn","msg":"x"}` + "\n" + `{"level":"info","msg":"y"}` + "\n")
+	if _, err := configJSON(logs); err == nil {
+		t.Fatal("nur Log-Zeilen als Konfiguration genommen")
+	}
+	if _, err := HostsFromJSON(logs); err == nil {
+		t.Fatal("Hosts aus Log-Zeilen")
+	}
+	// Mit Seiten zählt das Objekt mit apps, auch nach einem leeren.
+	withApps := []byte(`{"level":"info","msg":"z"}` + "\n" + `{"apps":{"http":{"servers":{"srv0":{"routes":[{"match":[{"host":["a.example"]}]}]}}}}}`)
+	if hosts, err := HostsFromJSON(withApps); err != nil || len(hosts) != 1 || hosts[0] != "a.example" {
+		t.Fatalf("mit Seiten: %v %v", hosts, err)
+	}
+}

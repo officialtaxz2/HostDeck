@@ -310,12 +310,24 @@ bleiben aus. Scheitert das Skript von get.docker.com, nimmt HostDeck die Paketqu
 die es angelegt hatte, damit `apt update` weiter geht.
 Ohne Docker mit Compose lassen sich keine Projekte auf den Server verschieben.
 
+**Caddy einrichten:** Läuft auf einem Server kein Caddy als Dienst, zeigt seine Seite **Domains** den
+Knopf **Caddy einrichten** (für einen Nebenserver erst den Server oben wählen). Nach einer Vorschau und dem
+Leitstand-Passwort installiert HostDeck Caddy aus der offiziellen Paketquelle von Caddy (der Schlüssel
+der Quelle wird am Fingerabdruck geprüft), gibt dem Caddyfile die geordnete Form (`import sites/*.caddy`,
+eine Datei je Domain) und startet den Dienst, auch für jeden Neustart. Ersetzt wird nur die
+Begrüßungsseite, die das Paket mitbringt; ein Caddyfile mit eigenen Einträgen bleibt, wie es ist, und
+lässt sich auf derselben Seite ordnen. Ist Caddy installiert, aber aus, prüft HostDeck seine
+Konfiguration und startet es. Lauscht auf Port 80 oder 443 schon etwas anderes (etwa nginx oder
+Traefik), richtet HostDeck Caddy nicht ein, damit die Seiten dort weiterlaufen. Ohne Caddy ziehen keine
+Domains mit Projekten auf den Server; die Vorschau beim Verschieben sagt das vorher.
+
 **Projekte verschieben:** Jedes Compose-Projekt lässt sich von einem Server auf einen anderen
 verschieben, nur wenn du es anstößt: unter **Projekte** im Menü „…“ einer Zeile mit **Auf anderen Server
 verschieben …**, für mehrere auf einmal über die Auswahl (**Verschieben …**) oder in der Übersicht, indem
 du ein Projekt auf die Spalte eines anderen Servers ziehst. Zuerst kommt immer die Vorschau. Sie prüft
 Platz (Daten und für die Dauer des Umzugs ihre Kopie), Arbeitsspeicher, Prozessorart, Docker, freie
-Ports, Namen von Ordnern, Volumes und Containern auf dem Ziel und Caddy für die Domains. Sie nennt
+Ports, Namen von Ordnern, Volumes und Containern auf dem Ziel und Caddy für die Domains (die Domains
+erfasst sie dafür auf der Quelle frisch). Sie nennt
 Projekte, die mit den gewählten zusammenhängen (gemeinsames Netz, Volume oder Ordner) und bietet an,
 sie mitzunehmen. Sie schätzt die Pause, zeigt für jede Domain, wohin der DNS-Eintrag zeigt und wie lange
 er gilt (TTL; am besten am Tag vorher auf 300 Sekunden stellen), und sagt, was sich nach außen ändert:
@@ -372,7 +384,10 @@ HostDeck es gleich mit ein: Einen gestoppten Docker-Dienst startet es, fehlt nur
 nur dieses Plugin nach, sonst installiert es Docker samt Compose mit dem offiziellen Skript von
 get.docker.com (ein bis drei Minuten, braucht Internet). Auf Debian testing oder unstable (etwa
 „forky/sid“) nimmt es Debians eigene Pakete `docker.io` und `docker-compose`, weil Docker für diese
-Fassungen keine Pakete anbietet. Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
+Fassungen keine Pakete anbietet. Ebenso richtet es Caddy ein, wenn es fehlt (wie bei **Caddy
+einrichten**, also nicht, wenn Port 80 oder 443 schon belegt ist); ein schon laufendes Caddy bleibt, wie es
+ist. Klappt eins davon nicht, ist der Server trotzdem gekoppelt, und die Ausgabe sagt, wo du es nachholst.
+Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
 Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;

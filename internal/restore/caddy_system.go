@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -66,20 +67,54 @@ func (s *SystemCaddy) Install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(s.path(CaddyKeyring), key, 0o644); err != nil {
+	// Was dieser Lauf neu anlegt, nimmt er wieder heraus, wenn apt scheitert:
+	// Eine kaputte Quelle ließe sonst jedes weitere apt update scheitern.
+	var created []string
+	undo := func(err error) error {
+		var left []string
+		for _, p := range created {
+			if rerr := os.Remove(p); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+				left = append(left, p)
+			}
+		}
+		switch {
+		case len(left) > 0:
+			return fmt.Errorf("%v; bitte von Hand entfernen: %s", err, strings.Join(left, ", "))
+		case len(created) > 0:
+			return fmt.Errorf("%v; die Paketquelle von Caddy hat HostDeck wieder herausgenommen", err)
+		}
 		return err
 	}
-	if err := os.WriteFile(s.path(CaddySourceList), []byte(caddySource), 0o644); err != nil {
-		return err
+	for _, f := range []struct {
+		path string
+		data []byte
+	}{{s.path(CaddyKeyring), key}, {s.path(CaddySourceList), []byte(caddySource)}} {
+		_, statErr := os.Lstat(f.path)
+		if err := writeReadable(f.path, f.data); err != nil {
+			return undo(err)
+		}
+		if errors.Is(statErr, fs.ErrNotExist) {
+			created = append(created, f.path)
+		}
 	}
 	env := []string{"DEBIAN_FRONTEND=noninteractive"}
 	if out, err := s.run(ctx, env, "apt-get", "update"); err != nil {
-		return fmt.Errorf("apt-get update: %s", lastLines(out, err))
+		return undo(fmt.Errorf("apt-get update: %s", lastLines(out, err)))
 	}
 	if out, err := s.run(ctx, env, "apt-get", "install", "-y", "-o", "Dpkg::Options::=--force-confold", "caddy"); err != nil {
-		return fmt.Errorf("apt-get install caddy: %s", lastLines(out, err))
+		return undo(fmt.Errorf("apt-get install caddy: %s", lastLines(out, err)))
 	}
 	return nil
+}
+
+// writeReadable schreibt eine Datei, die jeder lesen kann (0644), auch unter
+// der UMask 0077 des Dienstes und auch, wenn sie vorher enger lag: apt prüft
+// die Signatur der Quelle ohne Root-Rechte (Benutzer _apt).
+func writeReadable(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o644)
 }
 
 // fetchKey lädt den Schlüssel der Paketquelle und prüft seinen
