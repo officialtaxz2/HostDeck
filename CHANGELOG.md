@@ -2,13 +2,24 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
-## 1.5.1
+## 1.6.0
 
+- **Updates für alle Server synchron:** Spielst du auf dem Hauptserver ein Update über den Leitstand ein,
+  bringt er danach jeden Nebenserver gleicher Bauart von selbst auf dieselbe Version, einen nach dem
+  anderen, sobald die neue Version bei ihm läuft. Jeder Nebenserver prüft die Signatur selbst und hat
+  seinen eigenen Rückweg. Die Vorschau beim Hochladen nennt, wer folgt. Ist ein Server gerade
+  beschäftigt oder nicht erreichbar, holt der Hauptserver es später nach. Unter **Einstellungen ›
+  Updates** zeigt „Version je Server“ den Stand; hat ein Nebenserver das Update nicht übernommen, holt
+  **Alle auf Version X bringen** es nach. Ein Server anderer Bauart braucht weiter seine eigene Datei;
+  HostDeck sagt das einmal und zeigt es unter „Braucht dich“. Erfolg und Fehlschlag stehen im Protokoll
+  und unter den Ereignissen, ein Fehlschlag geht auch als Mitteilung hinaus.
 - **Behoben:** Stand auf dem Server, von dem ein Projekt kommt, noch eine andere Domain im Caddyfile
   (Caddy nicht geordnet), sah die Vorschau beim Verschieben das nicht, solange die Domain des Projekts
   selbst schon eine eigene Datei hatte. Der Umzug kopierte und startete dann alles und brach erst beim
   Weiterleiten auf dem alten Server ab („Caddy ist hier noch nicht geordnet“) und nahm alles zurück. Die
   Vorschau nennt das jetzt vorher und zeigt, wo man Caddy ordnet.
+- **Behoben:** In der Übersicht stand bei einem Nebenserver, der gerade nicht antwortet, „Stand [object
+  HTMLTimeElement]“ statt der Zeit seiner letzten Werte (auch auf der Seite Speicherplatz).
 
 ## 1.5.0
 
