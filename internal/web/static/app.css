@@ -2894,6 +2894,7 @@ body.ax .hd.in-page { margin: 0 0 18px; top: var(--side-m); }
 .vb-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .vb-vers li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .vb-vers .sub { color: var(--mut2); font-size: 13px; }
+.vb-vers .ls-st, .vb-fol .ls-st { white-space: normal; }
 
 /* Projekt verschieben (Etappe 3) */
 .sh-dlg { width: min(600px, calc(100vw - 32px)); }

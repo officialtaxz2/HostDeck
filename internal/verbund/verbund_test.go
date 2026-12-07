@@ -623,8 +623,13 @@ func TestVerbundNeuVerbindenNachUpdate(t *testing.T) {
 	r.ssh.g.Stale = func() bool { return stale.CompareAndSwap(true, false) }
 	logs := make(chan string, 8)
 	r.v.Log = func(format string, args ...any) { logs <- fmt.Sprintf(format, args...) }
+	conns := make(chan bool, 8)
+	r.v.Connected = func(_ context.Context, _ string, renewed bool) { conns <- renewed }
 	r.run(t)
 	r.wait(t, StateUp)
+	if renewed := <-conns; renewed {
+		t.Fatal("erste Verbindung als erneuert gemeldet")
+	}
 	stale.Store(true)
 	r.v.Recheck("power")
 	deadline := time.Now().Add(3 * time.Second)
@@ -640,7 +645,17 @@ func TestVerbundNeuVerbindenNachUpdate(t *testing.T) {
 		}
 		if renewed && !stale.Load() {
 			if st, _ := r.v.Get("power"); st.State == StateUp && st.Hello != nil {
-				return
+				// Der Haken für neue Verbindungen erfährt, dass HostDeck dort
+				// erneuert wurde (Nachziehen erkennt so einen Rückweg).
+				select {
+				case again := <-conns:
+					if !again {
+						t.Fatal("Verbindung nach dem Erneuern nicht als erneuert gemeldet")
+					}
+					return
+				case <-time.After(time.Second):
+					t.Fatal("Haken lief nach dem Erneuern nicht")
+				}
 			}
 		}
 		time.Sleep(10 * time.Millisecond)

@@ -450,11 +450,18 @@ Mitteilungen gibt der Hauptserver an alle weiter. Kopplung, Ausfall (nach fünf 
 Entkoppeln und Updates stehen im Protokoll und gehen als Mitteilung hinaus; auf dem Nebenserver steht
 jeder Auftrag mit dem Namen des Hauptservers im Protokoll.
 
-**Updates:** Spielst du auf dem Hauptserver ein Update ein, hebt er die Datei auf. Unter **Server ›
-Name** bringt **Update auf …** sie auf einen Nebenserver gleicher Bauart; der prüft die Signatur
-selbst und hat denselben Rückweg wie jedes Update. Für einen Nebenserver anderer Bauart lädst du dort
-die passende `.hdu`-Datei hoch. Passen die Versionen nicht zusammen, zeigt der Leitstand für diesen
-Server „Update nötig“; bis dahin gehen nur Update und Entkoppeln.
+**Updates:** Alle Server laufen mit derselben Version. Spielst du auf dem Hauptserver ein Update unter
+**Einstellungen › Updates** ein, hebt er die Datei auf. Sobald die neue Version bei ihm läuft, bringt
+er jeden Nebenserver gleicher Bauart von selbst auf dieselbe Version, einen nach dem anderen; die
+Vorschau beim Hochladen nennt sie. Jeder Nebenserver prüft die Signatur selbst und hat denselben
+Rückweg wie jedes Update. Ist er gerade beschäftigt (etwa mit einem Backup) oder nicht erreichbar, holt
+der Hauptserver es nach (nach 1, 5, 15, dann alle 30 Minuten, oder sobald er wieder antwortet). Von
+selbst bekommt jeder Server eine Version einmal: Übernimmt er sie nicht, steht das im Protokoll, unter
+„Braucht dich“ und als Mitteilung, und **Alle auf Version X bringen** unter „Version je Server“
+versucht es noch einmal. Einzeln geht es unter **Server › Name** mit **Update auf …**. Für einen
+Nebenserver anderer Bauart, und wenn du den Hauptserver von Hand (`hostdeck einrichten`) aktualisiert
+hast, lädst du dort die passende `.hdu`-Datei hoch. Passen die Versionen nicht zusammen, zeigt der Leitstand für diesen Server „Update nötig“; bis
+dahin gehen nur Update und Entkoppeln.
 
 **Entkoppeln:** unter **Server › Name** oder im Zeilenmenü. Das nimmt den Schlüssel vom Nebenserver;
 seine Projekte laufen weiter. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter

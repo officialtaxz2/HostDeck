@@ -706,6 +706,7 @@ type verbundServers struct {
 	mu     sync.Mutex
 	pushed map[string]string // Prüfsumme der zuletzt weitergegebenen Mitteilungen
 	notify *melden.Service
+	follow *follower // zieht Nebenserver auf die Version dieses Servers nach
 }
 
 func (s *verbundServers) now() time.Time {
@@ -1015,6 +1016,38 @@ func (s *verbundServers) Update(ctx context.Context, name string) (string, error
 	return name + " spielt Version " + version + " ein; die Signatur hat " + name + " selbst geprüft.", nil
 }
 
+// Follow: wie es mit dem Nachziehen der Nebenserver steht.
+func (s *verbundServers) Follow() map[string]dienst.UpdateFollow {
+	if s.follow == nil {
+		return nil
+	}
+	return s.follow.View()
+}
+
+// UpdateAll bringt alle Nebenserver, die es brauchen, auf diese Version.
+func (s *verbundServers) UpdateAll(ctx context.Context) (string, error) {
+	if s.follow == nil {
+		return "", errors.New("Nachziehen geht hier nicht.")
+	}
+	return s.follow.All(ctx)
+}
+
+// newFollower baut das Nachziehen für die Nebenserver dieses Servers.
+func (s *verbundServers) newFollower(note func(name, text, level string)) *follower {
+	return &follower{
+		Dir:     s.UpdateDir,
+		Version: version,
+		List:    s.V.List,
+		Kept: func(arch string) (update.Header, bool) {
+			_, h, ok := s.keptUpdate(arch)
+			return h, ok
+		},
+		Send: s.Update,
+		Note: note,
+		Log:  s.V.Log,
+	}
+}
+
 // keepUpdate hebt eine angenommene Update-Datei für die Nebenserver auf.
 // Der Dienst ruft receive mit einem Leser, der dabei mitschreibt.
 func keepUpdate(dir string, receive func(ctx context.Context, body io.Reader) (update.Header, error)) func(ctx context.Context, body io.Reader) (update.Header, error) {
@@ -1141,7 +1174,27 @@ func withVerbund(ctx context.Context, d *dienst.Dienst, data string, notify *mel
 			notify.Send(m)
 		}
 	}
-	v.Connected = func(ctx context.Context, name string) { s.pushNotify(ctx, name, true) }
+	s.follow = s.newFollower(func(name, text, level string) {
+		if d.Journal != nil {
+			_ = d.Journal.Add(protokoll.Entry{Kind: protokoll.Update, Text: text, Addr: "Server (Update)"})
+		}
+		if level == "" {
+			return
+		}
+		_ = d.Events.Add(ueberwachung.Happening{Kind: ueberwachung.HapUpdate, Level: level, Title: text, Link: "#/server/" + name})
+		if notify != nil && level != ueberwachung.LevelOK {
+			m := melden.Message{Title: text, Priority: 3, Tags: []string{"warning"}, Tag: "nachziehen-" + name}
+			if b := s.Base(); b != "" {
+				m.Click = b + "/#/server/" + name
+			}
+			notify.Send(m)
+		}
+	})
+	v.Connected = func(ctx context.Context, name string, renewed bool) {
+		s.pushNotify(ctx, name, true)
+		// Nicht in der Verbindung warten: Eine Update-Datei braucht eine Weile.
+		go s.follow.Check(ctx, name, renewed)
+	}
 	if notify != nil {
 		notify.Changed = func() {
 			cctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -1159,4 +1212,5 @@ func withVerbund(ctx context.Context, d *dienst.Dienst, data string, notify *mel
 		d.Update = keepUpdate(s.UpdateDir, d.Update)
 	}
 	go v.Run(ctx)
+	go s.follow.Run(ctx)
 }

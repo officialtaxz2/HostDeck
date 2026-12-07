@@ -78,8 +78,10 @@ type Verbund struct {
 	// Mitteilung). up: wieder erreichbar.
 	Event func(name, text string, up bool)
 	// Connected läuft nach jeder neuen Verbindung, etwa um die
-	// Mitteilungs-Einstellungen weiterzugeben.
-	Connected func(ctx context.Context, name string)
+	// Mitteilungs-Einstellungen weiterzugeben. renewed: Die Verbindung davor
+	// endete, weil HostDeck dort erneuert wurde (Programm ausgetauscht, etwa
+	// durch ein Update oder dessen Rückweg).
+	Connected func(ctx context.Context, name string, renewed bool)
 	Log       func(format string, args ...any)
 	Now       func() time.Time
 
@@ -100,6 +102,7 @@ type conn struct {
 	hello   *Hello
 	latency time.Duration
 	alarmed bool // Ausfall gemeldet
+	renewed bool // zuletzt getrennt, weil HostDeck dort erneuert wurde
 	wake    chan struct{}
 }
 
@@ -216,8 +219,12 @@ func (v *Verbund) keep(ctx context.Context, c *conn) {
 		}
 		fail = 0
 		v.back(c)
+		v.mu.Lock()
+		renewed := c.renewed
+		c.renewed = false
+		v.mu.Unlock()
 		if v.Connected != nil {
-			v.Connected(ctx, c.srv.Name)
+			v.Connected(ctx, c.srv.Name, renewed)
 		}
 		v.watch(ctx, c)
 	}
@@ -277,6 +284,9 @@ func (v *Verbund) watch(ctx context.Context, c *conn) {
 func (v *Verbund) lostOrRenew(c *conn, err error) {
 	if reconnect(err) {
 		v.drop(c)
+		v.mu.Lock()
+		c.renewed = true
+		v.mu.Unlock()
 		v.logf("%s: HostDeck dort erneuert, verbinde neu", c.srv.Name)
 		return
 	}
