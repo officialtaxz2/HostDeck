@@ -225,6 +225,15 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 	if len(hosts) > 0 {
 		res.Sites = map[string]string{}
 		data := caddyDataDir()
+		// Nach dem Umzug leitet Caddy hier die Domains weiter (Release,
+		// PutSite). Das geht nur in einem geordneten Caddy, auch wenn die
+		// Domain selbst schon eine eigene Datei hat; sonst bräche der Umzug
+		// erst nach Kopieren und Starten ab und nähme alles zurück.
+		unordered := s.Domains != nil && s.Domains.CaddyState(ctx) == "ungeordnet"
+		if unordered {
+			// Einmal für alle Domains, nicht je Domain derselbe Satz.
+			res.Problems = append(res.Problems, "Caddy auf dem Server, von dem die Projekte kommen, ist noch nicht geordnet (andere Domains stehen noch im Caddyfile). Nach dem Umzug leitet Caddy dort "+strings.Join(hosts, ", ")+" weiter, und das geht erst in einem geordneten Caddy. Wähle diesen Server, öffne Domains und ordne Caddy einmal (mit Vorschau, keine Domain geht verloren); dann klappt der Umzug.")
+		}
 		for _, h := range hosts {
 			why := ""
 			if s.Domains == nil {
@@ -235,7 +244,7 @@ func (s *projectShifter) SourceCheck(ctx context.Context, projects []string) (di
 				why = w
 			}
 			res.Sites[h] = why
-			if why == "" && len(certFiles(data, h)) == 0 {
+			if why == "" && !unordered && len(certFiles(data, h)) == 0 {
 				res.Notes = append(res.Notes, h+": Ein Zertifikat von Caddy fand HostDeck hier nicht. Drüben holt Caddy eins, sobald der DNS-Eintrag umgestellt ist; bis dahin geht die Weiterleitung für diese Domain nicht.")
 			}
 		}

@@ -327,7 +327,8 @@ verschieben …**, für mehrere auf einmal über die Auswahl (**Verschieben …*
 du ein Projekt auf die Spalte eines anderen Servers ziehst. Zuerst kommt immer die Vorschau. Sie prüft
 Platz (Daten und für die Dauer des Umzugs ihre Kopie), Arbeitsspeicher, Prozessorart, Docker, freie
 Ports, Namen von Ordnern, Volumes und Containern auf dem Ziel und Caddy für die Domains (die Domains
-erfasst sie dafür auf der Quelle frisch). Sie nennt
+erfasst sie dafür auf der Quelle frisch). Caddy muss auf beiden Servern geordnet sein, auf der Quelle
+für die Weiterleitung nach dem Umzug. Sie nennt
 Projekte, die mit den gewählten zusammenhängen (gemeinsames Netz, Volume oder Ordner) und bietet an,
 sie mitzunehmen. Sie schätzt die Pause, zeigt für jede Domain, wohin der DNS-Eintrag zeigt und wie lange
 er gilt (TTL; am besten am Tag vorher auf 300 Sekunden stellen), und sagt, was sich nach außen ändert:

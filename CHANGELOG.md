@@ -2,6 +2,14 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.5.1
+
+- **Behoben:** Stand auf dem Server, von dem ein Projekt kommt, noch eine andere Domain im Caddyfile
+  (Caddy nicht geordnet), sah die Vorschau beim Verschieben das nicht, solange die Domain des Projekts
+  selbst schon eine eigene Datei hatte. Der Umzug kopierte und startete dann alles und brach erst beim
+  Weiterleiten auf dem alten Server ab („Caddy ist hier noch nicht geordnet“) und nahm alles zurück. Die
+  Vorschau nennt das jetzt vorher und zeigt, wo man Caddy ordnet.
+
 ## 1.5.0
 
 - **Caddy kommt beim Koppeln mit:** Fehlt auf einem neuen Nebenserver Caddy, richtet HostDeck es beim
