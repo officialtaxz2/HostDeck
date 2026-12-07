@@ -3387,7 +3387,7 @@ window.hostdeckLeitstand = function (core) {
             : [el('p', {}, dm.cd && /läuft aber nicht/.test(dm.cd.fehlt || '') ? 'Caddy ist hier installiert, läuft aber nicht. HostDeck prüft seine Konfiguration und startet es als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'
               : 'HostDeck richtet Caddy ein: aus der offiziellen Paketquelle von Caddy, geordnet mit einer Datei je Domain und als Dienst, der auch nach einem Neustart läuft. Vorher zeigt es dir, was passiert.'),
             el('div', { class: 'op-btns' }, cdButton())],
-          el('p', { class: 'ls-mut' }, 'Laufen deine Seiten über nginx oder Traefik, richtet HostDeck Caddy nicht daneben ein. Die Container siehst du weiter unter Projekte; für den Umzug trägst du ihre Domains unter Umzug bei „Domains außerhalb von Caddy“ ein. ', el('a', { href: '#/umzug' }, 'Zum Umzug'))), { cls: 'c12' })];
+          el('p', { class: 'ls-mut' }, (dm.cd && dm.cd.belegt ? '' : 'Laufen deine Seiten über nginx oder Traefik, richtet HostDeck Caddy nicht daneben ein. ') + 'Die Container siehst du weiter unter Projekte; für den Umzug trägst du ihre Domains unter Umzug bei „Domains außerhalb von Caddy“ ein. ', el('a', { href: '#/umzug' }, 'Zum Umzug'))), { cls: 'c12' })];
     }
     const sites = r.seiten.filter(x => x.domains && x.domains.length);
     const live = sites.filter(x => x.art !== 'aus');
