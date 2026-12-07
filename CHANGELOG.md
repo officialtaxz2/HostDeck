@@ -2,6 +2,15 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.9.0
+
+- **Git-Zugang für Nebenserver:** Beim Koppeln gibt der Haken **Git-Zugang von root mitgeben** dem
+  neuen Server die SSH-Schlüssel von root samt config und known_hosts und `~/.gitconfig` mit, damit
+  git dort wie auf dem Hauptserver Code holt (etwa `git pull` von GitHub; vorher: „Host key verification
+  failed“). Für schon gekoppelte Server geht es unter **Server › Name › Git-Zugang geben …** mit
+  Vorschau von drüben. Vorhandene Dateien bleiben, `authorized_keys` geht nie mit; jede Übergabe steht
+  auf beiden Servern im Protokoll und geht als Mitteilung hinaus.
+
 ## 1.8.0
 
 - **Eigener Befehl im Leitstand:** Den eigenen Befehl beim Aktualisieren legst du jetzt auch im Leitstand

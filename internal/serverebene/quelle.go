@@ -633,3 +633,84 @@ func readIDs(file string) map[uint32]string {
 	}
 	return out
 }
+
+// ---------- Git-Zugang für einen Nebenserver ----------
+
+// GitAccessKey ist der Punkt „Git-Zugang von root“.
+const GitAccessKey = "zugang:git:/root"
+
+// GitAccess ist der Zugang von root zu Git-Gegenstellen: SSH-Schlüssel mit
+// config und known_hosts, dazu die Git-Einstellungen (.gitconfig). Den gibt
+// der Hauptserver beim Koppeln an einen Nebenserver weiter; ohne alles
+// davon: false.
+func (s Source) GitAccess() (Item, bool) {
+	ids := readIDs(s.path("/etc/passwd"))
+	gids := readIDs(s.path("/etc/group"))
+	it := Item{Key: GitAccessKey, Kind: KindAccess, Users: []string{"root"},
+		Detail: "Damit holt der Nebenserver wie dieser Server Code mit git, etwa von GitHub. Vorhandene Dateien bleiben; known_hosts bekommt nur fehlende Zeilen."}
+	const ssh = "/root/.ssh"
+	var names []string
+	for _, k := range s.privateKeys(ssh) {
+		names = append(names, k, k+".pub")
+	}
+	names = append(names, "config")
+	var shown []string
+	for _, n := range names {
+		if f, ok := s.file(ssh+"/"+n, ssh+"/"+n, HowFile, ids, gids); ok {
+			f.DirMode = 0o700
+			it.Files = append(it.Files, f)
+			shown = append(shown, "~/.ssh/"+n)
+		}
+	}
+	if f, ok := s.file(ssh+"/known_hosts", ssh+"/known_hosts", HowLines, ids, gids); ok {
+		f.DirMode = 0o700
+		it.Files = append(it.Files, f)
+		shown = append(shown, "~/.ssh/known_hosts")
+	}
+	if f, ok := s.file("/root/.gitconfig", "/root/.gitconfig", HowFile, ids, gids); ok {
+		it.Files = append(it.Files, f)
+		shown = append(shown, "~/.gitconfig")
+	}
+	if len(it.Files) == 0 {
+		return Item{}, false
+	}
+	it.Title = "Git-Zugang von root (" + strings.Join(shown, ", ") + ")"
+	return it, true
+}
+
+// gitAccessDenied sind Dateien in ~/.ssh, die mehr täten als Git den Weg zu
+// öffnen: Anmelden am Server, Befehle oder Umgebung bei jeder Anmeldung.
+var gitAccessDenied = map[string]bool{"authorized_keys": true, "authorized_keys2": true, "rc": true, "environment": true}
+
+// CheckGitAccess prüft auf dem Nebenserver, was als Git-Zugang ankommt: nur
+// dieser eine Punkt, nur Dateien von root in ~/.ssh und ~/.gitconfig, keine
+// Aufgaben, Dienste oder Einstellungen des Servers. Schreibrechte für Gruppe
+// und andere nimmt es weg.
+func CheckGitAccess(lv *Level) error {
+	if len(lv.Items) != 1 {
+		return fmt.Errorf("Git-Zugang: genau ein Punkt erwartet, nicht %d", len(lv.Items))
+	}
+	it := lv.Items[0]
+	if it.Key != GitAccessKey || it.Kind != KindAccess || it.Manual != "" || len(it.Needs) > 0 || len(it.Units) > 0 ||
+		it.Cron || it.Sysctl || it.TimeZone != "" || len(it.Users) != 1 || it.Users[0] != "root" || len(it.Files) == 0 {
+		return fmt.Errorf("Git-Zugang: unerwarteter Punkt %q", it.Key)
+	}
+	for i := range it.Files {
+		f := &it.Files[i]
+		dir, name := path.Split(f.Path)
+		ok := false
+		switch {
+		case f.Path == "/root/.gitconfig":
+			ok = f.How == HowFile
+		case dir == "/root/.ssh/" && name == "known_hosts":
+			ok = f.How == HowLines
+		case dir == "/root/.ssh/" && name != "" && !strings.HasPrefix(name, ".") && !gitAccessDenied[name]:
+			ok = f.How == HowFile
+		}
+		if !ok || f.Owner != "root" || f.Mode&^0o777 != 0 || (f.DirMode != 0 && f.DirMode != 0o700) {
+			return fmt.Errorf("Git-Zugang: %s nimmt dieser Server nicht an", f.Path)
+		}
+		f.Mode &^= 0o022
+	}
+	return nil
+}

@@ -8658,6 +8658,7 @@ window.hostdeckLeitstand = function (core) {
     '/api/server/verbinden': 'Verbinden schließt die Kopplung ab; danach steuert dieser Server den anderen.',
     '/api/server/entkoppeln': 'Entkoppeln nimmt den Schlüssel dieses Servers vom anderen.',
     '/api/server/update': 'Das Update spielt auf dem anderen Server eine neue Version von HostDeck ein.',
+    '/api/server/git-zugang': 'Danach liegen die SSH-Schlüssel von root (und was die Vorschau sonst nennt) auch auf dem anderen Server; wer dort root ist, kann sie benutzen.',
     '/api/server/update-alle': 'Die Nebenserver spielen nacheinander die Version dieses Servers ein; jeder prüft die Signatur selbst.',
     '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
     '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
@@ -9743,6 +9744,65 @@ window.hostdeckLeitstand = function (core) {
     await loadServers();
     return a.ok;
   }
+  // Git-Zugang: Die SSH-Schlüssel von root mit config und known_hosts und
+  // ~/.gitconfig dieses Servers gehen an einen Nebenserver, damit git dort
+  // wie hier Code holt. Beim Koppeln ein Haken (vorbelegt), danach auf der
+  // Seite des Servers mit Vorschau von drüben.
+  function vbGitWanted() { return vb.rep && vb.rep.git_zugang && vb.git !== false ? { git_zugang: true } : {}; }
+  function vbGitFiles(info) { return info.dateien.map(f => f.replace(/^\/root\//, '~/')).join(', '); }
+  function vbGitOpt(run) {
+    const info = vb.rep && vb.rep.git_zugang;
+    if (!info) return null;
+    return el('label', { class: 'up-opt' }, el('input', { type: 'checkbox', 'data-fid': 'vb-git', checked: vb.git !== false, disabled: run, onchange: e => { vb.git = e.target.checked; } }),
+      el('span', {}, el('b', {}, 'Git-Zugang von root mitgeben'),
+        el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben.')));
+  }
+  function vbGitBox(x, live) {
+    const info = vb.rep.git_zugang;
+    if (!info) return el('p', { class: 'ls-mut' }, 'root hat auf diesem Server keinen SSH-Schlüssel, keine known_hosts und keine ~/.gitconfig. Gibt es sie, kannst du sie hier an ' + x.name + ' geben.');
+    return el('div', { class: 'ls-stack sm' },
+      el('p', {}, 'Gibt ' + x.name + ' die Dateien von root, damit git dort wie hier Code holt, etwa git pull von GitHub: ', el('span', { class: 'mono' }, vbGitFiles(info)), '.'),
+      el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Vorhandene Dateien bleiben; known_hosts bekommt nur fehlende Zeilen. Vorher zeigt HostDeck, was drüben dazukommt.'),
+        el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-git-go', disabled: !!vb.act || !live, onclick: () => vbGitGo(x.name) }, ic('lock', 17), vb.act === '/api/server/git-zugang/vorschau' ? 'Prüft …' : vb.act === '/api/server/git-zugang' ? 'Übergibt …' : 'Git-Zugang geben …')));
+  }
+  const vbGitWarn = l => /^[!✗]/.test(l);
+  const vbGitText = l => l.replace(/^[✓·!✗]\s*/, '');
+  async function vbGitGo(name) {
+    const info = vb.rep.git_zugang;
+    vb.act = '/api/server/git-zugang/vorschau';
+    vb.actErr = '';
+    vb.actOk = '';
+    core.rerender();
+    const p = await core.call('/api/server/git-zugang/vorschau', { name });
+    vb.act = '';
+    if (!p.ok) { vb.actErr = (p.data && p.data.error) || 'Die Vorschau ging nicht (Fehler ' + p.status + ').'; core.rerender(); focusFid('vb-git-go'); return; }
+    const lines = p.data.zeilen || [];
+    const ok = await clDialog(done => [
+      el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
+      el('h2', { id: 'cl-h' }, 'Git-Zugang an ' + name + ' geben?'),
+      el('section', { class: 'op-part', id: 'cl-d' }, el('h3', {}, 'Von diesem Server, Dateien von root'),
+        el('ul', { class: 'op-list' }, info.dateien.map(f => el('li', { class: 'mono' }, f.replace(/^\/root\//, '~/'))))),
+      el('section', { class: 'op-part' }, el('h3', {}, 'Auf ' + name),
+        el('ul', { class: 'op-list' }, lines.filter(l => !vbGitWarn(l)).map(l => el('li', {}, vbGitText(l))))),
+      ...lines.filter(vbGitWarn).map(l => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, vbGitText(l)))),
+      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, 'Wer auf ' + name + ' root ist, kann diese Schlüssel dann auch benutzen, etwa für deine Repos bei GitHub. Protokoll und Mitteilung halten die Übergabe fest.')),
+      el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
+        el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-git-ok', onclick: () => done(true) }, ic('lock', 16), 'Übergeben'))]);
+    if (!ok) { core.rerender(); focusFid('vb-git-go'); return; }
+    vb.act = '/api/server/git-zugang';
+    core.rerender();
+    const a = await core.call('/api/server/git-zugang', { name });
+    vb.act = '';
+    if (!a.ok) { if (!(a.data && a.data.abgebrochen)) vb.actErr = (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').'; }
+    else {
+      const warn = (a.data.zeilen || []).filter(vbGitWarn).map(vbGitText);
+      vb.actOk = 'Git-Zugang von root an ' + name + ' übergeben.' + (warn.length ? ' ' + warn.join(' ') : '');
+      core.announce(vb.actOk);
+      jr.stale = true;
+    }
+    await loadServers();
+    focusFid('vb-git-go');
+  }
   function vbRecheck(name) { return vbPost('/api/server/pruefen', { name }, 'Verbindung zu ' + name + ' wird neu aufgebaut.'); }
   function vbUpdate(name) { return vbPost('/api/server/update', { name }); }
   async function vbUnpair(x) {
@@ -9902,7 +9962,7 @@ window.hostdeckLeitstand = function (core) {
     (r.offen || []).length ? sec('Wartet auf den Befehl', el('ul', { class: 'vb-offers' }, r.offen.map(o => el('li', {},
       el('span', {}, el('b', {}, o.name), ' · ' + o.adresse + (o.port && o.port !== 22 ? ':' + o.port : '') + ' · Befehl gilt bis ' + when(o.gilt_bis)),
       el('span', { class: 'acts' },
-        el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'vb-go-' + o.name, disabled: vb.watching || !!vb.busy, onclick: () => startJob(vb, false, { name: o.name }, 'Verbinden', 'verbinden') }, 'Verbinden'),
+        el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'vb-go-' + o.name, disabled: vb.watching || !!vb.busy, onclick: () => startJob(vb, false, Object.assign({ name: o.name }, vbGitWanted()), 'Verbinden', 'verbinden') }, 'Verbinden'),
         el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'vb-drop-' + o.name, disabled: !!vb.act, onclick: () => vbPost('/api/server/verwerfen', { name: o.name }, 'Befehl für ' + o.name + ' verworfen.') }, 'Verwerfen'))))),
     { cls: 'c12', sub: 'Erst den Befehl auf dem neuen Server ausführen, dann Verbinden' }) : null,
     sec('', el('div', { class: 'ls-tw' }, el('table', { class: 'ls-t ls-pt vb-t' },
@@ -9944,7 +10004,7 @@ window.hostdeckLeitstand = function (core) {
       if (!check()) return;
       const pw = vb.pw;
       vb.pw = '';
-      await startJob(vb, false, Object.assign(body(), { benutzer: f.benutzer.trim(), passwort: pw }), 'Kopplung', 'koppeln');
+      await startJob(vb, false, Object.assign(body(), { benutzer: f.benutzer.trim(), passwort: pw }, vbGitWanted()), 'Kopplung', 'koppeln');
     };
     const makeCmd = async () => {
       if (!check()) return;
@@ -9977,7 +10037,7 @@ window.hostdeckLeitstand = function (core) {
       el('div', { class: 'vb-cmdline' }, el('code', { class: 'mono', 'data-fid': 'vb-cmd-t' }, vb.cmd.befehl), copyBtn(vb.cmd.befehl, 'Befehl')),
       el('p', { class: 'ls-mut' }, 'Einmal-Code ' + vb.cmd.code + ', gilt bis ' + when(vb.cmd.gilt_bis) + '. Am Ende zeigt der Befehl die Fingerabdrücke des Servers; die vergleichst du gleich.'),
       el('div', { class: 'ls-row-end' }, el('span', {}, el('b', {}, '2. '), 'Ist der Befehl durch, verbinde:'),
-        el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-connect', disabled: run || !!vb.busy, onclick: () => startJob(vb, false, { name: vb.cmd.name }, 'Verbinden', 'verbinden') }, ic('server', 18), vb.busy === 'verbinden' ? 'Startet …' : 'Verbinden'))) : null;
+        el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-connect', disabled: run || !!vb.busy, onclick: () => startJob(vb, false, Object.assign({ name: vb.cmd.name }, vbGitWanted()), 'Verbinden', 'verbinden') }, ic('server', 18), vb.busy === 'verbinden' ? 'Startet …' : 'Verbinden'))) : null;
     return [head({ i: 'server', k: 'Server hinzufügen', h: ['Koppeln macht ihn zum ', em('acc', 'Nebenserver'), ' dieses Servers.'],
       p: el('ol', { class: 'ls-steps' },
         el('li', {}, el('b', {}, 'Mit Passwort'), el('span', {}, 'HostDeck meldet sich einmal per SSH an, zeigt den Fingerabdruck, installiert HostDeck dort (ohne Weboberfläche) und hinterlegt einen eigenen Schlüssel, der nur „hostdeck gespraech“ darf.')),
@@ -9987,7 +10047,7 @@ window.hostdeckLeitstand = function (core) {
       vbJob(),
       sec('Neuer Server', el('div', { class: 'ls-stack sm' },
         why ? el('div', { class: 'band b-warn', role: 'status' }, el('p', {}, why)) : null,
-        seg, form,
+        seg, form, vbGitOpt(run),
         vb.error ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vb.error)) : null,
         vb.cmdErr ? el('p', { class: 'gt-err', role: 'alert' }, ic('warn', 16), el('span', {}, vb.cmdErr)) : null,
         el('div', { class: 'ls-row-end' },
@@ -10056,6 +10116,7 @@ window.hostdeckLeitstand = function (core) {
       el('div', { class: 'ls-grid eq' },
         alerts, conn, version,
         sec('Backup-Passwort', bpBox(x.name, part === 'backup-passwort'), { cls: 'c6', aria: 'Backup-Passwort von ' + name }),
+        self ? null : sec('Git-Zugang', vbGitBox(x, live), { cls: 'c6' }),
         self ? null : sec('Entkoppeln', el('div', { class: 'ls-row-end' },
           el('span', { class: 'ls-mut' }, 'Nimmt den Schlüssel dieses Servers von ' + x.name + '; seine Projekte laufen weiter. Auf Wunsch entfernt HostDeck sich dort ganz.'),
           el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-unpair', disabled: !!vb.act, onclick: () => vbUnpair(x) }, ic('unlink', 17), 'Entkoppeln …')), { cls: 'c6' }))].filter(Boolean);

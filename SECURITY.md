@@ -102,13 +102,21 @@ Compose-Datei, siehe „Verschieben vertraut der Quelle“); Protokoll und Mitte
 über die Antworten auf dessen Aufträge. Was der Leitstand davon an den Browser weiterreicht, ist auf Daten
 und Dateien beschränkt: nur JSON, NDJSON, Event-Stream oder eine Datei zum Herunterladen, nie eine Seite
 oder ein Skript, kein Cookie und keine Umleitung, immer mit `Content-Security-Policy: sandbox`. Links aus
-Hinweisen und Ereignissen führen nur auf Seiten des Leitstands. Zwei Dinge bleiben als getragenes
-Restrisiko (Entscheidungen E24 und E25):
+Hinweisen und Ereignissen führen nur auf Seiten des Leitstands. Drei Dinge bleiben als getragenes
+Restrisiko (Entscheidungen E24 und E25; den Git-Zugang bewusst so gewählt):
 
 - **Mitteilungen.** Nach dem Koppeln liegen auf jedem Nebenserver die Einstellungen der Mitteilungen des
   Hauptservers: der private VAPID-Schlüssel und die Liste der Geräte für Web Push sowie das ntfy-Thema.
   Wer einen Nebenserver übernimmt, kann Mitteilungen im Namen von HostDeck auf deine Geräte schicken. Ein
   Klick darauf öffnet nur Seiten des Leitstands.
+- **Git-Zugang.** Gibst du einem Nebenserver den Git-Zugang (Haken beim Koppeln oder **Git-Zugang
+  geben**), liegen die SSH-Schlüssel von root samt config, known_hosts und `~/.gitconfig` auch dort.
+  Wer den Nebenserver übernimmt, kommt damit überall hin, wohin diese Schlüssel führen, etwa an deine
+  Repos bei GitHub. Der Nebenserver nimmt dabei nur Dateien von root in `~/.ssh` (nie
+  `authorized_keys`, `rc` oder `environment`) und `~/.gitconfig` an, überschreibt nichts und nimmt
+  Schreibrechte für andere weg. Jede Übergabe steht auf beiden Servern im Protokoll und geht als
+  Mitteilung hinaus. Wer das vermeiden will, lässt den Haken weg und legt auf dem Nebenserver einen
+  eigenen Schlüssel an (etwa einen Deploy-Key je Repo).
 - **Verschieben vertraut der Quelle.** Ein Projekt bringt seine Compose-Datei mit, samt Rechten wie
   `privileged` und Ordnern des Hosts, seinen eigenen Befehl beim Aktualisieren, dazu Ordner außerhalb des Projektordners und die Namen seiner
   Spielserver. Verschiebst du ein Projekt von einem übernommenen Server, nimmst du den Angreifer mit aufs

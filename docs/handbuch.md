@@ -450,6 +450,17 @@ einrichten**, also nicht, wenn Port 80 oder 443 schon belegt ist); ein schon lau
 ist. Klappt eins davon nicht, ist der Server trotzdem gekoppelt, und die Ausgabe sagt, wo du es nachholst.
 Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
+**Git-Zugang:** Holt git auf dem Nebenserver Code per SSH, etwa `git pull` von
+`git@github.com:…`, braucht root dort dieselben Schlüssel wie hier. Beim Koppeln (mit Passwort
+oder mit Befehl) gibt der Haken **Git-Zugang von root mitgeben** (vorbelegt, sobald root auf diesem
+Server welche hat) dem Nebenserver nach dem Koppeln die Dateien von root mit: die SSH-Schlüssel samt
+`.pub`, `~/.ssh/config`, `~/.ssh/known_hosts` und `~/.gitconfig`. `authorized_keys` geht nie mit.
+Was dort schon liegt, bleibt; `known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen
+Namens nennt die Ausgabe. Für einen schon gekoppelten Server geht dasselbe unter **Server › Name ›
+Git-Zugang geben …**: Die Vorschau zeigt, was drüben dazukäme, dann bestätigst du mit dem
+Leitstand-Passwort. Jede Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung
+hinaus. Klappt sie beim Koppeln nicht, ist der Server trotzdem gekoppelt.
+
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
 Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;
 er installiert HostDeck mit Einmal-Code (gilt 30 Minuten) und zeigt am Ende die Fingerabdrücke des

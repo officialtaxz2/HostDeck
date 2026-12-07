@@ -337,3 +337,77 @@ func TestAlteAdresse(t *testing.T) {
 		t.Error("Grenze greift nicht")
 	}
 }
+
+// Git-Zugang für einen Nebenserver: nur ~/.ssh (ohne authorized_keys) und
+// ~/.gitconfig von root; drüben bleibt Vorhandenes, known_hosts bekommt nur
+// fehlende Zeilen.
+func TestGitZugang(t *testing.T) {
+	s := oldServer(t)
+	put(t, s.Root, "/root/.gitconfig", "[user]\n\tname = Server\n", 0o664)
+	it, ok := s.GitAccess()
+	if !ok {
+		t.Fatal("kein Git-Zugang")
+	}
+	var paths []string
+	for _, f := range it.Files {
+		paths = append(paths, f.Path+":"+f.How)
+	}
+	if strings.Join(paths, " ") != "/root/.ssh/id_ed25519:datei /root/.ssh/id_ed25519.pub:datei /root/.ssh/known_hosts:zeilen /root/.gitconfig:datei" ||
+		it.Title != "Git-Zugang von root (~/.ssh/id_ed25519, ~/.ssh/id_ed25519.pub, ~/.ssh/known_hosts, ~/.gitconfig)" {
+		t.Fatalf("Punkt: %v %q", paths, it.Title)
+	}
+	if _, ok := (Source{Root: t.TempDir()}).GitAccess(); ok {
+		t.Error("ohne Dateien trotzdem ein Punkt")
+	}
+
+	neu := t.TempDir()
+	fakeIDs(t, neu)
+	put(t, neu, "/root/.ssh/known_hosts", "gitlab.com ssh-ed25519 AAAAgl\n", 0o600)
+	put(t, neu, "/root/.gitconfig", "[user]\n\tname = Neu\n", 0o644)
+	tg := &Target{Root: neu, When: "beim Übernehmen"}
+	lv := Level{Items: Strip([]Item{it})}
+	if err := CheckGitAccess(&lv); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if res := tg.Do(context.Background(), lv, &out); res.Warn != 1 || !strings.Contains(out.String(), "käme beim Übernehmen dazu") || !strings.Contains(out.String(), "/root/.gitconfig liegt hier schon anders") {
+		t.Errorf("Vorschau: %+v\n%s", res, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(neu, "/root/.ssh/id_ed25519")); err == nil {
+		t.Fatal("Vorschau hat geschrieben")
+	}
+	lv = Level{Apply: true, Items: []Item{it}}
+	if err := CheckGitAccess(&lv); err != nil || lv.Items[0].Files[3].Mode != 0o644 {
+		t.Fatalf("Prüfen: %v %o", err, lv.Items[0].Files[3].Mode)
+	}
+	out.Reset()
+	tg.Do(context.Background(), lv, &out)
+	if read(t, neu, "/root/.ssh/id_ed25519") != "PRIVAT\n" || read(t, neu, "/root/.ssh/known_hosts") != "gitlab.com ssh-ed25519 AAAAgl\ngithub.com ssh-ed25519 AAAAgh\n" ||
+		read(t, neu, "/root/.gitconfig") != "[user]\n\tname = Neu\n" {
+		t.Errorf("übernommen:\n%s", out.String())
+	}
+	if fi, _ := os.Stat(filepath.Join(neu, "/root/.ssh/id_ed25519")); fi == nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("Rechte: %v", fi)
+	}
+
+	// Mehr als Git-Zugang nimmt der Nebenserver nicht an.
+	bad := func(name string, change func(it *Item)) {
+		x, _ := s.GitAccess()
+		x.Files = append([]File(nil), x.Files...)
+		change(&x)
+		if err := CheckGitAccess(&Level{Items: []Item{x}}); err == nil {
+			t.Errorf("%s: angenommen", name)
+		}
+	}
+	bad("authorized_keys", func(it *Item) { it.Files[0].Path = "/root/.ssh/authorized_keys" })
+	bad("rc", func(it *Item) { it.Files[0].Path = "/root/.ssh/rc" })
+	bad("anderer Ordner", func(it *Item) { it.Files[0].Path = "/etc/cron.d/x" })
+	bad("Unterordner", func(it *Item) { it.Files[0].Path = "/root/.ssh/../.bashrc" })
+	bad("anderer Benutzer", func(it *Item) { it.Files[0].Owner = "demo" })
+	bad("Dienst", func(it *Item) { it.Units = []string{"x.service"} })
+	bad("known_hosts als Datei", func(it *Item) { it.Files[2].How = HowFile })
+	bad("setuid", func(it *Item) { it.Files[0].Mode = 0o4755 })
+	if err := CheckGitAccess(&Level{}); err == nil {
+		t.Error("leer angenommen")
+	}
+}
