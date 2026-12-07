@@ -382,7 +382,7 @@ func TestCommandNothingChanged(t *testing.T) {
 	if fb := u.LastFallback("shop"); fb == nil || !fb.Time.Equal(old.Time) {
 		t.Errorf("alter Rückfall ersetzt: %+v", fb)
 	}
-	if !strings.Contains(res.Text(), "schon aktuell") {
+	if !strings.Contains(res.Text(), "eigener Befehl lief, Images und Git unverändert") {
 		t.Errorf("Protokoll: %s", res.Text())
 	}
 }

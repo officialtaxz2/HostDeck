@@ -148,6 +148,7 @@ func serverRestore(ctx context.Context, r restoreRun) int {
 		Version: version, StateDir: dir, PasswordFile: pwFile, Input: r.input, Out: w, PlanOnly: r.plan, Hostname: host,
 		Password: r.password, InstallDocker: r.installDocker, RunID: r.run,
 		UserStoppedFile: filepath.Join(ort.DataDir, ort.StoppedFile),
+		Commands:        commandStore(ort.DataDir),
 		Host:            restore.LocalHost{},
 		Caddy:           &restore.SystemCaddy{},
 		Docker:          &restore.CLI{Log: &prefixWriter{w: w, prefix: "      "}},
@@ -183,6 +184,7 @@ func probeCopy(ctx context.Context, remove, confirmed bool, in backup.Input, w i
 		StateDir: dir, Docker: &restore.CLI{}, Input: in, Out: w, Hostname: host,
 		UserStoppedFile: filepath.Join(ort.DataDir, ort.StoppedFile),
 		OwnBackups:      filepath.Join(ort.DataDir, ort.BackupRepo),
+		Commands:        commandStore(ort.DataDir),
 		Caddy:           &restore.SystemCaddy{},
 		Confirmed:       confirmed,
 	}

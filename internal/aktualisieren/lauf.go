@@ -508,7 +508,7 @@ func (u *Updater) rollback(ctx context.Context, p *Project, fb Fallback, service
 	}
 	if len(gitFailed) > 0 {
 		res.Partial = true
-		res.Problem += "; nur teilweise zurückgestellt: " + strings.Join(gitFailed, "; ")
+		res.Problem += "; offen: " + strings.Join(gitFailed, "; ")
 		fmt.Fprintln(out, "Nur teilweise zurückgestellt:", strings.Join(gitFailed, "; "))
 		return res
 	}

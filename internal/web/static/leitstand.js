@@ -2185,7 +2185,7 @@ window.hostdeckLeitstand = function (core) {
   }
   function upNewer(name) {
     const p = upProject(name);
-    return p ? p.dienste.filter(s => s.stand === 'neu' && s.laeuft).length : 0;
+    return p ? p.dienste.filter(s => s.stand === 'neu' && s.laeuft).length + (p.eigener && p.eigener.stand === 'neu' ? 1 : 0) : 0;
   }
   async function loadUp() {
     if (pu.loading || !core.svc()) return;
@@ -2209,8 +2209,11 @@ window.hostdeckLeitstand = function (core) {
     const r = j.ergebnis || {};
     const names = (r.geaendert || []).map(c => c.dienst).join(', ');
     if (j.zurueck) return r.ok ? { ok: true, text: 'Projekt ' + j.projekt + ' läuft wieder mit dem Stand von vorher.' } : { ok: false, text: 'Zurückstellen ging nicht: ' + r.problem };
+    if (r.ok && !names && r.git_geaendert) return { ok: true, text: 'Projekt ' + j.projekt + ' aktualisiert: neuer Git-Stand, Images unverändert. Der Stand von vorher bleibt als Rückfall.' };
+    if (r.ok && !names && r.exit != null) return { ok: true, text: 'Projekt ' + j.projekt + ': Der eigene Befehl lief; Images und Git sind unverändert.' };
     if (r.ok && !names) return { ok: true, text: 'Projekt ' + j.projekt + ' war schon aktuell; nichts neu gestartet.' };
     if (r.ok) return { ok: true, text: 'Projekt ' + j.projekt + ' aktualisiert: ' + names + '. Das alte Image bleibt als Rückfall.' };
+    if (r.teilweise) return { ok: false, text: 'Das neue lief nicht sauber, und HostDeck konnte nur teilweise zurückstellen (' + r.problem + '). Sieh dir die Ausgabe an.' };
     if (r.zurueckgestellt) return { ok: false, text: 'Das neue lief nicht sauber (' + r.problem + '). HostDeck hat den alten Stand wiederhergestellt.' };
     return { ok: false, text: 'Aktualisieren ging nicht: ' + r.problem };
   }
@@ -2235,8 +2238,9 @@ window.hostdeckLeitstand = function (core) {
         const go = p.problem ? null : el('button', { type: 'button', class: 'btn btn-p', disabled: busy, onclick: () => done(true) }, ic(revert ? 'undo' : 'refresh', 16), revert ? 'Zurückstellen' : 'Aktualisieren');
         box.replaceChildren(...[
           el('p', { class: 'ls-eyb' }, ic('eye', 16), el('span', {}, 'Vorschau · noch ist nichts passiert')),
-          el('h2', { id: 'up-h' }, 'Projekt ' + p.projekt + (revert ? ' auf vorher zurückstellen?' : ' aktualisieren?')),
-          opts.length ? el('fieldset', { class: 'op-part up-pick' }, el('legend', {}, 'Dienste'),
+          el('h2', { id: 'up-h' }, 'Projekt ' + p.projekt + (revert ? ' auf vorher zurückstellen?' : p.befehl ? ' mit eigenem Befehl aktualisieren?' : ' aktualisieren?')),
+          p.befehl ? upCmdBox(p.projekt, p.befehl) : null,
+          opts.length && !p.befehl ? el('fieldset', { class: 'op-part up-pick' }, el('legend', {}, 'Dienste'),
             opts.map(o => el('label', { class: 'up-opt' },
               el('input', { type: 'checkbox', checked: o.gewaehlt, disabled: busy, onchange: e => pick(o.dienst, e.target.checked) }),
               el('span', {}, el('b', {}, o.dienst), ' ', el('span', { class: 'ls-mut' }, o.aktion + (o.datenbank ? ' · Datenbank' : '')),
@@ -2265,6 +2269,23 @@ window.hostdeckLeitstand = function (core) {
       (box.querySelector('.btn-p') || box.querySelector('.btn')).focus();
     });
   }
+  // Der eigene Befehl in der Vorschau: Wortlaut, wo und als wer er läuft,
+  // was an Git neu ist. Setzen geht nur am Server.
+  function upCmdBox(project, c) {
+    const kv = (k, v) => v ? [el('dt', {}, k), el('dd', {}, v)] : [];
+    const who = c.benutzer ? c.benutzer + ((c.gruppen || []).length ? ' (Gruppen ' + c.gruppen.join(', ') + ')' : '') + (c.docker ? ' · mit Zugriff auf Docker' : ' · ohne Zugriff auf Docker') : '';
+    const git = c.git ? (c.ziel && c.stand && !c.ziel.startsWith(c.stand) ? c.stand + ' → ' + c.ziel.slice(0, 12) : 'bleibt auf ' + c.stand) + ' · ' + c.git : '';
+    const commits = (c.commits || []).length ? el('ul', { class: 'op-list up-commits' }, c.commits.map(x => el('li', { class: 'mono' }, x)),
+      c.weitere_commits ? el('li', { class: 'ls-mut' }, 'und ' + c.weitere_commits + ' weitere') : null) : null;
+    const touched = new Set(c.betroffen || []);
+    const called = (c.aufgerufen || []).length ? el('span', {}, c.aufgerufen.map((f, i) => [i ? ', ' : '', el('span', { class: 'mono' }, f), touched.has(f) ? el('b', {}, ' (geändert)') : null])) : null;
+    const files = (c.dateien || []).length ? el('span', { class: 'mono' }, c.dateien.join(', ') + (c.weitere_dateien ? ' und ' + c.weitere_dateien + ' weitere' : '')) : null;
+    return el('section', { class: 'op-part up-cmd' }, el('h3', {}, 'Eigener Befehl statt Compose'),
+      el('pre', { class: 'bk-log up-cmd-text', 'aria-label': 'Befehl' }, c.befehl),
+      el('dl', { class: 'op-kv' }, ...kv('Ordner', c.ordner ? el('span', { class: 'mono' }, c.ordner) : null), ...kv('Läuft als', who), ...kv('Zeitlimit', c.zeitlimit),
+        ...kv('Herkunft', c.herkunft), ...kv('Git', git), ...kv('Neue Commits', commits), ...kv('Geänderte Dateien', files), ...kv('Ruft auf', called),
+        ...kv('Ändern', el('span', {}, 'nur am Server: ', el('span', { class: 'mono' }, 'sudo hostdeck befehl ' + project)))));
+  }
   async function upRun(project, revert) {
     if (pu.checking || (pu.job && pu.job.laeuft)) return;
     pu.checking = 'vorschau';
@@ -2275,7 +2296,8 @@ window.hostdeckLeitstand = function (core) {
     const p = await upPreview(r.data, revert);
     if (!p) { core.rerender(); return; }
     pu.result = null;
-    const a = await core.call(revert ? '/api/aktualisieren/zurueck' : '/api/aktualisieren/starten', revert ? { projekt: project } : { projekt: project, dienste: p.dienste });
+    const body = revert ? { projekt: project } : p.befehl ? { projekt: project, ziel: p.befehl.ziel, pruefsumme: p.befehl.pruefsumme } : { projekt: project, dienste: p.dienste };
+    const a = await core.call(revert ? '/api/aktualisieren/zurueck' : '/api/aktualisieren/starten', body);
     if (!a.ok) {
       if (!(a.data && a.data.abgebrochen)) pu.result = { ok: false, text: (a.data && a.data.error) || 'Das ging nicht (Fehler ' + a.status + ').' };
       core.rerender();
@@ -2297,7 +2319,13 @@ window.hostdeckLeitstand = function (core) {
         s.detail ? el('span', { class: 'ls-mut' }, s.detail) : null),
       el('div', { class: 'ta-r' }, el('span', { class: 'tag ' + (UP_STATE[s.stand] || ['', 't-mut'])[1] }, (UP_STATE[s.stand] || [s.stand])[0]))))) :
       [el('p', { class: 'ls-mut' }, pu.rep ? 'Für dieses Projekt hat HostDeck noch nicht nachgesehen.' : 'Lädt …')];
-    const canBack = fb && !fb.zurueck && (fb.dienste || []).some(d => d.neu);
+    const own = pc && pc.eigener;
+    if (own) rows.unshift(el('div', { class: 'ls-row' },
+      el('div', {}, el('b', {}, 'Eigener Befehl'), own.befehl ? el('span', { class: 'mono ls-mut' }, own.befehl) : null,
+        el('span', { class: 'ls-mut' }, (own.detail ? own.detail + '. ' : '') + 'Läuft beim Aktualisieren statt Compose.')),
+      el('div', { class: 'ta-r' }, el('span', { class: 'tag ' + (UP_STATE[own.stand] || ['', 't-mut'])[1] }, (UP_STATE[own.stand] || [own.stand])[0]))));
+    const gitBack = fb && (fb.git || []).some(g => g.neu);
+    const canBack = fb && !fb.zurueck && ((fb.dienste || []).some(d => d.neu) || gitBack);
     const busyCheck = pu.checking === x.name || pu.checking === '*';
     const acts = el('div', { class: 'op-btns' },
       el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'up-check-' + x.name, disabled: !!pu.checking || running, 'aria-busy': busyCheck ? 'true' : null, onclick: () => upCheck(x.name) },
@@ -2313,7 +2341,7 @@ window.hostdeckLeitstand = function (core) {
       el('p', { class: 'ls-mut' }, j.laeuft ? (j.zurueck ? 'Zurückstellen läuft …' : 'Aktualisieren läuft … Du kannst die Seite schließen; es läuft weiter.') : 'Ausgabe des letzten Laufs'),
       el('pre', { class: 'bk-log up-log', tabindex: '0', 'aria-label': 'Ausgabe', 'aria-live': j.laeuft ? 'polite' : null }, j.zeilen.join('\n'))] : [];
     const stamp2 = pc ? 'nachgesehen ' + when(pc.zeit) : '';
-    const fbText = fb && !fb.zurueck && canBack ? 'Rückfall vom ' + when(fb.zeit) + ': ' + fb.dienste.filter(d => d.neu).map(d => d.dienst).join(', ') : '';
+    const fbText = fb && !fb.zurueck && canBack ? 'Rückfall vom ' + when(fb.zeit) + ': ' + (fb.dienste || []).filter(d => d.neu).map(d => d.dienst).concat(gitBack ? ['Git-Stand'] : []).join(', ') : '';
     return sec('Version', el('div', { class: 'pv-rows' }, res, ...rows, fbText ? el('p', { class: 'ls-mut' }, fbText) : null, ...log, acts), { cls: 'c6', sub: stamp2 });
   }
 

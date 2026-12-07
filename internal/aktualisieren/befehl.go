@@ -696,7 +696,7 @@ func (u *Updater) rollbackCommand(ctx context.Context, p *Project, lr Fallback, 
 	_ = os.Remove(filepath.Join(u.StateDir, runFile(p.Name)))
 	if len(open) > 0 {
 		res.Partial = true
-		res.Problem += "; nur teilweise zurückgestellt: " + strings.Join(open, "; ")
+		res.Problem += "; offen: " + strings.Join(open, "; ")
 		fmt.Fprintln(out, "Nur teilweise zurückgestellt:", strings.Join(open, "; "))
 		return res
 	}

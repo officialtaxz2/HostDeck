@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 )
 
@@ -46,6 +47,9 @@ type Probe struct {
 	// UserStoppedFile: gestoppt.json; das Zurückspielen hat dort
 	// eingetragen, was du auf dem alten Server gestoppt hattest.
 	UserStoppedFile string
+	// Commands: Ordner der eigenen Befehle. Entfernen nimmt die Befehle mit,
+	// die das Zurückspielen angelegt hat (Record.Commands). nil: bleiben.
+	Commands *befehl.Store
 	// OwnBackups ist der Backup-Ordner von HostDeck auf diesem Server. Liegt
 	// darin etwas, ist das kein Probe-Server: Entfernen verweigert.
 	OwnBackups string
@@ -505,6 +509,9 @@ func (p *Probe) Remove(ctx context.Context) int {
 		if err := betrieb.SaveStopped(p.UserStoppedFile, m); err != nil {
 			fail("gestoppt.json: %v", err)
 		}
+	}
+	for _, msg := range p.dropCommands(rec) {
+		fail("%s", msg)
 	}
 	if ls {
 		if err := p.Leitstand.Remove(ctx); err != nil {

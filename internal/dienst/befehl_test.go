@@ -3,6 +3,7 @@ package dienst
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
+	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
 )
@@ -209,4 +211,57 @@ func TestAktualisierenRettungNachNeustart(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// Verschieben: Die Vorschau nennt den mitziehenden Befehl, oder dass ein
+// älteres Ziel ihn nicht annimmt; die Ankunft steht im Protokoll.
+func TestVerschiebenNimmtBefehlMit(t *testing.T) {
+	r := newShiftRig(t)
+	r.hs.src.Commands = map[string]string{"shop": "git pull && bash setup.sh --no-cache"}
+	checks := func() string {
+		p, err := r.haupt.shiftPreview(context.Background(), ShiftRequest{Projects: []string{"shop"}, From: "haupt", To: "power"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := ""
+		for _, c := range p.Checks {
+			text += c.Level + ": " + c.Text + "\n"
+		}
+		return text
+	}
+	if got := checks(); !strings.Contains(got, "warn: power kennt keine eigenen Befehle (älteres HostDeck): shop kommt ohne seinen Befehl an") {
+		t.Errorf("älteres Ziel:\n%s", got)
+	}
+	r.ps.tgt.Commands = true
+	if got := checks(); !strings.Contains(got, "warn: shop bringt einen eigenen Befehl beim Aktualisieren mit: git pull && bash setup.sh --no-cache. Er gilt auf power sofort") {
+		t.Errorf("neues Ziel:\n%s", got)
+	}
+
+	dir := t.TempDir()
+	r.power.Befehle = &befehl.Store{Dir: filepath.Join(dir, "befehle")}
+	r.power.Journal = &protokoll.Log{File: filepath.Join(dir, "protokoll.jsonl"), Now: r.clock}
+	f, _ := befehl.New("shop", "git pull && bash setup.sh --no-cache", "", "", r.clock())
+	f.Herkunft = befehl.Herkunft{Art: befehl.Verschieben, Von: "haupt", Zeit: r.clock()}
+	if _, err := r.power.Befehle.Put(f); err != nil {
+		t.Fatal(err)
+	}
+	r.ps.cmds = []string{"shop"}
+	ctx := context.Background()
+	id := "20261206-120000-abcd"
+	if _, err := r.power.shiftOp(ctx, shiftReq{Op: opLock, ID: id}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.power.shiftOp(ctx, shiftReq{Op: opUnpack, ID: id}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	es, _ := r.power.Journal.Last(10)
+	var b strings.Builder
+	for _, e := range es {
+		b.WriteString(e.Kind + "|" + e.Text + "|" + e.Addr + "|" + strings.Join(e.Details, ";") + "\n")
+	}
+	if !strings.Contains(b.String(), "projekt|Eigener Befehl für shop kam per Verschieben an und gilt hier beim Aktualisieren: git pull") ||
+		!strings.Contains(b.String(), "|Hauptserver|Befehl: git pull && bash setup.sh --no-cache;") || !strings.Contains(b.String(), "Herkunft: kam am") {
+		t.Errorf("Protokoll:\n%s", b.String())
+	}
+	_, _ = r.power.shiftOp(ctx, shiftReq{Op: opUnlock, ID: id}, io.Discard)
 }

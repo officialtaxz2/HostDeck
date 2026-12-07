@@ -9,6 +9,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/aktualisieren"
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
+	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 )
 
@@ -160,4 +161,28 @@ func (d *Dienst) commandWording(project, sum string) string {
 		return ""
 	}
 	return strings.TrimSpace(f.Aktualisieren.Befehl)
+}
+
+// noteArrivedCommands: Per Verschieben kamen eigene Befehle an. Sie gelten
+// sofort; Protokoll und Mitteilung sagen es, mit Wortlaut.
+func (d *Dienst) noteArrivedCommands(projects []string) {
+	for _, p := range projects {
+		text := "Eigener Befehl für " + p + " kam per Verschieben an und gilt hier beim Aktualisieren"
+		var details []string
+		wording := ""
+		if d.Befehle != nil {
+			if f, _, err := d.Befehle.Get(p); err == nil {
+				wording = f.Aktualisieren.Befehl
+				text += ": " + wording
+				details = commandDetails(f, nil)
+			}
+		}
+		d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Details: details, Addr: "Hauptserver"})
+		msg := "Beim Aktualisieren von " + p + " läuft hier statt Compose der mitgebrachte Befehl"
+		if wording != "" {
+			msg += ":\n" + clipLong(wording)
+		}
+		msg += "\nAnsehen, ändern oder entfernen am Server: sudo hostdeck befehl " + p
+		d.sendNotice(melden.Message{Title: p + ": eigener Befehl mitgebracht", Text: msg, Priority: 3, Tags: []string{"wrench"}, Tag: "befehl-" + p})
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/manifest"
 	"github.com/officialtaxz2/hostdeck/internal/pc"
@@ -140,6 +141,18 @@ func TestBackupLaufAufDenPC(t *testing.T) {
 	j.SendReport = func(_ context.Context, run string, body []byte) error { sent = body; return nil }
 	stoppedAt := time.Date(2026, 11, 2, 21, 0, 0, 0, time.UTC)
 	j.UserStopped = func() map[string]time.Time { return map[string]time.Time{"alt-app": stoppedAt} }
+	cmdAt := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	j.Commands = func() []*befehl.Datei {
+		var out []*befehl.Datei
+		for _, n := range []string{"alt", "anderes"} {
+			d, err := befehl.New(n, "bash setup.sh --no-cache", "", "", cmdAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, d)
+		}
+		return out
+	}
 	if code := j.Run(ctx); code != backup.ExitOK {
 		t.Fatalf("Exit %d:\n%s", code, out.String())
 	}
@@ -191,6 +204,14 @@ func TestBackupLaufAufDenPC(t *testing.T) {
 	}
 	if !rf.UserStopped["alt-app"].Equal(stoppedAt) {
 		t.Errorf("von dir gestoppt fehlt in lauf.json: %v", rf.UserStopped)
+	}
+	// Eigene Befehle: nur die der gesicherten Projekte.
+	if len(rf.Commands) != 1 || rf.Commands[0].Projekt != "alt" || rf.Commands[0].Aktualisieren.Befehl != "bash setup.sh --no-cache" {
+		var gs []string
+		for _, g := range rf.Groups {
+			gs = append(gs, g.Name)
+		}
+		t.Errorf("Befehle in lauf.json: %+v (Projekte %v)", rf.Commands, gs)
 	}
 	keys := map[string]bool{}
 	for _, sn := range rf.Snapshots {

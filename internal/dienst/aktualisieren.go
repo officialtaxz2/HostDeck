@@ -76,7 +76,7 @@ type updateRecoverer interface {
 // mit eigenem Befehl einen Rückfall und schreibt es ins Protokoll.
 func (d *Dienst) recoverUpdates(ctx context.Context, rec updateRecoverer) {
 	for _, text := range rec.Recover(ctx) {
-		d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Addr: AdminAddr})
+		d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Addr: "Neustart des Dienstes"})
 		d.logf("Aktualisieren: %s", text)
 	}
 }

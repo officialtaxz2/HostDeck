@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -156,3 +157,26 @@ sudo hostdeck befehl PROJEKT --setzen 'BEFEHL' [--ordner ORDNER] [--zeitlimit 90
                                           Compose-Ordner) als dessen Besitzer
 sudo hostdeck befehl PROJEKT --entfernen  wieder Compose
 `
+
+// commandStore ist der Ordner der eigenen Befehle unter data.
+func commandStore(data string) *befehl.Store {
+	return &befehl.Store{Dir: filepath.Join(data, ort.CommandsDir)}
+}
+
+// savedCommands liefert für Backup und Verschieben die lesbaren eigenen
+// Befehle; welche davon mitkommen, entscheidet der Lauf nach Projekten.
+func savedCommands(data string) func() []*befehl.Datei {
+	return func() []*befehl.Datei {
+		list, err := commandStore(data).List()
+		if err != nil {
+			return nil
+		}
+		var out []*befehl.Datei
+		for _, e := range list {
+			if e.Datei != nil {
+				out = append(out, e.Datei)
+			}
+		}
+		return out
+	}
+}

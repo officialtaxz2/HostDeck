@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 )
 
@@ -39,6 +40,9 @@ func (p *Probe) WipePlan(ctx context.Context, rec *Record) (remove, keep []strin
 			word = "Image"
 		}
 		remove = append(remove, fmt.Sprintf("%d %s (außer solchen, die noch ein anderer Container braucht)", len(r.images), word))
+	}
+	for _, n := range p.commands(rec) {
+		remove = append(remove, "Eigener Befehl beim Aktualisieren von "+n)
 	}
 	keep = append(append(keep, r.kept...), kept...)
 	return remove, keep
@@ -135,8 +139,47 @@ func (p *Probe) Wipe(ctx context.Context, rec *Record) error {
 			fail("gestoppt.json: %v", err)
 		}
 	}
+	for _, msg := range p.dropCommands(rec) {
+		fail("%s", msg)
+	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// commands nennt die Projekte aus rec, die hier einen eigenen Befehl haben.
+func (p *Probe) commands(rec *Record) []string {
+	if p.Commands == nil {
+		return nil
+	}
+	var out []string
+	for _, n := range rec.Commands {
+		if _, _, err := p.Commands.Get(n); !errors.Is(err, befehl.ErrNone) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// dropCommands entfernt die eigenen Befehle der Projekte aus rec; ohne
+// das Projekt ergeben sie keinen Sinn. Zurück kommen die Fehler.
+func (p *Probe) dropCommands(rec *Record) []string {
+	if p.Commands == nil {
+		return nil
+	}
+	var errs, gone []string
+	for _, n := range rec.Commands {
+		ok, err := p.Commands.Remove(n)
+		switch {
+		case err != nil:
+			errs = append(errs, "eigener Befehl von "+n+": "+err.Error())
+		case ok:
+			gone = append(gone, n)
+		}
+	}
+	if len(gone) > 0 {
+		p.printf("  ✓ Eigener Befehl entfernt: %s\n", strings.Join(gone, ", "))
+	}
+	return errs
 }

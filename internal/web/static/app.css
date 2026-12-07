@@ -867,6 +867,10 @@ a.pr-p:hover { color: var(--ink); }
 .up-opt input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--ac); }
 .up-opt .blk { display: block; font-size: 13px; }
 .up-log { max-height: 18rem; }
+.up-cmd .up-cmd-text { min-height: 0; max-height: 10rem; }
+.up-cmd .op-kv { margin-top: 10px; }
+.up-cmd .op-kv dd { min-width: 0; overflow-wrap: anywhere; }
+.up-commits { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
 .up-tag { font-size: 11px; padding: 1px 7px; vertical-align: 1px; }
 .up-dlg { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
 
