@@ -16,7 +16,8 @@ import (
 
 // RunCommand führt einen eigenen Befehl aus: bash -c im Ordner, als eigene
 // Prozessgruppe, ohne Eingabe und mit schmaler Umgebung. Beim Zeitlimit
-// bekommt die ganze Gruppe SIGTERM, nach killDelay SIGKILL. Die Ausgabe
+// bekommt die ganze Gruppe SIGTERM, nach killDelay SIGKILL; ebenso, was
+// nach dem Ende des Skripts in der Gruppe noch läuft. Die Ausgabe
 // geht nur nach out, ohne Zwischenpuffer.
 func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, spec.Timeout)
@@ -52,6 +53,16 @@ func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (in
 	// Wait nicht ewig darauf.
 	cmd.WaitDelay = killDelay + 5*time.Second
 	err := cmd.Run()
+	// Was das Skript im Hintergrund gestartet hat, endet mit ihm: Sonst
+	// liefe es unbemerkt weiter, im Dienst von HostDeck.
+	if cmd.Process != nil {
+		pid := cmd.Process.Pid
+		if syscall.Kill(-pid, 0) == nil {
+			io.WriteString(out, "Hintergrundprozesse des Befehls laufen noch; HostDeck beendet sie.\n")
+			_ = syscall.Kill(-pid, syscall.SIGTERM)
+			time.AfterFunc(killDelay, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		}
+	}
 	if ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return -1, ErrTimeout
 	}

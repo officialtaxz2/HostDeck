@@ -138,6 +138,7 @@ und Benutzer. Deine Projekte, Container und Caddy bleiben, wie sie sind. Die Dat
 | Backup-Passwort | `/root/.hostdeck/passwort` (nur root) |
 | mit Nebenservern (Hauptserver) | `/var/lib/hostdeck/verbund/` (Liste, eigener SSH-Schlüssel) |
 | beim Verschieben eines Projekts | `/var/lib/hostdeck/verschieben/<Umzug>/` (bis Abschließen), auf dem Hauptserver `/var/lib/hostdeck/verschiebungen.json` |
+| mit eigenem Befehl beim Aktualisieren | `/var/lib/hostdeck/befehle/<projekt>.json` (nur root, `sudo hostdeck befehl`) |
 | als Nebenserver | `/var/lib/hostdeck/nebenserver.json`, eine Zeile mit `hostdeck gespraech` in `/root/.ssh/authorized_keys` |
 | Dienste | `hostdeck-dienst` (root, ohne Netzwerk-Port), `hostdeck-web` (eigener Benutzer `hostdeck-web`, abgeschottet) |
 | nach dem Freischalten | `hostdeck.caddy` neben dem Caddyfile, Socket `hostdeck-web.socket` |

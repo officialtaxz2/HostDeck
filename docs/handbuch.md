@@ -142,6 +142,51 @@ Auf derselben Seite schaltest du den Hinweis auf neue Versionen an oder aus. Ist
 HostDeck einmal am Tag bei GitHub nach dem neuesten Release; GitHub sieht dabei nur die Adresse des
 Servers und die Version. Eingespielt wird nie von selbst.
 
+## Eigener Befehl beim Aktualisieren
+
+Manche Projekte bringen ihr eigenes Setup-Skript mit, das mehr tut als Images holen und neu starten.
+Für so ein Projekt legst du am Server einen eigenen Befehl fest; beim **Aktualisieren** im Leitstand
+läuft dann dieser Befehl statt Compose:
+
+```bash
+sudo hostdeck befehl neko --setzen 'bash setup.sh --no-cache'
+sudo hostdeck befehl neko --setzen 'bash setup.sh' --ordner /opt/neko/docker --zeitlimit 90m
+sudo hostdeck befehl neko               # zeigen
+sudo hostdeck befehl                    # alle zeigen
+sudo hostdeck befehl neko --entfernen   # wieder Compose
+```
+
+Setzen, Ändern und Entfernen geht nur so, als root am Server; der Leitstand zeigt den Befehl nur. Der
+Befehl liegt in `/var/lib/hostdeck/befehle/<projekt>.json` (nur root) und steht mit Wortlaut im
+Protokoll. Er läuft nur beim Aktualisieren, nie beim Starten oder nach einem Neustart.
+
+**Git holt HostDeck selbst.** Liegt der Projektordner in Git, holt die Vorschau die neuen Commits und
+zeigt sie mit den geänderten Dateien. Beim Start spult HostDeck Git genau auf diesen Stand vor (nur
+ohne Zusammenführen) und führt dann den Befehl aus. Ein `git pull` im Befehl ist deshalb unnötig; es
+holte auch Commits, die nach der Vorschau kamen. Hat der Ordner nicht committete Änderungen, bleibt Git,
+wie es ist, und der Befehl läuft auf dem jetzigen Stand. Ruft der Befehl eine Datei im Projekt auf (etwa
+`setup.sh`), muss sie in Git liegen und unverändert sein, sonst startet nichts.
+
+**Wie er läuft.** Im Ordner des Befehls (Standard: der Compose-Ordner; er muss im Projektordner liegen)
+als Besitzer dieses Ordners mit dessen Gruppen, mit `/bin/bash -c`, ohne Eingabe und mit knapper Umgebung
+(`PATH`, `HOME`, `LANG`), höchstens 45 Minuten (einstellbar bis 3 Stunden). Ist der Besitzer in der
+Gruppe `docker`, darf der Befehl Docker nutzen; die Vorschau sagt es. Die ganze Ausgabe liegt zusätzlich
+in `/var/lib/hostdeck/aktualisieren/ausgabe-<projekt>-<zeit>.log` (die letzten fünf).
+
+**Vorher und nachher.** Vorher legt HostDeck die laufenden Images und den Git-Stand als Rückfall
+beiseite. Danach legt es Dienste neu an, die noch mit dem alten Image laufen oder stehen, und prüft alle
+Dienste, die vorher liefen (laufen, bleiben ruhig, Healthcheck grün, Domains antworten wie vorher).
+Scheitert der Befehl oder die Prüfung, kommen Images und Git von selbst zurück; geht das nicht ganz,
+sagt HostDeck genau, was offen ist. **Zurück auf vorher** geht danach wie sonst. Was der Befehl sonst
+ändert (Dateien außerhalb von Git, Volumes, Datenbanken, Pakete), bleibt; mach vor heiklen Änderungen ein
+Backup.
+
+**Backup und Verschieben.** Der Befehl eines Projekts kommt im Backup mit. Beim Zurückspielen und beim
+Verschieben legt HostDeck ihn drüben wieder an, und er gilt dort sofort. Herkunft und Wortlaut stehen in
+der Vorschau des Aktualisierens, beim Verschieben auch im Protokoll und als Mitteilung. Einen dort am
+Server gesetzten Befehl ersetzt er nicht. Ein Ziel mit älterem HostDeck nimmt ihn nicht an; die Vorschau
+des Verschiebens sagt das.
+
 ## Zugang von außen (Freischalten über Caddy)
 
 Läuft auf dem Server Caddy als systemd-Dienst mit einem Caddyfile, kann `hostdeck` den Leitstand unter

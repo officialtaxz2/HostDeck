@@ -7,8 +7,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -102,12 +105,30 @@ func TestRunCommandBackgroundAfterExit(t *testing.T) {
 	killDelay = 200 * time.Millisecond
 	defer func() { killDelay = old }()
 	start := time.Now()
-	code, err := Exec{}.RunCommand(context.Background(), CommandSpec{Dir: t.TempDir(), Script: `sleep 30 & echo fertig`, Timeout: time.Minute}, &syncBuf{})
+	dir := t.TempDir()
+	out := &syncBuf{}
+	code, err := Exec{}.RunCommand(context.Background(), CommandSpec{Dir: dir, Script: `sleep 30 & echo $! > bg.pid; echo fertig`, Timeout: time.Minute}, out)
 	if err != nil || code != 0 {
 		t.Fatalf("%d %v", code, err)
 	}
 	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("Wait hing %s am Hintergrundprozess", took)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "bg.pid"))
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Der Hintergrundprozess endet mit dem Befehl.
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("sleep %d läuft nach dem Befehl weiter", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), "Hintergrundprozesse des Befehls") {
+		t.Errorf("Ausgabe: %s", out.String())
 	}
 }
 
