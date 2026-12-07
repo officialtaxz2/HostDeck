@@ -543,6 +543,7 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("GET /intern/befehl", d.admin(d.handleCommands))
 		mux.HandleFunc("POST /intern/befehl", d.admin(d.handleSetCommand))
 		mux.HandleFunc("POST /intern/befehl/entfernen", d.admin(d.handleRemoveCommand))
+		mux.HandleFunc("POST /intern/befehl/angekommen", d.admin(d.handleArrivedCommands))
 	}
 	return d.peer(limitBody(mux))
 }
@@ -590,12 +591,15 @@ func (d *Dienst) Serve(ctx context.Context, ln net.Listener) error {
 		},
 	}
 	rec, _ := d.Updates.(updateRecoverer)
-	if d.Recover != nil || d.Shift != nil || rec != nil {
+	if d.Recover != nil || d.Shift != nil || rec != nil || d.Befehle != nil {
 		d.wg.Add(1)
 		go func() {
 			defer d.wg.Done()
 			if rec != nil {
 				d.recoverUpdates(ctx, rec)
+			}
+			if d.Befehle != nil {
+				d.noteRestoredCommands()
 			}
 			if d.Recover != nil {
 				d.rescue(ctx)

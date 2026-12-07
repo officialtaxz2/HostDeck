@@ -222,6 +222,28 @@ func (u *Updater) checkCalled(ctx context.Context, g *GitState, files []string) 
 	return ""
 }
 
+// checkNoGit: Ohne prüfbares Git kann HostDeck nicht sehen, ob Dateien, die
+// der Befehl aufruft, verändert sind. Dann startet er nicht, außer der Ordner
+// liegt gar nicht in Git und root hat das beim Setzen erlaubt (--ohne-git).
+// Ein Git-Ordner, den der Gitschutz ablehnt, zählt nie als „ohne Git“: Ein
+// geändertes .git/config kann selbst schon eine Manipulation sein.
+func checkNoGit(gerr error, called []string, d *befehl.Datei) string {
+	if gerr == nil || len(called) == 0 {
+		return ""
+	}
+	files := strings.Join(called, ", ")
+	var refused *GitRefused
+	switch {
+	case errors.As(gerr, &refused):
+		return refused.Error() + ". HostDeck kann so nicht prüfen, ob " + files + " verändert ist, und führt den Befehl nicht aus. Sieh dir den Git-Ordner an."
+	case errors.Is(gerr, errNoGit) && d.Aktualisieren.OhneGit:
+		return ""
+	case errors.Is(gerr, errNoGit):
+		return "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl so nicht aus. Soll er ohne Git laufen, erlaube das am Server: sudo hostdeck befehl " + d.Projekt + " --setzen '…' --ohne-git"
+	}
+	return "Git-Stand nicht lesbar (" + firstLine(gerr.Error()) + "). HostDeck kann nicht prüfen, ob " + files + " verändert ist, und führt den Befehl nicht aus."
+}
+
 // running sind die Dienste, die gerade laufen.
 func running(p *Project) []string {
 	var out []string
@@ -235,7 +257,7 @@ func running(p *Project) []string {
 
 func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, sum string) (Plan, error) {
 	pl := Plan{Project: p.Name, Options: []PlanService{}, Services: []string{}, Steps: []string{}}
-	cp := &CommandPlan{Command: d.Aktualisieren.Befehl, Timeout: d.Timeout().String(), Origin: d.Herkunft.Text(),
+	cp := &CommandPlan{Command: d.Aktualisieren.Befehl, Timeout: d.TimeoutText(), Origin: d.Herkunft.Text(),
 		FromHere: d.Herkunft.Art == befehl.AmServer, Sum: sum}
 	pl.Command = cp
 	run := running(p)
@@ -263,15 +285,20 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 		cp.Called = append(cp.Called, relTo(env.root, f))
 	}
 	g, gerr := u.gitState(ctx, p.Dir, false)
+	if why := checkNoGit(gerr, cp.Called, d); why != "" {
+		pl.Problem = why
+		return pl, nil
+	}
 	var refused *GitRefused
 	switch {
 	case errors.As(gerr, &refused):
-		pl.Notes = append(pl.Notes, refused.Error()+". Der Befehl läuft auf dem jetzigen Stand, und HostDeck kann nicht prüfen, ob die Dateien des Befehls verändert sind.")
+		// Nur ohne aufgerufene Dateien im Projekt, sonst oben ein Problem.
+		pl.Notes = append(pl.Notes, refused.Error()+". Der Befehl läuft auf dem jetzigen Stand, ohne Git vorzuspulen.")
 		g = nil
 	case gerr != nil:
 		g = nil
 		if len(called) > 0 {
-			pl.Notes = append(pl.Notes, "Der Projektordner liegt nicht in Git. HostDeck kann nicht prüfen, ob "+strings.Join(cp.Called, ", ")+" verändert ist; wer in den Ordner schreiben kann, bestimmt mit, was hier läuft.")
+			pl.Notes = append(pl.Notes, "Der Projektordner liegt nicht in Git; am Server ist erlaubt, dass der Befehl trotzdem läuft (--ohne-git). HostDeck kann nicht prüfen, ob "+strings.Join(cp.Called, ", ")+" verändert ist; wer in den Ordner schreiben kann, bestimmt mit, was hier läuft.")
 		}
 	default:
 		cp.GitDir, cp.Head, cp.Target = g.Dir, ShortID(g.Head), g.Head
@@ -430,6 +457,14 @@ func relTo(root, p string) string {
 	return p
 }
 
+func relAll(root string, files []string) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = relTo(root, f)
+	}
+	return out
+}
+
 // lauf-<projekt>.json hält den Rückfall, solange ein eigener Befehl läuft.
 func runFile(project string) string { return "lauf-" + project + ".json" }
 
@@ -472,7 +507,11 @@ func (u *Updater) DoCommand(ctx context.Context, project string, bind Binding, o
 		return res, errors.New("hier läuft kein Dienst des Projekts")
 	}
 	stale := fmt.Errorf("%w: Der Git-Stand hat sich seit der Vorschau geändert. Öffne die Vorschau neu.", ErrBadChoice)
+	called := u.calledFiles(env, d.Aktualisieren.Befehl)
 	g, gerr := u.gitState(ctx, p.Dir, false)
+	if why := checkNoGit(gerr, relAll(env.root, called), d); why != "" {
+		return res, errors.New(why)
+	}
 	if gerr != nil {
 		g = nil
 	}
@@ -487,7 +526,6 @@ func (u *Updater) DoCommand(ctx context.Context, project string, bind Binding, o
 		}
 	}
 	say := func(f string, a ...any) { fmt.Fprintf(out, f+"\n", a...) }
-	called := u.calledFiles(env, d.Aktualisieren.Befehl)
 	if why := u.checkCalled(ctx, g, called); why != "" {
 		return res, errors.New(why)
 	}
@@ -547,7 +585,7 @@ func (u *Updater) DoCommand(ctx context.Context, project string, bind Binding, o
 	// 3. Der Befehl.
 	domains := u.domainsOf(project)
 	before := u.probe(ctx, domains)
-	say("Eigener Befehl in %s als %s (höchstens %s): %s", env.dir, env.acc.Name, d.Timeout(), d.Aktualisieren.Befehl)
+	say("Eigener Befehl in %s als %s (höchstens %s): %s", env.dir, env.acc.Name, d.TimeoutText(), d.Aktualisieren.Befehl)
 	if logName != "" {
 		say("Die ganze Ausgabe steht auch in %s.", logName)
 	}
@@ -558,7 +596,7 @@ func (u *Updater) DoCommand(ctx context.Context, project string, bind Binding, o
 	var failed string
 	switch {
 	case errors.Is(rerr, ErrTimeout):
-		failed = "Der Befehl lief länger als " + d.Timeout().String() + " und wurde beendet"
+		failed = "Der Befehl lief länger als " + d.TimeoutText() + " und wurde beendet"
 	case rerr != nil:
 		failed = "Der Befehl ließ sich nicht ausführen: " + short(rerr)
 	case code != 0:
@@ -838,13 +876,17 @@ func (u *Updater) CheckFile(ctx context.Context, d *befehl.Datei) ([]string, err
 	} else {
 		who += ", ohne Zugriff auf Docker"
 	}
-	notes := []string{who + ", höchstens " + d.Timeout().String() + "."}
+	notes := []string{who + ", höchstens " + d.TimeoutText() + "."}
+	called := u.calledFiles(env, d.Aktualisieren.Befehl)
 	g, gerr := u.gitState(ctx, p.Dir, false)
 	if gerr != nil {
 		g = nil
-		notes = append(notes, "Der Projektordner liegt nicht in Git (oder HostDeck ruft dort kein Git auf). Der Befehl läuft dann auf dem jetzigen Stand.")
-	}
-	if why := u.checkCalled(ctx, g, u.calledFiles(env, d.Aktualisieren.Befehl)); why != "" {
+		if why := checkNoGit(gerr, relAll(env.root, called), d); why != "" {
+			notes = append(notes, "Beim Aktualisieren startet so nichts: "+why)
+		} else {
+			notes = append(notes, "Der Projektordner liegt nicht in Git (oder HostDeck ruft dort kein Git auf). Der Befehl läuft dann auf dem jetzigen Stand.")
+		}
+	} else if why := u.checkCalled(ctx, g, called); why != "" {
 		notes = append(notes, "Beim Aktualisieren startet so nichts: "+why)
 	}
 	for _, w := range befehl.Words(d.Aktualisieren.Befehl) {

@@ -109,7 +109,7 @@ func TestCommandPlan(t *testing.T) {
 		t.Fatalf("Plan: %+v", pl)
 	}
 	cp := pl.Command
-	if cp.Command != setupCmd || cp.Dir != shopDir || cp.User != "root" || !cp.Docker || cp.Timeout != "45m0s" || !cp.FromHere {
+	if cp.Command != setupCmd || cp.Dir != shopDir || cp.User != "root" || !cp.Docker || cp.Timeout != "45 min" || !cp.FromHere {
 		t.Errorf("Befehl: %+v", cp)
 	}
 	if cp.Target != commit2 || cp.Head != ShortID(commit1) || len(cp.Commits) != 1 || cp.Sum == "" {
@@ -148,6 +148,62 @@ func TestCommandPlanProblems(t *testing.T) {
 		_, err := u.DoCommand(context.Background(), "shop", Binding{Target: commit1, Sum: pl.Command.Sum}, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "lokal geändert") {
 			t.Errorf("Lauf: %v", err)
+		}
+	})
+	// Wer in den Projektordner schreiben kann, darf den Schutz nicht
+	// abschalten, indem er Git kaputt macht oder entfernt.
+	t.Run("Git abgelehnt", func(t *testing.T) {
+		f, u := cmdRig(t, setupCmd)
+		f.gitRefused = "in .git/config steht „core.fsmonitor“"
+		pl := planOf(t, u)
+		if !strings.Contains(pl.Problem, "core.fsmonitor") || !strings.Contains(pl.Problem, "setup.sh") {
+			t.Errorf("Problem: %q", pl.Problem)
+		}
+		_, err := u.DoCommand(context.Background(), "shop", Binding{Sum: pl.Command.Sum}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "core.fsmonitor") {
+			t.Errorf("Lauf: %v", err)
+		}
+		// Auch „ohne Git erlaubt“ hilft hier nicht.
+		d, _ := befehl.New("shop", setupCmd, "", "", time.Now())
+		d.Aktualisieren.OhneGit = true
+		u.Befehle.Put(d)
+		if pl := planOf(t, u); !strings.Contains(pl.Problem, "core.fsmonitor") {
+			t.Errorf("mit --ohne-git: %q", pl.Problem)
+		}
+	})
+	t.Run("Git abgelehnt, Befehl ohne Datei", func(t *testing.T) {
+		f, u := cmdRig(t, "docker compose build --pull")
+		f.gitRefused = "in .git/config steht „core.fsmonitor“"
+		if pl := planOf(t, u); pl.Problem != "" || !strings.Contains(strings.Join(pl.Notes, " "), "ohne Git vorzuspulen") {
+			t.Errorf("Plan: %q %v", pl.Problem, pl.Notes)
+		}
+	})
+	t.Run("ohne Git", func(t *testing.T) {
+		_, u := cmdRig(t, setupCmd)
+		u.GitCheck = func(string) (GitRepo, error) { return GitRepo{}, errNoGit }
+		pl := planOf(t, u)
+		if !strings.Contains(pl.Problem, "liegt nicht in Git") || !strings.Contains(pl.Problem, "--ohne-git") {
+			t.Errorf("Problem: %q", pl.Problem)
+		}
+		_, err := u.DoCommand(context.Background(), "shop", Binding{Sum: pl.Command.Sum}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "liegt nicht in Git") {
+			t.Errorf("Lauf: %v", err)
+		}
+		notes, err := u.CheckFile(context.Background(), mustCommand(t, u))
+		if err != nil || !strings.Contains(strings.Join(notes, " "), "startet so nichts") {
+			t.Errorf("Setzen: %v %v", notes, err)
+		}
+		// Am Server ausdrücklich erlaubt: Der Befehl läuft, mit Hinweis.
+		d, _ := befehl.New("shop", setupCmd, "", "", time.Now())
+		d.Aktualisieren.OhneGit = true
+		sum, _ := u.Befehle.Put(d)
+		pl = planOf(t, u)
+		if pl.Problem != "" || !strings.Contains(strings.Join(pl.Notes, " "), "--ohne-git") || !strings.Contains(pl.Back, "kommen die Images von selbst") {
+			t.Fatalf("Plan: %q %v %q", pl.Problem, pl.Notes, pl.Back)
+		}
+		res, err := u.DoCommand(context.Background(), "shop", Binding{Sum: sum}, io.Discard)
+		if err != nil || !res.OK {
+			t.Errorf("Lauf: %+v %v", res, err)
 		}
 	})
 	t.Run("Ordner außerhalb", func(t *testing.T) {
@@ -299,7 +355,7 @@ func TestCommandFails(t *testing.T) {
 		f.script = func(*fakeServer, CommandSpec, io.Writer) (int, error) { return -1, ErrTimeout }
 		pl := planOf(t, u)
 		res, _ := u.DoCommand(context.Background(), "shop", bindOf(pl), io.Discard)
-		if !res.RolledBack || !strings.Contains(res.Problem, "länger als 45m0s") {
+		if !res.RolledBack || !strings.Contains(res.Problem, "länger als 45 min") {
 			t.Errorf("%+v", res)
 		}
 	})
@@ -448,4 +504,13 @@ func TestCheckWithCommand(t *testing.T) {
 	if pc.Own == nil || pc.Own.State != Newer || pc.Own.Command != setupCmd || pc.NewerCount() < 1 {
 		t.Errorf("%+v", pc.Own)
 	}
+}
+
+func mustCommand(t *testing.T, u *Updater) *befehl.Datei {
+	t.Helper()
+	d, _, err := u.Befehle.Get("shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }

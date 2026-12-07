@@ -1423,6 +1423,16 @@ func (j *Job) keepCommands(p *Plan, rec *Record) {
 		}
 		rec.Commands = append(rec.Commands, d.Projekt)
 		j.printf("  ✓ %s: %s\n    Gilt hier sofort beim Aktualisieren. Ansehen oder ändern: sudo hostdeck befehl %s\n", d.Projekt, d.Aktualisieren.Befehl, d.Projekt)
+		if old != nil {
+			j.printf("    Ersetzt den früher mitgebrachten Befehl: %s\n", old.Aktualisieren.Befehl)
+		}
+		// Beim Verschieben meldet der Dienst die Ankunft selbst; aus dem
+		// Backup merkt das Zurückspielen sie für ihn vor.
+		if art == befehl.Backup {
+			if err := j.Commands.MarkArrived(d.Projekt); err != nil {
+				j.printf("    ! Für Protokoll und Mitteilung nicht vorgemerkt: %v\n", err)
+			}
+		}
 	}
 }
 

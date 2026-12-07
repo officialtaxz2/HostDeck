@@ -564,6 +564,12 @@ func (u *Updater) resetGit(ctx context.Context, gits []FallbackGit, out io.Write
 		if _, err := u.git(ctx, g.Dir, out, "reset", "--keep", "--quiet", g.Head); err != nil {
 			fmt.Fprintf(out, "  ging nicht: %v\n", firstLine(err.Error()))
 			failed = append(failed, "Git in "+g.Dir+" blieb auf "+ShortID(now)+" ("+firstLine(err.Error())+")")
+			continue
+		}
+		// reset --keep behält lokale Änderungen. Sie zu nennen hilft, wenn
+		// danach etwas nicht wieder anläuft.
+		if st, err := u.git(ctx, g.Dir, nil, "diff", "--name-only", "HEAD"); err == nil && st != "" {
+			fmt.Fprintf(out, "  Lokal geändert, bleibt so: %s\n", strings.ReplaceAll(st, "\n", ", "))
 		}
 	}
 	return failed
@@ -668,7 +674,11 @@ func (u *Updater) RevertPlan(project string) (Plan, error) {
 	}
 	pl.Back = "Wieder aktualisieren."
 	if len(fb.Git) > 0 {
-		pl.Notes = append(pl.Notes, "Lässt sich Git nicht zurücksetzen (etwa weil eine Datei dort seitdem geändert wurde), sagt HostDeck das; die Images kommen trotzdem zurück.")
+		n := "Lässt sich Git nicht zurücksetzen (etwa weil eine Datei dort seitdem geändert wurde), sagt HostDeck das"
+		if len(pl.Services) > 0 {
+			n += "; die Images kommen trotzdem zurück"
+		}
+		pl.Notes = append(pl.Notes, n+".")
 	}
 	if u.Domains != nil {
 		pl.Domains = u.Domains(project)

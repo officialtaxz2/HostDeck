@@ -101,3 +101,59 @@ func TestWords(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// Die Merkliste für Ankünfte aus dem Backup: je Projekt einmal, danach
+// leer, und List hält sie nicht für einen Befehl.
+func TestArrived(t *testing.T) {
+	s := &Store{Dir: filepath.Join(t.TempDir(), "befehle")}
+	if s.ArrivedPending() {
+		t.Error("ohne Ordner vorgemerkt")
+	}
+	if got, err := s.TakeArrived(); got != nil || err != nil {
+		t.Errorf("leer: %v %v", got, err)
+	}
+	d, _ := New("neko", "bash setup.sh", "", "", time.Now())
+	if _, err := s.Put(d); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"neko", "shop", "neko"} {
+		if err := s.MarkArrived(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.MarkArrived("../x"); err == nil {
+		t.Error("ungültiges Projekt vorgemerkt")
+	}
+	if fi, err := os.Stat(filepath.Join(s.Dir, ".angekommen")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("Merkliste: %v %v", fi, err)
+	}
+	if list, _ := s.List(); len(list) != 1 || list[0].Name != "neko" {
+		t.Errorf("Liste: %+v", list)
+	}
+	if !s.ArrivedPending() {
+		t.Error("nicht vorgemerkt")
+	}
+	got, err := s.TakeArrived()
+	if err != nil || strings.Join(got, ",") != "neko,shop" {
+		t.Errorf("genommen: %v %v", got, err)
+	}
+	if s.ArrivedPending() {
+		t.Error("nach dem Nehmen noch vorgemerkt")
+	}
+	if got, _ := s.TakeArrived(); got != nil {
+		t.Errorf("zweimal genommen: %v", got)
+	}
+	var none *Store
+	if none.MarkArrived("neko") != nil || none.ArrivedPending() {
+		t.Error("nil-Store")
+	}
+}
+
+func TestTimeoutText(t *testing.T) {
+	for limit, want := range map[string]string{"": "45 min", "90m": "1 h 30 min", "2h": "2 h", "1m30s": "1 min 30 s"} {
+		d := &Datei{Aktualisieren: Aktualisieren{Zeitlimit: limit}}
+		if got := d.TimeoutText(); got != want {
+			t.Errorf("%q: %q, erwartet %q", limit, got, want)
+		}
+	}
+}

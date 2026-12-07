@@ -87,10 +87,12 @@ Vorschau und Passwort, gebunden an den Stand der Vorschau (Prüfsumme der Datei 
 Befehl läuft als Besitzer seines Ordners mit dessen Gruppen, nie als root (außer der Ordner gehört root),
 ohne Eingabe, mit knapper Umgebung ohne Zugangsdaten von HostDeck und mit Zeitlimit; danach endet seine
 ganze Prozessgruppe. Getragenes Restrisiko: Wer in den Projektordner schreiben kann, bestimmt mit, was
-der Befehl tut. Dateien, die er aufruft, müssen deshalb in Git liegen und unverändert sein, aber was diese
-ihrerseits aufrufen, prüft HostDeck nicht; ist der Besitzer in der Gruppe `docker`, hat der Befehl so viel
+der Befehl tut. Dateien, die er aufruft, müssen deshalb in Git liegen und unverändert sein; kann HostDeck
+das nicht prüfen (Git-Ordner abgelehnt, Git nicht lesbar), startet er nicht. Nur für einen Ordner ganz
+ohne Git kann root beim Setzen ausdrücklich erlauben, dass er trotzdem läuft (`--ohne-git`). Was diese
+Dateien ihrerseits aufrufen, prüft HostDeck nicht; ist der Besitzer in der Gruppe `docker`, hat der Befehl so viel
 Macht wie root. Beim Verschieben und Zurückspielen kommt der Befehl mit und gilt sofort (wie die
-Compose-Datei, siehe „Verschieben vertraut der Quelle“).
+Compose-Datei, siehe „Verschieben vertraut der Quelle“); Protokoll und Mitteilung nennen die Ankunft.
 
 **Wenn ein Nebenserver übernommen ist.** Wer root auf einem Nebenserver hat, erreicht den Hauptserver nur
 über die Antworten auf dessen Aufträge. Was der Leitstand davon an den Browser weiterreicht, ist auf Daten

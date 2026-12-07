@@ -165,11 +165,15 @@ zeigt sie mit den geänderten Dateien. Beim Start spult HostDeck Git genau auf d
 ohne Zusammenführen) und führt dann den Befehl aus. Ein `git pull` im Befehl ist deshalb unnötig; es
 holte auch Commits, die nach der Vorschau kamen. Hat der Ordner nicht committete Änderungen, bleibt Git,
 wie es ist, und der Befehl läuft auf dem jetzigen Stand. Ruft der Befehl eine Datei im Projekt auf (etwa
-`setup.sh`), muss sie in Git liegen und unverändert sein, sonst startet nichts.
+`setup.sh`), muss sie in Git liegen und unverändert sein, sonst startet nichts. Das gilt auch, wenn
+HostDeck Git dort nicht prüfen kann: Lehnt es den Git-Ordner ab (etwa wegen eines Eintrags in
+`.git/config`, der beim Aufruf von Git ein Programm starten würde), startet nichts. Liegt der Ordner gar
+nicht in Git, startet so ein Befehl nur, wenn du ihn mit `--ohne-git` gesetzt hast; dann prüft HostDeck
+die Datei nicht, und die Vorschau sagt das.
 
 **Wie er läuft.** Im Ordner des Befehls (Standard: der Compose-Ordner; er muss im Projektordner liegen)
 als Besitzer dieses Ordners mit dessen Gruppen, mit `/bin/bash -c`, ohne Eingabe und mit knapper Umgebung
-(`PATH`, `HOME`, `LANG`), höchstens 45 Minuten (einstellbar bis 3 Stunden). Ist der Besitzer in der
+(`PATH`, `HOME`, `LANG`, `LC_ALL`), höchstens 45 Minuten (einstellbar bis 3 Stunden). Ist der Besitzer in der
 Gruppe `docker`, darf der Befehl Docker nutzen; die Vorschau sagt es. Die ganze Ausgabe liegt zusätzlich
 in `/var/lib/hostdeck/aktualisieren/ausgabe-<projekt>-<zeit>.log` (die letzten fünf).
 
@@ -183,8 +187,8 @@ Backup.
 
 **Backup und Verschieben.** Der Befehl eines Projekts kommt im Backup mit. Beim Zurückspielen und beim
 Verschieben legt HostDeck ihn drüben wieder an, und er gilt dort sofort. Herkunft und Wortlaut stehen in
-der Vorschau des Aktualisierens, beim Verschieben auch im Protokoll und als Mitteilung. Einen dort am
-Server gesetzten Befehl ersetzt er nicht. Ein Ziel mit älterem HostDeck nimmt ihn nicht an; die Vorschau
+der Vorschau des Aktualisierens, im Protokoll und als Mitteilung (nach dem Zurückspielen, sobald der
+Dienst dort läuft). Einen dort am Server gesetzten Befehl ersetzt er nicht. Ein Ziel mit älterem HostDeck nimmt ihn nicht an; die Vorschau
 des Verschiebens sagt das.
 
 ## Zugang von außen (Freischalten über Caddy)

@@ -518,7 +518,7 @@ func (d *Dienst) shiftOp(ctx context.Context, req shiftReq, out io.Writer) (any,
 	case opUnpack:
 		up, err := d.Shift.Unpack(ctx, req.ID, out)
 		if err == nil {
-			d.noteArrivedCommands(up.Commands)
+			d.noteArrivedCommands(up.Commands, false)
 		}
 		return up, err
 	case opRelease:

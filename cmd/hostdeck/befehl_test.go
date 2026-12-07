@@ -47,7 +47,7 @@ func TestBefehlUnterbefehl(t *testing.T) {
 		return code, so.String(), se.String()
 	}
 	// Projekt vorn, Optionen danach, & und Leerzeichen im Befehl.
-	if code, so, se := run(true, "neko", "--setzen", "git pull && bash setup.sh --no-cache", "--zeitlimit", "90m"); code != 0 || !strings.Contains(so, "Eigener Befehl für neko gesetzt") || !strings.Contains(so, "1h30m0s") {
+	if code, so, se := run(true, "neko", "--setzen", "git pull && bash setup.sh --no-cache", "--zeitlimit", "90m"); code != 0 || !strings.Contains(so, "Eigener Befehl für neko gesetzt") || !strings.Contains(so, "1 h 30 min") {
 		t.Fatalf("setzen: %d %s %s", code, so, se)
 	}
 	f, _, err := store.Get("neko")
@@ -59,6 +59,16 @@ func TestBefehlUnterbefehl(t *testing.T) {
 	}
 	if code, so, _ := run(true); code != 0 || !strings.Contains(so, "neko: eigener Befehl") {
 		t.Errorf("alle: %d %s", code, so)
+	}
+	// --ohne-git landet in der Datei und in der Anzeige, nur mit --setzen.
+	if code, so, se := run(true, "neko", "--setzen", "bash setup.sh", "--ohne-git"); code != 0 || !strings.Contains(so, "Ohne Git:  erlaubt") {
+		t.Fatalf("ohne Git: %d %s %s", code, so, se)
+	}
+	if f, _, _ := store.Get("neko"); f == nil || !f.Aktualisieren.OhneGit {
+		t.Errorf("Datei ohne Git: %+v", f)
+	}
+	if code, _, se := run(true, "neko", "--ohne-git"); code != 2 || !strings.Contains(se, "--ohne-git") {
+		t.Errorf("--ohne-git allein: %d %s", code, se)
 	}
 	if code, _, se := run(true, "neko", "--setzen", "x", "--zeitlimit", "9h"); code != 1 || !strings.Contains(se, "Fehler") {
 		t.Errorf("zu langes Zeitlimit: %d %s", code, se)

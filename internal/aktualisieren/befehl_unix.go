@@ -22,6 +22,8 @@ import (
 func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, spec.Timeout)
 	defer cancel()
+	// Einmal lesen: Die Goroutinen unten laufen über das Ende hinaus.
+	delay := killDelay
 	// umask wie in einer üblichen Shell, nicht die strenge des Dienstes:
 	// Sonst wären Dateien, die das Skript anlegt, nur für den Besitzer
 	// lesbar.
@@ -47,14 +49,14 @@ func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (in
 		pid := cmd.Process.Pid
 		_ = syscall.Kill(-pid, syscall.SIGTERM)
 		go func() {
-			time.Sleep(killDelay)
+			time.Sleep(delay)
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}()
 		return nil
 	}
 	// Hält ein Hintergrundprozess des Skripts die Ausgabe offen, wartet
 	// Wait nicht ewig darauf.
-	cmd.WaitDelay = killDelay + 5*time.Second
+	cmd.WaitDelay = delay + 5*time.Second
 	err := cmd.Run()
 	// Was das Skript im Hintergrund gestartet hat, endet mit ihm: Sonst
 	// liefe es unbemerkt weiter, im Dienst von HostDeck.
@@ -63,7 +65,7 @@ func (Exec) RunCommand(ctx context.Context, spec CommandSpec, out io.Writer) (in
 		if syscall.Kill(-pid, 0) == nil {
 			io.WriteString(out, "Hintergrundprozesse des Befehls laufen noch; HostDeck beendet sie.\n")
 			_ = syscall.Kill(-pid, syscall.SIGTERM)
-			time.AfterFunc(killDelay, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+			time.AfterFunc(delay, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
 		}
 	}
 	if ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {

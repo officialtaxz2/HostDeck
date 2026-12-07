@@ -79,6 +79,16 @@ func TestBefehlKommtAn(t *testing.T) {
 	if d, _, _ := store.Get("neko"); d == nil || d.Herkunft.Art != befehl.Backup || !strings.Contains(d.Herkunft.Text(), "aus dem Backup von vps1") {
 		t.Errorf("neko: %+v", d)
 	}
+	// Nur die Ankunft aus dem Backup merkt sich das Zurückspielen für den
+	// Dienst vor; beim Verschieben meldet er sie selbst.
+	if got, _ := store.TakeArrived(); strings.Join(got, ",") != "neko" {
+		t.Errorf("vorgemerkt: %v", got)
+	}
+	// Ein früher mitgebrachter Befehl wird ersetzt, und die Ausgabe sagt es.
+	j2.keepCommands(&Plan{Source: "vps2", Commands: []*befehl.Datei{cmdFile(t, "neko", "bash neu.sh")}}, &Record{Groups: []GroupRecord{{Name: "neko", Compose: true}}})
+	if !strings.Contains(out.String(), "Ersetzt den früher mitgebrachten Befehl: true") {
+		t.Errorf("Ausgabe:\n%s", out.String())
+	}
 }
 
 // Entfernen der Kopie (oder der alten Fassung nach dem Verschieben) nimmt

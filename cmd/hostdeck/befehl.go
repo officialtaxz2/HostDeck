@@ -35,6 +35,7 @@ func befehlRun(ctx context.Context, args []string, stdout, stderr io.Writer, roo
 	dir := fl.String("ordner", "", "")
 	timeout := fl.String("zeitlimit", "", "")
 	remove := fl.Bool("entfernen", false, "")
+	noGit := fl.Bool("ohne-git", false, "")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
@@ -44,7 +45,7 @@ func befehlRun(ctx context.Context, args []string, stdout, stderr io.Writer, roo
 	case fl.NArg() > 0:
 		fmt.Fprintf(stderr, "Unerwartete Angabe %q. Den Befehl in Anführungszeichen setzen:\n  sudo hostdeck befehl neko --setzen 'git pull && bash setup.sh --no-cache'\n", fl.Arg(0))
 		return 2
-	case project == "" && (given["setzen"] || given["entfernen"] || given["ordner"] || given["zeitlimit"]):
+	case project == "" && (given["setzen"] || given["entfernen"] || given["ordner"] || given["zeitlimit"] || given["ohne-git"]):
 		fmt.Fprint(stderr, "Welches Projekt? Etwa: sudo hostdeck befehl neko --setzen '…'\n")
 		return 2
 	case project != "" && !befehl.ValidProject(project):
@@ -53,8 +54,8 @@ func befehlRun(ctx context.Context, args []string, stdout, stderr io.Writer, roo
 	case given["setzen"] && *remove:
 		fmt.Fprintln(stderr, "--setzen und --entfernen gehen nicht zusammen.")
 		return 2
-	case (given["ordner"] || given["zeitlimit"]) && !given["setzen"]:
-		fmt.Fprintln(stderr, "--ordner und --zeitlimit gehen nur zusammen mit --setzen.")
+	case (given["ordner"] || given["zeitlimit"] || given["ohne-git"]) && !given["setzen"]:
+		fmt.Fprintln(stderr, "--ordner, --zeitlimit und --ohne-git gehen nur zusammen mit --setzen.")
 		return 2
 	}
 	if !root {
@@ -76,7 +77,7 @@ func befehlRun(ctx context.Context, args []string, stdout, stderr io.Writer, roo
 	}
 	switch {
 	case given["setzen"]:
-		rep, err := c.SetCommand(ctx, dienst.CommandRequest{Project: project, Command: *set, Dir: *dir, Timeout: *timeout})
+		rep, err := c.SetCommand(ctx, dienst.CommandRequest{Project: project, Command: *set, Dir: *dir, Timeout: *timeout, WithoutGit: *noGit})
 		if err != nil {
 			return fail(err)
 		}
@@ -144,17 +145,24 @@ func showCommand(w io.Writer, e befehl.Entry) {
 	fmt.Fprintf(w, "%s: eigener Befehl beim Aktualisieren\n", e.Name)
 	fmt.Fprintf(w, "  Befehl:    %s\n", a.Befehl)
 	fmt.Fprintf(w, "  Ordner:    %s\n", dir)
-	fmt.Fprintf(w, "  Zeitlimit: %s\n", e.Datei.Timeout())
+	fmt.Fprintf(w, "  Zeitlimit: %s\n", e.Datei.TimeoutText())
+	if a.OhneGit {
+		fmt.Fprintln(w, "  Ohne Git:  erlaubt (läuft auch, wenn der Ordner nicht in Git liegt)")
+	}
 	fmt.Fprintf(w, "  Herkunft:  %s\n", e.Datei.Herkunft.Text())
 	fmt.Fprintf(w, "  Prüfsumme: %s\n", sum)
 }
 
 const befehlUsage = `sudo hostdeck befehl                      eigene Befehle aller Projekte zeigen
 sudo hostdeck befehl PROJEKT              eigenen Befehl eines Projekts zeigen
-sudo hostdeck befehl PROJEKT --setzen 'BEFEHL' [--ordner ORDNER] [--zeitlimit 90m]
+sudo hostdeck befehl PROJEKT --setzen 'BEFEHL' [--ordner ORDNER] [--zeitlimit 90m] [--ohne-git]
                                           Befehl setzen: Er läuft beim Aktualisieren
                                           statt Compose, in ORDNER (Standard: der
-                                          Compose-Ordner) als dessen Besitzer
+                                          Compose-Ordner) als dessen Besitzer.
+                                          Ruft er Dateien im Projekt auf, müssen sie
+                                          in Git liegen und unverändert sein; liegt
+                                          der Ordner gar nicht in Git, erlaubt
+                                          --ohne-git den Befehl trotzdem
 sudo hostdeck befehl PROJEKT --entfernen  wieder Compose
 `
 

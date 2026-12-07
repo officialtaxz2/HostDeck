@@ -1188,6 +1188,7 @@ body.gate .ls-app { grid-template-columns: minmax(0, 1fr); }
 .gt-note svg { flex: none; margin-top: 1px; }
 .gt-layer, .gt-layer .scrim { z-index: 70; }
 .gt-dlg { position: fixed; left: 50%; top: 50%; z-index: 71; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 24px; border: 1px solid var(--ln3); border-radius: 18px; background: var(--sf); box-shadow: var(--shadow-pop); }
+.gt-dlg > p.ls-note:not(.ls-copy) { margin: 0; }
 .gt-dlg h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.015em; line-height: 1.2; }
 .gt-acts { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 @media (prefers-reduced-motion: no-preference) {

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -66,6 +67,9 @@ type Aktualisieren struct {
 	Ordner string `json:"ordner,omitempty"`
 	// Zeitlimit wie „90m“; leer: DefaultTimeout.
 	Zeitlimit string `json:"zeitlimit,omitempty"`
+	// OhneGit: Liegt der Projektordner nicht in Git, läuft ein Befehl, der
+	// Dateien im Projekt aufruft, nur damit. Nur am Server setzbar.
+	OhneGit bool `json:"ohne_git,omitempty"`
 }
 
 // Herkunft sagt, woher der Befehl kam.
@@ -85,6 +89,23 @@ func (d *Datei) Timeout() time.Duration {
 		return DefaultTimeout
 	}
 	return t
+}
+
+// TimeoutText ist das Zeitlimit zum Lesen, etwa „45 min“ oder „1 h 30 min“.
+func (d *Datei) TimeoutText() string {
+	t := d.Timeout().Round(time.Second)
+	h, m, s := int(t/time.Hour), int(t%time.Hour/time.Minute), int(t%time.Minute/time.Second)
+	var parts []string
+	if h > 0 {
+		parts = append(parts, strconv.Itoa(h)+" h")
+	}
+	if m > 0 {
+		parts = append(parts, strconv.Itoa(m)+" min")
+	}
+	if s > 0 || len(parts) == 0 {
+		parts = append(parts, strconv.Itoa(s)+" s")
+	}
+	return strings.Join(parts, " ")
 }
 
 // Text beschreibt die Herkunft für Vorschau und Protokoll.
@@ -339,6 +360,77 @@ func (s *Store) Remove(project string) (removed bool, err error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// arrivedFile merkt Projekte, deren Befehl beim Zurückspielen aus einem
+// Backup ankam. Der Dienst meldet sie in Protokoll und Mitteilung und leert
+// die Liste; das Zurückspielen läuft auch, wenn der Dienst gerade nicht
+// läuft oder noch nicht eingerichtet ist. Kein .json: List übergeht sie.
+const arrivedFile = ".angekommen"
+
+// MarkArrived merkt project für die Meldung des Dienstes vor.
+func (s *Store) MarkArrived(project string) error {
+	if s == nil || s.Dir == "" {
+		return nil
+	}
+	if !ValidProject(project) {
+		return fmt.Errorf("ungültiger Projektname %q", project)
+	}
+	f, err := os.OpenFile(filepath.Join(s.Dir, arrivedFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND, fileMode)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(project + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// ArrivedPending sagt, ob Projekte vorgemerkt sind.
+func (s *Store) ArrivedPending() bool {
+	if s == nil || s.Dir == "" {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(s.Dir, arrivedFile))
+	return err == nil
+}
+
+// TakeArrived liefert die vorgemerkten Projekte, je einmal, und leert die
+// Liste. Erst umbenannt, dann gelesen: Was währenddessen dazukommt, landet
+// in einer neuen Liste und geht nicht verloren.
+func (s *Store) TakeArrived() ([]string, error) {
+	if s == nil || s.Dir == "" {
+		return nil, nil
+	}
+	p := filepath.Join(s.Dir, arrivedFile)
+	taken := p + tmpSuffix
+	if err := os.Rename(p, taken); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	defer os.Remove(taken)
+	fi, err := os.Lstat(taken)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxFile {
+		return nil, fmt.Errorf("%s ist keine gewöhnliche Merkliste", p)
+	}
+	b, err := os.ReadFile(taken)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if ValidProject(line) && !seen[line] {
+			seen[line] = true
+			out = append(out, line)
+		}
+	}
+	return out, nil
 }
 
 // Entry ist ein Befehl in der Liste; Err ist gesetzt, wenn die Datei nicht

@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/befehl"
+	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
@@ -30,7 +32,7 @@ func (c *checkingUpdates) CheckFile(_ context.Context, f *befehl.Datei) ([]strin
 	if strings.HasPrefix(f.Aktualisieren.Ordner, "/etc") {
 		return nil, errors.New("Ordner des Befehls /etc liegt nicht im Projektordner /opt/neko")
 	}
-	return []string{"Läuft in /srv/neko als matze, mit Zugriff auf Docker, höchstens 45m0s."}, nil
+	return []string{"Läuft in /srv/neko als matze, mit Zugriff auf Docker, höchstens 45 min."}, nil
 }
 
 func (c *checkingUpdates) Recover(context.Context) []string { return c.recovered }
@@ -50,7 +52,7 @@ func TestEigenerBefehlSetzen(t *testing.T) {
 	if _, err := r.c.SetCommand(ctx, CommandRequest{Project: "neko", Command: "true " + long}); err != nil {
 		t.Errorf("langer Befehl: %v", err)
 	}
-	rep, err := r.c.SetCommand(ctx, CommandRequest{Project: "neko", Command: "git pull && bash setup.sh --no-cache", Timeout: "90m"})
+	rep, err := r.c.SetCommand(ctx, CommandRequest{Project: "neko", Command: "git pull && bash setup.sh --no-cache", Timeout: "90m", WithoutGit: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func TestEigenerBefehlSetzen(t *testing.T) {
 		t.Errorf("Antwort: %+v", rep)
 	}
 	f, sum, err := store.Get("neko")
-	if err != nil || sum != rep.Sum || f.Aktualisieren.Zeitlimit != "90m" {
+	if err != nil || sum != rep.Sum || f.Aktualisieren.Zeitlimit != "90m" || !f.Aktualisieren.OhneGit {
 		t.Fatalf("gespeichert: %+v %s %v", f, sum, err)
 	}
 	if fi, err := os.Stat(filepath.Join(store.Dir, "neko.json")); err != nil || fi.Mode().Perm() != 0o600 {
@@ -94,7 +96,7 @@ func TestEigenerBefehlSetzen(t *testing.T) {
 	for _, want := range []string{
 		"projekt|Eigener Befehl für neko gesetzt (am Server): true &",
 		"projekt|Eigener Befehl für neko geändert (am Server): git pull && bash setup.sh --no-cache|Server (root)|Befehl: git pull",
-		"Zeitlimit: 1h30m0s",
+		"Zeitlimit: 1 h 30 min;Ohne Git erlaubt",
 		"projekt|Eigener Befehl für neko entfernt (am Server)",
 	} {
 		if !strings.Contains(jr, want) {
@@ -263,4 +265,66 @@ func TestVerschiebenNimmtBefehlMit(t *testing.T) {
 		t.Errorf("Protokoll:\n%s", b.String())
 	}
 	_, _ = r.power.shiftOp(ctx, shiftReq{Op: opUnlock, ID: id}, io.Discard)
+}
+
+// sentNotices sammelt Mitteilungen.
+type sentNotices struct {
+	Notifier
+	mu  sync.Mutex
+	got []melden.Message
+}
+
+func (s *sentNotices) Send(m melden.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, m)
+}
+
+func (s *sentNotices) titles() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, m := range s.got {
+		out = append(out, m.Title)
+	}
+	return strings.Join(out, "|")
+}
+
+// Aus dem Backup angekommene Befehle meldet der Dienst beim Start und auf
+// Zuruf von hostdeck restore, je einmal.
+func TestBefehlAusBackupGemeldet(t *testing.T) {
+	store := &befehl.Store{Dir: filepath.Join(t.TempDir(), "befehle")}
+	f, _ := befehl.New("neko", "bash setup.sh --no-cache", "", "", time.Now())
+	f.Herkunft = befehl.Herkunft{Art: befehl.Backup, Von: "vps1", Zeit: time.Now().UTC().Truncate(time.Second)}
+	if _, err := store.Put(f); err != nil {
+		t.Fatal(err)
+	}
+	store.MarkArrived("neko")
+	sent := &sentNotices{}
+	r, _ := doorRigWith(t, nil, func(d *Dienst) { d.Befehle = store; d.Notify = sent })
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(journal(t, r), "|Zurückspielen|Befehl: bash setup.sh --no-cache;") {
+		if time.Now().After(deadline) {
+			t.Fatalf("Protokoll: %s", journal(t, r))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if jr := journal(t, r); !strings.Contains(jr, "projekt|Eigener Befehl für neko kam aus dem Backup an und gilt hier beim Aktualisieren") || !strings.Contains(jr, "aus dem Backup von vps1") {
+		t.Errorf("Protokoll: %s", jr)
+	}
+	if got := sent.titles(); got != "neko: eigener Befehl mitgebracht" {
+		t.Errorf("Mitteilungen: %q", got)
+	}
+	// Auf Zuruf: Was nachkommt, meldet er sofort; Leeres meldet er nicht.
+	store.MarkArrived("neko")
+	ctx := context.Background()
+	if n, err := r.c.CommandsArrived(ctx); err != nil || n != 1 {
+		t.Errorf("Zuruf: %d %v", n, err)
+	}
+	if n, err := r.c.CommandsArrived(ctx); err != nil || n != 0 {
+		t.Errorf("zweiter Zuruf: %d %v", n, err)
+	}
+	if got := sent.titles(); strings.Count(got, "mitgebracht") != 2 {
+		t.Errorf("Mitteilungen: %q", got)
+	}
 }

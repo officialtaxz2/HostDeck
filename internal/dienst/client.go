@@ -209,6 +209,14 @@ func (c *Client) SetCommand(ctx context.Context, req CommandRequest) (CommandRep
 }
 
 // RemoveCommand entfernt den eigenen Befehl eines Projekts (nur als root).
+// CommandsArrived lässt den Dienst die eigenen Befehle melden, die das
+// Zurückspielen aus einem Backup vorgemerkt hat.
+func (c *Client) CommandsArrived(ctx context.Context) (int, error) {
+	var out CommandsArrived
+	err := c.do(ctx, http.MethodPost, "/intern/befehl/angekommen", struct{}{}, &out)
+	return out.Noted, err
+}
+
 func (c *Client) RemoveCommand(ctx context.Context, project string) (bool, error) {
 	var out CommandRemoved
 	err := c.do(ctx, http.MethodPost, "/intern/befehl/entfernen", CommandRequest{Project: project}, &out)
