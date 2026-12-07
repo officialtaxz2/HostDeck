@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/web"
 )
 
@@ -191,4 +192,25 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	var s Status
 	err := c.do(ctx, http.MethodGet, "/intern/lauf", nil, &s)
 	return s, err
+}
+
+// Commands nennt die eigenen Befehle (nur als root).
+func (c *Client) Commands(ctx context.Context) ([]befehl.Entry, error) {
+	var out []befehl.Entry
+	err := c.do(ctx, http.MethodGet, "/intern/befehl", nil, &out)
+	return out, err
+}
+
+// SetCommand setzt den eigenen Befehl eines Projekts (nur als root).
+func (c *Client) SetCommand(ctx context.Context, req CommandRequest) (CommandReply, error) {
+	var out CommandReply
+	err := c.do(ctx, http.MethodPost, "/intern/befehl", req, &out)
+	return out, err
+}
+
+// RemoveCommand entfernt den eigenen Befehl eines Projekts (nur als root).
+func (c *Client) RemoveCommand(ctx context.Context, project string) (bool, error) {
+	var out CommandRemoved
+	err := c.do(ctx, http.MethodPost, "/intern/befehl/entfernen", CommandRequest{Project: project}, &out)
+	return out.Removed, err
 }

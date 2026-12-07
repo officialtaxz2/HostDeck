@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/caddy"
 )
 
@@ -44,6 +45,9 @@ type Plan struct {
 	Notes    []string      `json:"hinweise,omitempty"`
 	Domains  []string      `json:"domains,omitempty"`
 	Problem  string        `json:"problem,omitempty"`
+	// Command: Das Projekt hat einen eigenen Befehl; er ersetzt Holen,
+	// Bauen und Starten, die Auswahl je Dienst entfällt.
+	Command *CommandPlan `json:"befehl,omitempty"`
 }
 
 // Plan rechnet aus, was das Aktualisieren der Dienste want täte. Ohne want
@@ -62,6 +66,14 @@ func (u *Updater) Plan(ctx context.Context, project string, want []string) (Plan
 	p, err := u.load(ctx, project)
 	if err != nil {
 		return Plan{}, err
+	}
+	d, sum, err := u.Befehle.Get(project)
+	switch {
+	case err == nil:
+		return u.planCommand(ctx, p, d, sum)
+	case !errors.Is(err, befehl.ErrNone):
+		return Plan{Project: project, Options: []PlanService{}, Services: []string{}, Steps: []string{},
+			Problem: "Der eigene Befehl ist nicht lesbar: " + err.Error() + ". Prüfen am Server: sudo hostdeck befehl " + project}, nil
 	}
 	return u.plan(ctx, p, want)
 }
@@ -257,6 +269,12 @@ type Result struct {
 	Changed    []Change `json:"geaendert"`
 	Same       []string `json:"unveraendert,omitempty"`
 	Problem    string   `json:"problem,omitempty"`
+	// Partial: Zurückstellen ging nur zum Teil; Problem nennt, was fehlt.
+	Partial bool `json:"teilweise,omitempty"`
+	// Exit ist der Exit-Code des eigenen Befehls.
+	Exit *int `json:"exit,omitempty"`
+	// GitChanged: Der Git-Stand hat sich geändert (eigener Befehl).
+	GitChanged bool `json:"git_geaendert,omitempty"`
 }
 
 // Text fasst das Ergebnis für das Protokoll zusammen.
@@ -266,10 +284,16 @@ func (r Result) Text() string {
 		names = append(names, c.Service)
 	}
 	switch {
+	case r.OK && len(r.Changed) == 0 && r.GitChanged:
+		return "Projekt " + r.Project + " aktualisiert: neuer Git-Stand, Images unverändert"
+	case r.OK && len(r.Changed) == 0 && r.Exit != nil:
+		return "Projekt " + r.Project + ": eigener Befehl lief, Images und Git unverändert"
 	case r.OK && len(r.Changed) == 0:
 		return "Projekt " + r.Project + ": schon aktuell, nichts neu gestartet"
 	case r.OK:
 		return "Projekt " + r.Project + " aktualisiert: " + strings.Join(names, ", ")
+	case r.Partial:
+		return "Projekt " + r.Project + ": Aktualisierung gescheitert, nur teilweise zurückgestellt (" + r.Problem + ")"
 	case r.RolledBack:
 		return "Projekt " + r.Project + ": Aktualisierung zurückgestellt (" + r.Problem + ")"
 	}
@@ -327,6 +351,13 @@ func (u *Updater) Do(ctx context.Context, project string, want []string, out io.
 	res := Result{Project: project, Changed: []Change{}}
 	if want == nil {
 		return res, fmt.Errorf("%w: keine Dienste gewählt", ErrBadChoice)
+	}
+	if has, err := u.HasCommand(project); err != nil {
+		return res, err
+	} else if has {
+		// Ein Start ohne Bindung an die Vorschau, etwa von einem älteren
+		// Leitstand, darf weder den Befehl noch den Standardweg auslösen.
+		return res, fmt.Errorf("%w: %s hat einen eigenen Befehl; der Start braucht die Vorschau dazu (Leitstand zu alt?)", ErrBadChoice, project)
 	}
 	pl, err := u.Plan(ctx, project, want)
 	if err != nil {
@@ -465,13 +496,20 @@ func (u *Updater) Do(ctx context.Context, project string, want []string, out io.
 // sauber lief.
 func (u *Updater) rollback(ctx context.Context, p *Project, fb Fallback, services []string, before map[string]caddy.Answer, domains []string, out io.Writer, res Result) Result {
 	fmt.Fprintf(out, "Das neue läuft nicht sauber (%s). HostDeck stellt zurück.\n", res.Problem)
-	if err := u.restore(ctx, p, fb, services, out); err != nil {
+	gitFailed, err := u.restore(ctx, p, fb, services, out)
+	if err != nil {
 		res.Problem += "; Zurückstellen ging auch nicht: " + short(err)
 		fmt.Fprintln(out, "Zurückstellen gescheitert:", err)
 		return res
 	}
 	if err := u.verify(ctx, p, services, before, domains, out); err != nil {
 		res.Problem += "; nach dem Zurückstellen: " + err.Error()
+		return res
+	}
+	if len(gitFailed) > 0 {
+		res.Partial = true
+		res.Problem += "; nur teilweise zurückgestellt: " + strings.Join(gitFailed, "; ")
+		fmt.Fprintln(out, "Nur teilweise zurückgestellt:", strings.Join(gitFailed, "; "))
 		return res
 	}
 	now := time.Now().UTC()
@@ -484,7 +522,9 @@ func (u *Updater) rollback(ctx context.Context, p *Project, fb Fallback, service
 
 // restore gibt den Images den alten Namen zurück, setzt Git zurück und legt
 // die Dienste neu an.
-func (u *Updater) restore(ctx context.Context, p *Project, fb Fallback, services []string, out io.Writer) error {
+//
+// gitFailed nennt Git-Ordner, die nicht zurückgingen.
+func (u *Updater) restore(ctx context.Context, p *Project, fb Fallback, services []string, out io.Writer) (gitFailed []string, err error) {
 	use := map[string]bool{}
 	for _, s := range services {
 		use[s] = true
@@ -495,27 +535,38 @@ func (u *Updater) restore(ctx context.Context, p *Project, fb Fallback, services
 		}
 		fmt.Fprintf(out, "Altes Image zurück: %s → %s\n", fs.Tag, fs.Ref)
 		if _, err := u.CLI.Run(ctx, p.Dir, nil, "docker", "tag", fs.Tag, fs.Ref); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	u.resetGit(ctx, fb.Git, out)
-	_, err := u.CLI.Run(ctx, p.Dir, out, "docker", composeArgs(p, append([]string{"up", "--detach", "--no-deps", "--no-build", "--pull", "never", "--force-recreate"}, services...)...)...)
-	return err
+	gitFailed = u.resetGit(ctx, fb.Git, out)
+	if len(services) == 0 {
+		return gitFailed, nil
+	}
+	_, err = u.CLI.Run(ctx, p.Dir, out, "docker", composeArgs(p, append([]string{"up", "--detach", "--no-deps", "--no-build", "--pull", "never", "--force-recreate"}, services...)...)...)
+	return gitFailed, err
 }
 
 // resetGit setzt vorgespulte Git-Ordner auf den alten Stand. --keep
 // verwirft keine eigenen Änderungen.
-func (u *Updater) resetGit(ctx context.Context, gits []FallbackGit, out io.Writer) {
+// Was nicht zurückging, steht in der Antwort.
+func (u *Updater) resetGit(ctx context.Context, gits []FallbackGit, out io.Writer) []string {
+	var failed []string
 	for _, g := range gits {
 		now, err := u.git(ctx, g.Dir, nil, "rev-parse", "HEAD")
-		if err != nil || now == g.Head {
+		if err != nil {
+			failed = append(failed, "Git in "+g.Dir+" nicht lesbar ("+firstLine(err.Error())+")")
+			continue
+		}
+		if now == g.Head {
 			continue
 		}
 		fmt.Fprintf(out, "Git zurück in %s: %s\n", g.Dir, ShortID(g.Head))
 		if _, err := u.git(ctx, g.Dir, out, "reset", "--keep", "--quiet", g.Head); err != nil {
 			fmt.Fprintf(out, "  ging nicht: %v\n", firstLine(err.Error()))
+			failed = append(failed, "Git in "+g.Dir+" blieb auf "+ShortID(now)+" ("+firstLine(err.Error())+")")
 		}
 	}
+	return failed
 }
 
 func (u *Updater) imageID(ctx context.Context, dir, ref string) (string, error) {
@@ -548,20 +599,26 @@ func (u *Updater) Revert(ctx context.Context, project string, out io.Writer) (Re
 		services = append(services, fs.Service)
 		res.Changed = append(res.Changed, Change{Service: fs.Service, Old: ShortID(fs.New), New: ShortID(fs.ImageID)})
 	}
-	if len(services) == 0 {
-		return res, errors.New("die letzte Aktualisierung hat kein Image geändert; zurück gibt es nichts")
+	if len(services) == 0 && !gitMoved(fb) {
+		return res, errors.New("die letzte Aktualisierung hat weder ein Image noch Git geändert; zurück gibt es nichts")
 	}
-	var domains []string
-	if u.Domains != nil {
-		domains = u.Domains(project)
-	}
+	domains := u.domainsOf(project)
 	before := u.probe(ctx, domains)
-	if err := u.restore(ctx, p, *fb, services, out); err != nil {
+	gitFailed, err := u.restore(ctx, p, *fb, services, out)
+	if err != nil {
 		res.Problem = "Zurückstellen ging nicht: " + short(err)
 		return res, nil
 	}
-	if err := u.verify(ctx, p, services, before, domains, out); err != nil {
-		res.Problem = "nach dem Zurückstellen: " + err.Error()
+	if len(services) > 0 {
+		if err := u.verify(ctx, p, services, before, domains, out); err != nil {
+			res.Problem = "nach dem Zurückstellen: " + err.Error()
+			return res, nil
+		}
+	}
+	if len(gitFailed) > 0 {
+		res.Partial = true
+		res.Problem = "nur teilweise zurückgestellt: " + strings.Join(gitFailed, "; ")
+		fmt.Fprintln(out, "Nur teilweise zurückgestellt:", strings.Join(gitFailed, "; "))
 		return res, nil
 	}
 	now := time.Now().UTC()
@@ -588,11 +645,13 @@ func (u *Updater) RevertPlan(project string) (Plan, error) {
 	case fb.Reverted != nil:
 		pl.Problem = "Der Stand von vor dem " + fb.Time.Local().Format("02.01. 15:04") + " läuft schon wieder."
 		return pl, nil
-	case len(pl.Services) == 0:
-		pl.Problem = "Die letzte Aktualisierung hat kein Image geändert; zurück gibt es nichts."
+	case len(pl.Services) == 0 && !gitMoved(fb):
+		pl.Problem = "Die letzte Aktualisierung hat weder ein Image noch Git geändert; zurück gibt es nichts."
 		return pl, nil
 	}
-	pl.Steps = append(pl.Steps, "Images von vor dem "+fb.Time.Local().Format("02.01. 15:04")+" bekommen ihren Namen zurück: "+strings.Join(pl.Services, ", ")+".")
+	if len(pl.Services) > 0 {
+		pl.Steps = append(pl.Steps, "Images von vor dem "+fb.Time.Local().Format("02.01. 15:04")+" bekommen ihren Namen zurück: "+strings.Join(pl.Services, ", ")+".")
+	}
 	if len(fb.Git) > 0 {
 		var dirs []string
 		for _, g := range fb.Git {
@@ -604,13 +663,28 @@ func (u *Updater) RevertPlan(project string) (Plan, error) {
 			pl.Steps = append(pl.Steps, "Git zurück: "+strings.Join(dirs, ", ")+" (eigene Änderungen bleiben).")
 		}
 	}
-	pl.Steps = append(pl.Steps, "Neu anlegen und starten, dann prüfen wie beim Aktualisieren.")
+	if len(pl.Services) > 0 {
+		pl.Steps = append(pl.Steps, "Neu anlegen und starten, dann prüfen wie beim Aktualisieren.")
+	}
 	pl.Back = "Wieder aktualisieren."
+	if len(fb.Git) > 0 {
+		pl.Notes = append(pl.Notes, "Lässt sich Git nicht zurücksetzen (etwa weil eine Datei dort seitdem geändert wurde), sagt HostDeck das; die Images kommen trotzdem zurück.")
+	}
 	if u.Domains != nil {
 		pl.Domains = u.Domains(project)
 	}
 	sort.Strings(pl.Services)
 	return pl, nil
+}
+
+// gitMoved: Der Rückfall hat einen Git-Ordner, der sich geändert hat.
+func gitMoved(fb *Fallback) bool {
+	for _, g := range fb.Git {
+		if g.New != "" && g.New != g.Head {
+			return true
+		}
+	}
+	return false
 }
 
 // probe fragt die Domains ab.

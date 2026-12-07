@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/anmeldung"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/domains"
 	"github.com/officialtaxz2/hostdeck/internal/lauf"
 	"github.com/officialtaxz2/hostdeck/internal/neueversion"
@@ -88,6 +89,9 @@ type Dienst struct {
 
 	// Updates aktualisiert Projekte. nil: geht hier nicht.
 	Updates Updates
+	// Befehle hält die eigenen Befehle beim Aktualisieren (nur root setzt
+	// sie, über /intern/befehl). nil: geht hier nicht.
+	Befehle *befehl.Store
 	// Domains verwaltet die Domains von Caddy. nil: geht hier nicht.
 	Domains Domains
 	// DomainStates rechnet den Zustand der Seiten aus (die eine Quelle).
@@ -534,6 +538,11 @@ func (d *Dienst) Handler() http.Handler {
 	mux.HandleFunc("POST /intern/passwort", d.admin(d.handleSetPassword))
 	mux.HandleFunc("GET /intern/lauf", d.admin(d.handleStatus))
 	mux.HandleFunc("POST /intern/bestandsaufnahme", d.admin(d.handleDiscoverRoot))
+	if d.Befehle != nil {
+		mux.HandleFunc("GET /intern/befehl", d.admin(d.handleCommands))
+		mux.HandleFunc("POST /intern/befehl", d.admin(d.handleSetCommand))
+		mux.HandleFunc("POST /intern/befehl/entfernen", d.admin(d.handleRemoveCommand))
+	}
 	return d.peer(limitBody(mux))
 }
 
@@ -579,10 +588,14 @@ func (d *Dienst) Serve(ctx context.Context, ln net.Listener) error {
 			return c
 		},
 	}
-	if d.Recover != nil || d.Shift != nil {
+	rec, _ := d.Updates.(updateRecoverer)
+	if d.Recover != nil || d.Shift != nil || rec != nil {
 		d.wg.Add(1)
 		go func() {
 			defer d.wg.Done()
+			if rec != nil {
+				d.recoverUpdates(ctx, rec)
+			}
 			if d.Recover != nil {
 				d.rescue(ctx)
 			}

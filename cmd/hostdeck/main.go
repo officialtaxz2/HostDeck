@@ -39,6 +39,11 @@ Auf dem Server als Dienst (empfohlen):
                           nach /var/lib/hostdeck, Leitstand läuft immer
   sudo hostdeck notausgang     Leitstand über einen SSH-Tunnel öffnen
   sudo hostdeck passwort       Leitstand-Passwort festlegen oder ändern
+  sudo hostdeck befehl PROJEKT --setzen 'BEFEHL'
+                          eigener Befehl beim Aktualisieren statt Compose,
+                          etwa 'bash setup.sh --no-cache'; --ordner ORDNER,
+                          --zeitlimit 90m (Standard 45m); --entfernen; ohne
+                          Angabe: zeigen
   sudo hostdeck backup-passwort
                           Backup-Passwort festlegen oder zeigen (--zeigen);
                           im Leitstand unter Backup nach erneuter Passworteingabe
@@ -172,6 +177,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return deinstallierenCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "passwort":
 		return passwortCmd(ctx, args[1:], stdout, stderr)
+	case "befehl":
+		return befehlCmd(ctx, args[1:], stdout, stderr)
 	case "backup-passwort":
 		return backupPasswortCmd(ctx, args[1:], stdout, stderr)
 	case "notausgang":

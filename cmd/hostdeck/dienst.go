@@ -23,6 +23,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/anmeldung"
 	"github.com/officialtaxz2/hostdeck/internal/aufraeumen"
 	"github.com/officialtaxz2/hostdeck/internal/backup"
+	"github.com/officialtaxz2/hostdeck/internal/befehl"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/caddy"
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
@@ -157,12 +158,15 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	d.Docker = systemDockerSetup()
 	d.Caddy = systemCaddySetup()
 	registry := &aktualisieren.Registry{DockerConfig: "/root/.docker/config.json"}
+	cmds := &befehl.Store{Dir: filepath.Join(*data, ort.CommandsDir)}
 	d.Updates = &aktualisieren.Updater{
 		Docker: ops, CLI: aktualisieren.Exec{}, StateDir: filepath.Join(*data, ort.UpdatesDir),
 		Registry: registry,
 		Domains:  projectDomains(*result),
 		Probe:    caddy.LocalProber(443, nil),
+		Befehle:  cmds,
 	}
+	d.Befehle = cmds
 	dms := &domains.Service{
 		Find:       func(ctx context.Context) (*caddy.Caddy, error) { return caddy.Find(ctx, caddy.Exec) },
 		Probe:      caddy.LocalProber(443, nil),

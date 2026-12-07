@@ -28,6 +28,9 @@ type Updates interface {
 	Check(ctx context.Context, project string) (aktualisieren.Report, error)
 	Plan(ctx context.Context, project string, want []string) (aktualisieren.Plan, error)
 	Do(ctx context.Context, project string, want []string, out io.Writer) (aktualisieren.Result, error)
+	// DoCommand aktualisiert mit dem eigenen Befehl, gebunden an die
+	// Vorschau.
+	DoCommand(ctx context.Context, project string, bind aktualisieren.Binding, out io.Writer) (aktualisieren.Result, error)
 	RevertPlan(project string) (aktualisieren.Plan, error)
 	Revert(ctx context.Context, project string, out io.Writer) (aktualisieren.Result, error)
 }
@@ -58,6 +61,24 @@ type UpdatesReply struct {
 type updateRequest struct {
 	Project  string   `json:"projekt"`
 	Services []string `json:"dienste"`
+	// Mit eigenem Befehl: Ziel-Commit und Prüfsumme aus der Vorschau.
+	Target string `json:"ziel,omitempty"`
+	Sum    string `json:"pruefsumme,omitempty"`
+}
+
+// updateRecoverer räumt nach einem Neustart mitten in einem eigenen Befehl
+// auf (Updater).
+type updateRecoverer interface {
+	Recover(ctx context.Context) []string
+}
+
+// recoverUpdates macht nach einem Neustart aus einem unterbrochenen Lauf
+// mit eigenem Befehl einen Rückfall und schreibt es ins Protokoll.
+func (d *Dienst) recoverUpdates(ctx context.Context, rec updateRecoverer) {
+	for _, text := range rec.Recover(ctx) {
+		d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Addr: AdminAddr})
+		d.logf("Aktualisieren: %s", text)
+	}
 }
 
 // updateLines sammelt die Ausgabe eines Auftrags zeilenweise.
@@ -194,8 +215,16 @@ func (d *Dienst) handleUpdateStart(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Services == nil {
+	if req.Services == nil && req.Sum == "" {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: "Bitte erst die Vorschau ansehen."})
+		return
+	}
+	if req.Sum != "" && len(req.Services) > 0 {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Mit eigenem Befehl gibt es keine Auswahl der Dienste."})
+		return
+	}
+	if !validBinding(req.Target, req.Sum) {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Anfrage nicht lesbar."})
 		return
 	}
 	d.startUpdate(w, r, req, false)
@@ -204,6 +233,10 @@ func (d *Dienst) handleUpdateStart(w http.ResponseWriter, r *http.Request) {
 func (d *Dienst) handleRevert(w http.ResponseWriter, r *http.Request) {
 	var req updateRequest
 	if !decode(w, r, &req) {
+		return
+	}
+	if req.Sum != "" || req.Target != "" {
+		writeJSON(w, http.StatusBadRequest, apiError{Error: "Anfrage nicht lesbar."})
 		return
 	}
 	d.startUpdate(w, r, req, true)
@@ -223,6 +256,10 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 		}
 	}
 	what := "Projekt " + req.Project + " aktualisieren"
+	own := !revert && req.Sum != ""
+	if own {
+		what += " mit eigenem Befehl"
+	}
 	if revert {
 		what = "Projekt " + req.Project + " zurückstellen"
 	}
@@ -245,19 +282,38 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 	}
 	d.ujob = job
 	d.mu.Unlock()
-	d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(what + " gestartet" + list(req.Services)), Addr: addr, Gate: gate})
+	start := protokoll.Entry{Kind: protokoll.Projekt, Text: clip(what + " gestartet" + list(req.Services)), Addr: addr, Gate: gate}
+	wording := ""
+	if own {
+		wording = d.commandWording(req.Project, req.Sum)
+		if wording != "" {
+			start.Text = clip(what + " gestartet: " + wording)
+			start.Details = []string{clipLong("Befehl: " + wording)}
+		}
+		if req.Target != "" {
+			start.Details = append(start.Details, "Git bis "+aktualisieren.ShortID(req.Target))
+		}
+	}
+	d.note(start)
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
 		defer l.Release()
-		ctx, cancel := context.WithTimeout(base, UpdateTimeout)
+		timeout := UpdateTimeout
+		if own {
+			timeout = aktualisieren.CommandJobTimeout
+		}
+		ctx, cancel := context.WithTimeout(base, timeout)
 		defer cancel()
 		out := &updateLines{d: d, job: job}
 		var res aktualisieren.Result
 		var err error
-		if revert {
+		switch {
+		case revert:
 			res, err = d.Updates.Revert(ctx, req.Project, out)
-		} else {
+		case own:
+			res, err = d.Updates.DoCommand(ctx, req.Project, aktualisieren.Binding{Target: req.Target, Sum: req.Sum}, out)
+		default:
 			res, err = d.Updates.Do(ctx, req.Project, req.Services, out)
 		}
 		out.Write([]byte("\n"))
@@ -271,7 +327,11 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 		case revert:
 			text = "Projekt " + req.Project + ": Zurückstellen gescheitert (" + res.Problem + ")"
 		}
-		d.note(protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Addr: addr, Gate: gate})
+		end := protokoll.Entry{Kind: protokoll.Projekt, Text: clip(text), Addr: addr, Gate: gate}
+		if own && err == nil {
+			end.Details = ownDetails(wording, req.Target, res, d.now().Sub(job.Started))
+		}
+		d.note(end)
 		if err == nil && res.OK {
 			title := req.Project + " aktualisiert"
 			if revert {
@@ -292,6 +352,43 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 		d.mu.Unlock()
 	}()
 	writeJSON(w, http.StatusAccepted, d.updateSnapshot(0))
+}
+
+// validBinding: Ziel ist ein Commit (40 oder 64 Hexzeichen) oder leer,
+// Prüfsumme sha256 in Hex oder leer; ein Ziel ohne Prüfsumme gibt es nicht.
+func validBinding(target, sum string) bool {
+	if sum == "" {
+		return target == ""
+	}
+	return isHex(sum, 64) && (target == "" || isHex(target, 40) || isHex(target, 64))
+}
+
+func isHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ownDetails: was ein Lauf mit eigenem Befehl ins Protokoll schreibt.
+func ownDetails(wording, target string, res aktualisieren.Result, took time.Duration) []string {
+	var out []string
+	if wording != "" {
+		out = append(out, clipLong("Befehl: "+wording))
+	}
+	if target != "" {
+		out = append(out, "Git bis "+aktualisieren.ShortID(target))
+	}
+	if res.Exit != nil {
+		out = append(out, "Exit-Code "+strconv.Itoa(*res.Exit))
+	}
+	out = append(out, "Dauer "+took.Round(time.Second).String())
+	return out
 }
 
 func list(s []string) string {

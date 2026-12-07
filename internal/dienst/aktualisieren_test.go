@@ -57,6 +57,15 @@ func (f *fakeUpdates) Do(ctx context.Context, p string, want []string, out io.Wr
 	return aktualisieren.Result{Project: p, OK: true, Changed: []aktualisieren.Change{{Service: "app"}}}, nil
 }
 
+func (f *fakeUpdates) DoCommand(ctx context.Context, p string, bind aktualisieren.Binding, out io.Writer) (aktualisieren.Result, error) {
+	fmt.Fprintln(out, "Eigener Befehl: bash setup.sh")
+	f.mu.Lock()
+	f.done = append(f.done, "befehl "+p+" "+bind.Target+" "+bind.Sum)
+	f.mu.Unlock()
+	code := 0
+	return aktualisieren.Result{Project: p, OK: true, Exit: &code, GitChanged: true, Changed: []aktualisieren.Change{}}, nil
+}
+
 func (f *fakeUpdates) RevertPlan(p string) (aktualisieren.Plan, error) {
 	return aktualisieren.Plan{Project: p, Services: []string{"app"}}, nil
 }
