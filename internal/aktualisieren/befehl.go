@@ -330,11 +330,12 @@ func (u *Updater) planCommand(ctx context.Context, p *Project, d *befehl.Datei, 
 	case env.acc.Owner != nil:
 		pl.Notes = append(pl.Notes, "Der Befehl läuft als "+cp.User+". Mit der Gruppe docker hat dieser Benutzer so viel Macht wie root.")
 	}
-	if len(cp.Touched) > 0 {
-		pl.Notes = append(pl.Notes, "Die neuen Commits ändern "+strings.Join(cp.Touched, ", ")+", die der Befehl aufruft. Sieh dir die Änderung an.")
-	}
 	if len(cp.Called) > 0 {
-		pl.Notes = append(pl.Notes, "Der Befehl ruft "+strings.Join(cp.Called, ", ")+" auf. Was diese Dateien ihrerseits aufrufen, prüft HostDeck nicht.")
+		n := "Der Befehl ruft " + strings.Join(cp.Called, ", ") + " auf."
+		if len(cp.Touched) > 0 {
+			n += " Die neuen Commits ändern " + strings.Join(cp.Touched, ", ") + "; sieh dir die Änderung an."
+		}
+		pl.Notes = append(pl.Notes, n+" Was diese Dateien ihrerseits aufrufen, prüft HostDeck nicht.")
 	}
 	for _, w := range befehl.Words(cp.Command) {
 		if w == "git" {
