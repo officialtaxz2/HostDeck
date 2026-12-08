@@ -499,3 +499,14 @@ func Inventory(inv *inventory.Inventory) []Hint {
 	return []Hint{{Key: "bestandsaufnahme", Level: Warn, Icon: "warn", Title: t, Text: text,
 		Link: "#/auswahl/bereich/warnungen", Go: "Warnungen lesen", Topic: TopicBackup}}
 }
+
+// TuningReboot ist der Hinweis, dass ein Tuning aus HostDeck auf einen
+// Neustart des Servers wartet (Thema Überwachung); why ist der Grund, den
+// sich HostDeck nach apply oder restore gemerkt hat, leer: keiner.
+func TuningReboot(why string) []Hint {
+	if strings.TrimSpace(why) == "" {
+		return nil
+	}
+	return []Hint{{Key: "tuning-neustart", Level: Warn, Icon: "leistung", Title: "Neustart nach dem Tuning nötig",
+		Text: "Ein Teil des Tunings wirkt erst nach einem Neustart des Servers.", Link: "#/tuning", Go: "Zum Tuning", Topic: TopicMonitor}}
+}

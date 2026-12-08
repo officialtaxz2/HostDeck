@@ -2,6 +2,7 @@ package dienst
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -74,6 +75,27 @@ func TestBewusstSoLassenImLeitstand(t *testing.T) {
 	for _, want := range []string{"ueberwachung|Bleibt bewusst so: Der Hoster", "Warnt wieder:", "sicherheit|Bleibt bewusst offen: 3552/tcp (arcane).", "203.0.113.9"} {
 		if !strings.Contains(jr, want) {
 			t.Errorf("Protokoll ohne %q: %s", want, jr)
+		}
+	}
+}
+
+// Nach einer fertigen Bestandsaufnahme sammelt „Braucht dich“ neu: Ihre
+// Warnungen zählen unter Backup (Regel der Warnungen).
+func TestBestandsaufnahmeVergisstHinweise(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		fh := &forgetHints{}
+		d := &Dienst{RunDir: t.TempDir(), Hints: fh, Discover: func(context.Context) error {
+			if fail {
+				return errors.New("kaputt")
+			}
+			return nil
+		}}
+		if err := d.StartDiscover("Test"); err != nil {
+			t.Fatal(err)
+		}
+		d.wg.Wait()
+		if want := map[bool]int{false: 1, true: 0}[fail]; fh.forgot != want {
+			t.Fatalf("Fehler %v: %d-mal vergessen, erwartet %d", fail, fh.forgot, want)
 		}
 	}
 }

@@ -14,8 +14,12 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   Überwachung); dazu gehören Sicherheit, neue Version und die Bestandsaufnahme.
 - Die Warnungen der Bestandsaufnahme zählen jetzt in jedem Modus gelb unter Backup, auch im Alltag.
 - Projekte und Domains zählen ihre Abzeichen aus den Warnungen der Überwachung; der Filter
-  „Braucht dich“ unter Projekte zeigt dieselben Projekte. „Neustart nach dem Tuning nötig“ steht jetzt
-  auch in der Glocke, eine neue Version von HostDeck zählt an Einstellungen. Eine wartende Änderung an
+  „Braucht dich“ unter Projekte zeigt die Projekte und Container dieser Warnungen (antwortet Docker
+  nicht, zählt das am Abzeichen, betrifft aber kein einzelnes Projekt). „Neustart nach dem Tuning
+  nötig“ meldet jetzt der Dienst: Er steht in der Glocke, auf jeder Seite und beim Hauptserver für
+  jeden Nebenserver. Eine neue Version von HostDeck zählt an Einstellungen.
+- Verbindung und Version eines Nebenservers sind Warnungen des Hauptservers: Bedienst du einen
+  Nebenserver, zählen sie an der Server-Wahl beim Hauptserver, nicht in der Leiste. Eine wartende Änderung an
   den Ports ist überall blau und zählt nicht als Warnung. Ist Backup oder Überwachung aufgeklappt,
   trägt nur der Unterpunkt die Zahl; Warnungen gehen vor „läuft“ und „geändert“.
 

@@ -7,7 +7,9 @@
 // und je eine Warnung auf beiden. Im Labor etwa:
 //   docker exec hostdecklab-neu docker run -d --name kaputt --restart no \
 //     public.ecr.aws/docker/library/busybox:1.37 sh -c 'sleep 5; exit 3'
-// (auf alt zeigt leer.beispiel.test ohnehin ins Leere). Ausgang 1 bei einem
+// (auf alt zeigt leer.beispiel.test ohnehin ins Leere). Ist ein dritter
+// Server gekoppelt und gestoppt (docker stop hostdecklab-dritt), prüft es
+// auch, dass seine Warnung beim Hauptserver zählt. Ausgang 1 bei einem
 // Fehler.
 'use strict';
 const L = require('./lib');
@@ -34,6 +36,9 @@ const hot = w => w.stufe === 'err' || w.stufe === 'warn';
     const altW = ((servers.stand && servers.stand.warnungen) || []).filter(hot);
     check(neuW.length > 0 && altW.length > 0, w + ': Warnungen auf beiden Servern (alt ' + altW.length + ', neu ' + neuW.length + ')');
     check(neuW.every(x => x.thema), w + ': Kurzstand nennt das Thema jeder Warnung');
+    // Nebenserver ohne Verbindung (etwa dritt gestoppt): Warnungen des
+    // Hauptservers zum Thema Server, auch wenn du einen Nebenserver bedienst.
+    const away = (servers.server || []).filter(x => x.zustand === 'nicht-erreichbar' || x.zustand === 'abgelehnt').map(x => x.name);
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(String(e)));
@@ -56,7 +61,7 @@ const hot = w => w.stufe === 'err' || w.stufe === 'warn';
     let s = await state();
     if (w > 500) {
       check(s.pick === neuW.length && /auf anderen Servern/.test(s.pickLabel), w + ': Server-Wahl auf alt zählt die ' + neuW.length + ' von neu (' + s.pick + ', „' + s.pickLabel + '“)');
-      check(!s.nav.server, w + ': Eintrag Server zählt keine Warnungen von neu (' + JSON.stringify(s.nav) + ')');
+      check((s.nav.server || 0) === away.length, w + ': Eintrag Server zählt nur Server ohne Verbindung (' + away.length + '), keine Warnungen von neu (' + JSON.stringify(s.nav) + ')');
       check(s.bell === sum(s) + s.pick, w + ': Glocke ' + s.bell + ' = Leiste ' + sum(s) + ' + andere Server ' + s.pick);
     }
     // Serverliste: je Zeile die Zahl des Servers.
@@ -64,7 +69,7 @@ const hot = w => w.stufe === 'err' || w.stufe === 'warn';
     const rows = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.vb-t tbody tr')].map(tr => [
       (tr.querySelector('.rowlink') || {}).textContent, Number(((tr.querySelector('.vb-nmw .ls-cnt') || {}).textContent || '0').replace(/\D+/g, '') || 0)])));
     check(rows.neu === neuW.length, w + ': Zeile neu zeigt ' + neuW.length + ' (' + JSON.stringify(rows) + ')');
-    check(rows[self] > 0, w + ': Zeile ' + self + ' zeigt die eigenen Warnungen');
+    check(rows[self] === altW.length + away.length, w + ': Zeile ' + self + ' zeigt ' + (altW.length + away.length) + ', samt Servern ohne Verbindung (' + rows[self] + ')');
     if (out) await page.screenshot({ path: path.join(out, 'serverliste-' + w + (dark ? '-dunkel' : '-hell') + '.png') });
 
     // Glocke: Gruppe je Server, Klick auf eine Warnung von neu wechselt.
@@ -91,7 +96,7 @@ const hot = w => w.stufe === 'err' || w.stufe === 'warn';
     if (w > 500) {
       for (const [th, n] of Object.entries(byTopic)) check(s.nav[th] === n, w + ': auf neu zählt ' + th + ' ' + n + ' (' + JSON.stringify(s.nav) + ')');
       check(!s.nav.server, w + ': auf neu zählt Server keine Warnungen von alt');
-      check(s.pick === altW.length, w + ': Server-Wahl auf neu zählt die ' + altW.length + ' von alt (' + s.pick + ')');
+      check(s.pick === altW.length + away.length, w + ': Server-Wahl auf neu zählt die ' + (altW.length + away.length) + ' von alt (' + s.pick + ')');
       check(s.bell === sum(s) + s.pick, w + ': Glocke ' + s.bell + ' = Leiste ' + sum(s) + ' + andere Server ' + s.pick);
       if (out) await page.screenshot({ path: path.join(out, 'neu-uebersicht-' + w + '-dunkel.png') });
       if (byTopic.projekte) {
@@ -108,6 +113,10 @@ const hot = w => w.stufe === 'err' || w.stufe === 'warn';
     await page.click('#bell-btn');
     await L.sleep(400);
     check(await page.locator('#bell-menu a[data-to=""]').count() > 0, w + ': Glocke auf neu führt Warnungen von alt mit Wechsel zurück');
+    for (const n of away) {
+      const t = await page.locator('#bell-menu a[data-to=""]').allInnerTexts();
+      check(t.some(x => x.includes(n + ' antwortet nicht') || x.includes(n + ' lehnt')), w + ': auf neu steht „' + n + ' antwortet nicht“ bei alt in der Glocke');
+    }
     if (out) await page.screenshot({ path: path.join(out, 'glocke-neu-' + w + (dark ? '-dunkel' : '-hell') + '.png') });
     // Zurück zu alt für den nächsten Durchgang.
     await Promise.all([page.waitForEvent('load'), page.locator('#bell-menu a[data-to=""]').first().click()]);

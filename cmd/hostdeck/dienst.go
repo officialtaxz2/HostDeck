@@ -307,8 +307,14 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	hints.Alerts = alertHints(rules)
 	hints.Limits = rules.CurrentLimits
 	newer := dienst.NeueVersionHints(d.Release)
+	tuner, _ := d.Tuning.(*tuning.Service)
 	hints.Extra = func() []hinweise.Hint {
 		out := newer()
+		// Ein Tuning aus HostDeck, das auf den Neustart wartet: eine Datei
+		// im tmpfs, die der Neustart selbst wegräumt.
+		if tuner != nil {
+			out = append(out, hinweise.TuningReboot(tuner.RebootNote())...)
+		}
 		// Die Warnungen der Bestandsaufnahme betreffen, was ins Backup
 		// kommt; eine Probe-Kopie und ein abgelöster Server haben keins.
 		if (d.Copy == nil || d.Copy() == nil) && (d.Replaced == nil || d.Replaced() == nil) {

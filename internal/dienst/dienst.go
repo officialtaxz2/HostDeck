@@ -713,6 +713,11 @@ func (d *Dienst) StartDiscover(why string) error {
 			d.logf("Bestandsaufnahme: Fehler: %v", err)
 		} else {
 			d.logf("Bestandsaufnahme fertig")
+			// Ihre Warnungen zählen unter Backup: nicht bis zu 30 s den
+			// alten Stand zeigen.
+			if f, ok := d.Hints.(interface{ Forget() }); ok {
+				f.Forget()
+			}
 		}
 	}()
 	return nil

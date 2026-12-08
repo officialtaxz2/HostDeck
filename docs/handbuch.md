@@ -363,7 +363,8 @@ dem Namen des Servers und lässt sich nach Server filtern.
 Thema: Projekte (Container aus, Neustarts, „unhealthy“, Docker), Domains (Erreichbarkeit,
 Zertifikate), Überwachung (Arbeitsspeicher, Prozessor, Steal, Neustart nach dem Tuning),
 Speicherplatz, Backup (Alter des Backups, Warnungen der Bestandsaufnahme, Auswahl), Sicherheit,
-Einstellungen (neue Version) und Server (Verbindung und Version der Nebenserver). Die Warnungen der
+Einstellungen (neue Version) und Server (Verbindung und Version der Nebenserver; die gehören zum
+Hauptserver und zählen dort, auch wenn du einen Nebenserver bedienst). Die Warnungen der
 anderen Server zählen oben an der Server-Wahl und in der Serverliste. Die Glocke und „Braucht dich“
 sammeln die Warnungen aller Server, die Glocke je Server als Gruppe; ihre Zahl ist die Summe der
 Abzeichen plus die der anderen Server. Ein Klick auf eine Warnung eines anderen Servers wechselt dorthin

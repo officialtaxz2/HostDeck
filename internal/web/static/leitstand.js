@@ -314,14 +314,14 @@ window.hostdeckLeitstand = function (core) {
     att.page = pg => badge(by['/' + pg]);
     return att;
   }
-  // Warnungen je Server: der bediente mit allem, was er selbst zählt (ohne
-  // Verbindung und Version der Nebenserver, die gehören zur Seite Server),
-  // die anderen aus ihrem Kurzstand.
+  // Warnungen je Server: der bediente mit allem, was er selbst zählt, die
+  // anderen aus ihrem Kurzstand. Verbindung und Version der Nebenserver
+  // zählen beim Hauptserver (Thema Server), egal welcher bedient wird.
   function srvWarns(m) {
     const by = new Map();
     const here = core.target() || vbSelf();
     for (const x of attention(m)) {
-      if (!hot(x) || (x.srv == null && x.th === 'server')) continue;
+      if (!hot(x)) continue;
       const name = x.srv == null ? here : x.srv;
       const b = by.get(name) || { n: 0, err: false, titles: [] };
       b.n++;
@@ -521,9 +521,16 @@ window.hostdeckLeitstand = function (core) {
     const go = () => { shell.bell = false; renderBell(); };
     box.append(el('div', { class: 'menu ls-bellm', role: 'menu', id: 'bell-menu', 'aria-label': 'Braucht dich', onkeydown: e => core.menuKeys(e, () => close(true)) },
       el('div', { class: 'ls-bellm-h', 'aria-hidden': 'true' }, el('b', {}, 'Braucht dich'), el('span', {}, hotOnes.length ? plural(hotOnes.length, 'Warnung', 'Warnungen') + (items.length > hotOnes.length ? ' · ' + plural(items.length - hotOnes.length, 'Hinweis', 'Hinweise') : '') : items.length ? plural(items.length, 'Hinweis', 'Hinweise') : 'alles ruhig')),
-      items.length ? bellItems(items.slice(0, 7), go)
+      items.length ? bellItems(bellPick(items, hotOnes), go)
         : el('p', { class: 'ls-bellm-ok' }, ic('done', 18), el('span', {}, 'Nichts braucht dich gerade.')),
       el('a', { class: 'mi ls-bellm-all', role: 'menuitem', tabindex: '-1', href: '#/lage', onclick: go }, el('span', {}, items.length > 7 ? 'Alle ' + items.length + ' auf der Übersicht' : 'Zur Übersicht'), ic('right', 16))));
+  }
+  // Sieben Plätze der Glocke: erst Rotes und Gelbes aller Server, dann
+  // Blaues; ausgegeben in der Reihenfolge der Gruppen.
+  function bellPick(items, hotOnes) {
+    const pick = new Set(hotOnes.slice(0, 7));
+    for (const x of items) if (pick.size < 7) pick.add(x);
+    return items.filter(x => pick.has(x));
   }
   // Einträge der Glocke; gibt es Warnungen anderer Server, steht über
   // jeder Gruppe ihr Server. Ein Klick auf eine fremde wechselt den Server.
@@ -732,8 +739,9 @@ window.hostdeckLeitstand = function (core) {
         if (h.so_lassen) out[out.length - 1].so = h.schluessel;
       }
       // Bootparameter des Tunings warten auf einen Neustart.
+      // Den Neustart nach einem Tuning aus HostDeck meldet der Dienst selbst.
       const ts = tn.rep && tn.rep.stand;
-      if (ts && ts.neustart_noetig) add('warn', 'leistung', 'Neustart nach dem Tuning nötig', ts.neustart_grund || 'Ein Teil des Tunings wirkt erst nach einem Neustart des Servers.', link('#/tuning', 'Zum Tuning'));
+      if (ts && ts.neustart_noetig && !(hn.list || []).some(h => h.schluessel === 'tuning-neustart')) add('warn', 'leistung', 'Neustart nach dem Tuning nötig', ts.neustart_grund || 'Ein Teil des Tunings wirkt erst nach einem Neustart des Servers.', link('#/tuning', 'Zum Tuning'));
       vbAttention(add);
     }
     if (m.mstate === 'ungueltig') add('err', 'warn', 'Deine Auswahl ist beschädigt', 'manifest.yaml lässt sich nicht lesen. In der Auswahl siehst du, was nicht stimmt; Speichern legt eine neue an.', link('#/auswahl', 'Auswahl prüfen'));
@@ -9779,13 +9787,18 @@ window.hostdeckLeitstand = function (core) {
       const f = vbFollow(x.name);
       // Kommt das Update gerade von selbst, braucht es dich nicht.
       const coming = f && ['sendet', 'gesendet', 'geplant'].includes(f.zustand);
-      // Verbindung und Version eines Nebenservers zählen unter Server.
-      const srv = { th: 'server' };
-      if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'), srv);
-      else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'), srv);
-      else if (x.zustand === 'update-noetig' && !coming) add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'), srv);
+      // Verbindung und Version eines Nebenservers sind Warnungen des
+      // Hauptservers (Thema Server). Bedienst du einen Nebenserver, zählen
+      // sie deshalb beim Hauptserver, und der Knopf wechselt dorthin.
+      const mine = !core.target();
+      const go = (h, label) => mine ? link(h, label) : srvLink('', h, 'Auf ' + vbSelf() + ' ansehen');
+      const srv = t => mine ? { th: 'server' } : { th: 'server', srv: vbSelf(), t0: t };
+      const w = (k, icon, t, d, h, label) => add(k, icon, mine ? t : vbSelf() + ': ' + t, d, go(h, label), srv(t));
+      if (x.zustand === 'nicht-erreichbar') w('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', href, 'Ansehen');
+      else if (x.zustand === 'abgelehnt') w('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', href, 'Ansehen');
+      else if (x.zustand === 'update-noetig' && !coming) w('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', href, 'Ansehen');
       if (f && x.zustand !== 'update-noetig' && ['fehlgeschlagen', 'datei-fehlt', 'neuer', 'von-hand'].includes(f.zustand)) {
-        add('warn', 'updates', x.name + ' hat Version ' + f.hat + ', der Hauptserver ' + f.version, vbFollowText(f)[1] + '.', link('#/updates', 'Zu den Updates'), srv);
+        w('warn', 'updates', x.name + ' hat Version ' + f.hat + ', der Hauptserver ' + f.version, vbFollowText(f)[1] + '.', '#/updates', 'Zu den Updates');
       }
       // Die Warnungen des gewählten Servers kommen mit seinen Hinweisen.
       if (x.zustand === 'verbunden' && x.name !== core.target()) vbWarnAtt(add, x.name, x.name, vbStand(x));

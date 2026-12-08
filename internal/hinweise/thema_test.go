@@ -74,3 +74,16 @@ func TestCollectSetsTopic(t *testing.T) {
 		t.Fatalf("Themen: %v", got)
 	}
 }
+
+func TestTuningReboot(t *testing.T) {
+	if h := TuningReboot(" \n"); h != nil {
+		t.Fatalf("ohne Grund kein Hinweis: %+v", h)
+	}
+	h := TuningReboot("NEUSTART: mitigations=off")
+	if len(h) != 1 || h[0].Key != "tuning-neustart" || h[0].Level != Warn || h[0].Topic != TopicMonitor || h[0].Link != "#/tuning" {
+		t.Fatalf("Hinweis: %+v", h)
+	}
+	if TopicOf(h[0].Key, h[0].Link) != TopicMonitor {
+		t.Fatalf("Thema aus Schlüssel und Link: %q", TopicOf(h[0].Key, h[0].Link))
+	}
+}
