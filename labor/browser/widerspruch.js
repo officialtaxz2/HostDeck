@@ -4,7 +4,8 @@
 //   I1  Was absichtlich ist (--ruhig <Muster>), ist nirgends gelb oder rot.
 //   I2  „Domains antworten“ ist überall dieselbe Zahl (Domains-Seite,
 //       Überwachung, API).
-//   I3  Im Alltag keine Auswahl-, Backup- oder Umzugspunkte in „Braucht dich“.
+//   I3  Im Alltag keine Auswahl-, Backup- oder Umzugspunkte in „Braucht dich“
+//       (ausgenommen die Warnungen der Bestandsaufnahme, Regel der Warnungen).
 //   I6  Jede gelbe oder rote Meldung in „Braucht dich“ hat einen Knopf.
 //   I7  Ruhende Container heißen überall gleich: Je Grund (von dir gestoppt,
 //       seit dem letzten Lauf aus, angelegt) dieselbe Zahl in der Kachel

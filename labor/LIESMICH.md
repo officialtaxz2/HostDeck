@@ -100,6 +100,7 @@ node labor/browser/widerspruch.js --zustand blog-gestoppt --ruhig 'blog.*(antwor
 node labor/browser/werte.js                     # Werte je Projekt nachbilden, alle Seiten nach „[object“, NaN, JS-Fehlern absuchen
 node labor/browser/seitenfenster.js              # Seitenfenster der Übersicht mit echten Mausklicks (1440 und 390)
 node labor/browser/sogelassen.js                 # „Bewusst so lassen“ und „Bewusst offen lassen“ mit echten Mausklicks
+node labor/browser/warnungen.js [ordner]         # Regel der Warnungen: Thema, Server-Wahl, Serverliste, Glocke je Server
 ```
 
 `LAB_MAP=hostdeck=10.77.0.10` hält einen Namen auf einer IP fest, etwa um nach der DNS-Umstellung den alten Leitstand

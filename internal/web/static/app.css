@@ -2938,3 +2938,20 @@ ul.sh-dns { list-style: none; margin: 0; padding: 0; display: flex; flex-directi
 .vb-col.sh-over { border-color: var(--ac); border-style: dashed; background: color-mix(in srgb, var(--ac) 6%, var(--sf)); }
 .sh-move .band { overflow-wrap: anywhere; }
 .ls-sec:has(.ls-rmenu) { position: relative; z-index: 30; }
+/* Regel der Warnungen: andere Server zählen an der Server-Wahl, im Menü
+   der Server-Wahl, in der Serverliste und gruppiert in der Glocke. */
+.ls-srvbtn .ls-srv-w { margin-left: 0; }
+.ls-srvm .mi { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.ls-srvm .mi .ls-cnt { align-self: center; }
+.vb-nmw { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vb-nmw .ls-cnt { margin-left: 0; }
+.vb-warns li > span { flex: 1; }
+.vb-warns li > a { flex: none; align-self: center; }
+.ls-bellm-g { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 4px 10px 2px; font-size: 12.5px; color: var(--mut2); }
+.ls-bellm-g b { color: var(--ink2); font-weight: 600; }
+.ls-bellm-g svg { visibility: visible; color: var(--mut2); }
+.ls-bellm-g + .ls-bellm-i { margin-top: 0; }
+@media (min-width: 981px) {
+  :root[data-leiste="schmal"] .ls-srvbtn .ls-srv-w { position: absolute; top: 2px; right: 2px; padding: 2px 6px; font-size: 10.5px; }
+  :root[data-leiste="schmal"] .ls-srvbtn { position: relative; }
+}

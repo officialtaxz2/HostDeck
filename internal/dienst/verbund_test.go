@@ -13,6 +13,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+	"github.com/officialtaxz2/hostdeck/internal/hinweise"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/verbund"
 	"github.com/officialtaxz2/hostdeck/internal/web"
@@ -347,5 +348,43 @@ func TestKurzstandGruppen(t *testing.T) {
 	d = &Dienst{Containers: &snapContainers{err: io.EOF}}
 	if g := d.kurzstand().Groups; g != nil {
 		t.Errorf("ohne Docker: %+v", g)
+	}
+}
+
+// listHints liefert feste Hinweise.
+type listHints []hinweise.Hint
+
+func (l listHints) Hints(context.Context) hinweise.Reply { return hinweise.Reply{Hints: l} }
+
+// Der Kurzstand trägt die Warnungen, die der Server selbst zählt: rot und
+// gelb aus den Hinweisen, mit Thema und Schlüssel, die Zeit von der
+// Überwachung; Blaues zählt nicht (Regel der Warnungen).
+func TestKurzstandWarnungenAusHinweisen(t *testing.T) {
+	since := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	snap := ueberwachung.Snapshot{Alerts: &ueberwachung.RulesView{Active: []ueberwachung.Alert{{Key: "backup", Level: "warn", Title: "Backup alt", Since: since}}}}
+	d := &Dienst{Monitor: snapMonitor{snap}, Hints: listHints{
+		{Key: "backup", Level: hinweise.Warn, Title: "Backup alt", Link: "#/backup", Topic: hinweise.TopicBackup},
+		{Key: "schutz-wartet", Level: hinweise.Acc, Title: "Änderung wartet", Link: "#/sicherheit", Topic: hinweise.TopicSecurity},
+		{Key: "bestandsaufnahme", Level: hinweise.Warn, Title: "1 Warnung aus der Bestandsaufnahme", Link: "#/auswahl/bereich/warnungen", Topic: hinweise.TopicBackup},
+		{Key: "schutz-verloren", Level: hinweise.Err, Title: "Regeln fehlen", Link: "#/sicherheit", Topic: hinweise.TopicSecurity},
+	}}
+	a := d.kurzstand().Alerts
+	if len(a) != 3 || a[0].Key != "schutz-verloren" || a[1].Key != "backup" || a[2].Key != "bestandsaufnahme" {
+		t.Fatalf("Warnungen: %+v", a)
+	}
+	if a[1].Topic != hinweise.TopicBackup || a[1].Since == nil || !a[1].Since.Equal(since) || a[2].Since != nil {
+		t.Errorf("Thema und Zeit: %+v / %+v", a[1], a[2])
+	}
+	b, _ := json.Marshal(a[2])
+	if strings.Contains(string(b), "seit") || !strings.Contains(string(b), `"thema":"backup"`) {
+		t.Errorf("JSON: %s", b)
+	}
+	// Ohne Hinweise: die Warnungen der Überwachung, ohne so gelassene.
+	kept := since
+	snap.Alerts.Active = append(snap.Alerts.Active, ueberwachung.Alert{Key: "seite:a.example", Level: "err", Link: "#/domains", Since: since, Accepted: &kept})
+	d = &Dienst{Monitor: snapMonitor{snap}}
+	a = d.kurzstand().Alerts
+	if len(a) != 1 || a[0].Key != "backup" || a[0].Topic != hinweise.TopicBackup {
+		t.Fatalf("nur Überwachung: %+v", a)
 	}
 }

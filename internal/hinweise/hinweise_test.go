@@ -81,7 +81,7 @@ func TestAlleHinweise(t *testing.T) {
 		},
 	}
 	r := s.Hints(context.Background())
-	want := "platz:/=err,neustarts=err,zertifikat=err,schutz-verloren=err,platz:/srv=warn,speicher=warn,schutz-wartet=warn,ports=warn"
+	want := "platz:/=err,neustarts=err,zertifikat=err,schutz-verloren=err,platz:/srv=warn,speicher=warn,schutz-wartet=acc,ports=warn"
 	if got := keys(r); got != want {
 		t.Fatalf("Hinweise:\n%s\nwill\n%s", got, want)
 	}
