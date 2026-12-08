@@ -13,6 +13,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/backup"
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
+	"github.com/officialtaxz2/hostdeck/internal/hinweise"
 	"github.com/officialtaxz2/hostdeck/internal/melden"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
 	"github.com/officialtaxz2/hostdeck/internal/sitzung"
@@ -313,11 +314,16 @@ func (d *Dienst) kurzGruppen() []KurzGruppe {
 
 // KurzAlert ist eine Warnung im Kurzstand.
 type KurzAlert struct {
-	Level string    `json:"stufe"`
-	Title string    `json:"titel"`
-	Text  string    `json:"text,omitempty"`
-	Link  string    `json:"link,omitempty"`
-	Since time.Time `json:"seit"`
+	Key   string `json:"schluessel,omitempty"`
+	Level string `json:"stufe"`
+	Title string `json:"titel"`
+	Text  string `json:"text,omitempty"`
+	Link  string `json:"link,omitempty"`
+	// Topic: Eintrag der Seitenleiste, unter dem die Warnung auf ihrem
+	// Server zählt (hinweise.TopicOf).
+	Topic string `json:"thema,omitempty"`
+	// Since: seit wann, bei Warnungen der Überwachung; sonst leer.
+	Since *time.Time `json:"seit,omitempty"`
 }
 
 func (d *Dienst) kurzstand() Kurzstand {
@@ -332,6 +338,7 @@ func (d *Dienst) kurzstand() Kurzstand {
 		}
 	}
 	if d.Monitor == nil {
+		k.Alerts = d.kurzAlerts(nil)
 		return k
 	}
 	s := d.Monitor.Snapshot()
@@ -359,18 +366,53 @@ func (d *Dienst) kurzstand() Kurzstand {
 	}
 	k.Projects = len(projects)
 	if a := s.Alerts; a != nil {
+		k.Backup, k.BackupAt = a.Backup.Level, a.Backup.At
+	}
+	k.Alerts = d.kurzAlerts(s.Alerts)
+	return k
+}
+
+// kurzAlerts sind die Warnungen dieses Servers, wie er sie selbst zählt:
+// rot und gelb aus den Hinweisen (Überwachung, Sicherheit, neue Version,
+// Bestandsaufnahme), nicht was du bewusst so gelassen hast. Der
+// Hauptserver zählt sie für diesen Server genauso (Regel der Warnungen).
+// Ohne Hinweise bleiben die Warnungen der Überwachung.
+func (d *Dienst) kurzAlerts(a *ueberwachung.RulesView) []KurzAlert {
+	out := []KurzAlert{}
+	since := map[string]time.Time{}
+	if a != nil {
+		for _, x := range a.Active {
+			since[x.Key] = x.Since
+		}
+	}
+	at := func(key string) *time.Time {
+		if t, ok := since[key]; ok && !t.IsZero() {
+			return &t
+		}
+		return nil
+	}
+	if d.Hints != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		rep := d.Hints.Hints(ctx)
+		cancel()
+		for _, h := range rep.Hints {
+			if h.Level != hinweise.Err && h.Level != hinweise.Warn {
+				continue
+			}
+			out = append(out, KurzAlert{Key: h.Key, Level: h.Level, Title: h.Title, Text: h.Text, Link: h.Link, Topic: h.Topic, Since: at(h.Key)})
+		}
+	} else if a != nil {
 		for _, x := range a.Active {
 			if x.Accepted != nil {
 				continue
 			}
-			k.Alerts = append(k.Alerts, KurzAlert{Level: x.Level, Title: x.Title, Text: x.Text, Link: x.Link, Since: x.Since})
+			out = append(out, KurzAlert{Key: x.Key, Level: x.Level, Title: x.Title, Text: x.Text, Link: x.Link, Topic: hinweise.TopicOf(x.Key, x.Link), Since: at(x.Key)})
 		}
-		sort.SliceStable(k.Alerts, func(i, j int) bool {
-			return k.Alerts[i].Level == ueberwachung.LevelErr && k.Alerts[j].Level != ueberwachung.LevelErr
-		})
-		k.Backup, k.BackupAt = a.Backup.Level, a.Backup.At
 	}
-	return k
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Level == ueberwachung.LevelErr && out[j].Level != ueberwachung.LevelErr
+	})
+	return out
 }
 
 func (d *Dienst) handleKurzstand(w http.ResponseWriter, _ *http.Request) {

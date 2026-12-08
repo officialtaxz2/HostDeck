@@ -18,6 +18,7 @@ import (
 
 	"github.com/officialtaxz2/hostdeck/internal/betrieb"
 	"github.com/officialtaxz2/hostdeck/internal/domains"
+	"github.com/officialtaxz2/hostdeck/internal/inventory"
 	"github.com/officialtaxz2/hostdeck/internal/sicherheit"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 )
@@ -26,9 +27,11 @@ import (
 const (
 	Err  = "err"
 	Warn = "warn"
-	// Acc: Eine Warnung ist wieder in Ordnung, die Entwarnung kommt noch.
-	// Das braucht dich nicht mehr: blau mit Haken wie unter Überwachung,
-	// zählt weder im Kopf noch an Glocke und Abzeichen.
+	// Acc: braucht dich nicht als Warnung, steht aber in „Braucht dich“:
+	// eine Warnung ist wieder in Ordnung und die Entwarnung kommt noch
+	// (blau mit Haken wie unter Überwachung), oder du hast etwas selbst
+	// angestoßen (eine Änderung an den Ports wartet). Zählt weder im Kopf
+	// noch an Glocke und Abzeichen.
 	Acc = "acc"
 )
 
@@ -41,6 +44,9 @@ type Hint struct {
 	Text  string `json:"text"`
 	Link  string `json:"link,omitempty"` // Seite im Leitstand, etwa #/platz
 	Go    string `json:"knopf,omitempty"`
+	// Topic ist der Eintrag der Seitenleiste, unter dem der Hinweis zählt
+	// (siehe TopicOf); collect setzt es, wo es fehlt.
+	Topic string `json:"thema,omitempty"`
 	// CanKeep: Dazu gibt es „Bewusst so lassen“ (eine Warnung der
 	// Überwachung, siehe ueberwachung.Acceptable).
 	CanKeep bool `json:"so_lassen,omitempty"`
@@ -147,6 +153,9 @@ func (s *Service) collect(ctx context.Context) Reply {
 	r := Reply{At: s.now(), Hints: []Hint{}, Kept: []Hint{}}
 	add := func(h ...Hint) {
 		for _, x := range h {
+			if x.Topic == "" {
+				x.Topic = TopicOf(x.Key, x.Link)
+			}
 			if x.Kept != nil {
 				r.Kept = append(r.Kept, x)
 			} else {
@@ -378,7 +387,9 @@ func security(ov sicherheit.Overview) []Hint {
 			Link: "#/sicherheit", Go: "Neu laden"})
 	}
 	if ov.Pending != nil {
-		out = append(out, Hint{Key: "schutz-wartet", Level: Warn, Icon: "sicherheit", Title: "Änderung an den Ports wartet",
+		// Blau wie „wartet“ an der Seitenleiste: Die Änderung hast du selbst
+		// angestoßen, sie zählt nicht als Warnung.
+		out = append(out, Hint{Key: "schutz-wartet", Level: Acc, Icon: "sicherheit", Title: "Änderung an den Ports wartet",
 			Text: ov.Pending.What + ". Ohne Bestätigung nimmt HostDeck sie bald zurück.", Link: "#/sicherheit", Go: "Bestätigen"})
 	}
 	var risky []string
@@ -404,4 +415,87 @@ func security(ov sicherheit.Overview) []Hint {
 		}
 	}
 	return out
+}
+
+// Themen: die Einträge der Seitenleiste, unter denen Warnungen zählen.
+// Regel der Warnungen (Matze, 08.12.2026): Eine Warnung zählt bei ihrem
+// Thema auf ihrem Server, egal wohin ihr Knopf führt.
+const (
+	TopicProjects = "projekte"
+	TopicDomains  = "domains"
+	TopicMonitor  = "ueberwachung"
+	TopicDisk     = "platz"
+	TopicBackup   = "backup"
+	TopicSecurity = "sicherheit"
+	TopicSettings = "einstellungen"
+)
+
+// topicByKey: Schlüssel (oder sein Teil vor dem Doppelpunkt) → Thema.
+var topicByKey = map[string]string{
+	"docker": TopicProjects, "neustarts": TopicProjects, "aus": TopicProjects, "gesundheit": TopicProjects,
+	"seite": TopicDomains, "zertifikat": TopicDomains,
+	"speicher": TopicMonitor, "prozessor": TopicMonitor, "steal": TopicMonitor,
+	"platz":  TopicDisk,
+	"backup": TopicBackup, "bestandsaufnahme": TopicBackup,
+	"schutz-verloren": TopicSecurity, "schutz-wartet": TopicSecurity, "ports": TopicSecurity,
+	"neue-version": TopicSettings,
+}
+
+// topicByPage: Seiten, die unter einem anderen Eintrag der Seitenleiste
+// liegen (wie PARENT im Leitstand).
+var topicByPage = map[string]string{
+	"auswahl": TopicBackup, "leistung": TopicMonitor, "leistungstest": TopicMonitor, "tuning": TopicMonitor,
+	"updates": TopicSettings, "zugang": TopicSettings,
+}
+
+// TopicOf liefert das Thema eines Hinweises: nach seinem Schlüssel, sonst
+// nach der Seite seines Links; unbekannt: "".
+func TopicOf(key, link string) string {
+	k, _, _ := strings.Cut(key, ":")
+	if t, ok := topicByKey[k]; ok {
+		return t
+	}
+	page, ok := strings.CutPrefix(link, "#/")
+	if !ok {
+		return ""
+	}
+	page, _, _ = strings.Cut(page, "/")
+	page, _, _ = strings.Cut(page, "?")
+	if t, ok := topicByPage[page]; ok {
+		return t
+	}
+	return page
+}
+
+// Inventory ist der Hinweis auf die Warnungen der letzten Bestandsaufnahme
+// (Thema Backup, in jedem Modus); ohne Warnungen keiner. Tote Routen
+// fehlen, die meldet der Zustand der Domains.
+func Inventory(inv *inventory.Inventory) []Hint {
+	if inv == nil {
+		return nil
+	}
+	var msgs []string
+	for _, f := range inv.Findings {
+		if f.Level == inventory.LevelWarn && f.Code != "caddy-tote-route" {
+			msgs = append(msgs, f.Message)
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	t := "1 Warnung aus der Bestandsaufnahme"
+	if len(msgs) > 1 {
+		t = strconv.Itoa(len(msgs)) + " Warnungen aus der Bestandsaufnahme"
+	}
+	var first []string
+	for _, m := range msgs[:min(2, len(msgs))] {
+		m, _, _ = strings.Cut(m, ". ")
+		first = append(first, strings.TrimSuffix(m, "."))
+	}
+	text := strings.Join(first, ". ") + "."
+	if len(msgs) > 2 {
+		text = strings.Join(first, ". ") + " und weitere."
+	}
+	return []Hint{{Key: "bestandsaufnahme", Level: Warn, Icon: "warn", Title: t, Text: text,
+		Link: "#/auswahl/bereich/warnungen", Go: "Warnungen lesen", Topic: TopicBackup}}
 }

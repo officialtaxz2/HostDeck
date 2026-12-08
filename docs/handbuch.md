@@ -325,14 +325,16 @@ um.
 
 Ein Leitstand kann weitere Server mitführen. Der Server, auf dem du ihn öffnest, ist der
 **Hauptserver**; jeder gekoppelte heißt **Nebenserver**. Unter **Server** stehen alle mit Verbindung,
-Prozessor, Arbeitsspeicher, Platte, Zahl der Projekte und Version; ein Klick zeigt einen im
-Einzelnen, samt seiner Warnungen und seinem Backup-Passwort. Antwortet ein Nebenserver nicht, steht
+Prozessor, Arbeitsspeicher, Platte, Zahl der Projekte und Version, neben dem Namen die Zahl seiner
+Warnungen; ein Klick zeigt einen im Einzelnen, samt seiner Warnungen (mit Weg zu ihrer Seite) und
+seinem Backup-Passwort. Antwortet ein Nebenserver nicht, steht
 das oben und unter „Braucht dich“, mit den Werten seines letzten Stands.
 
 **Einen Server bedienen:** Ganz oben in der Seitenleiste steht der Server, den der Leitstand gerade
 bedient, mit Name und Rolle. Ein Klick darauf (oder Pfeil nach unten) öffnet die Liste aller Server;
 dort wechselst du, und **Server verwalten** führt zu Server. Bedienst du einen Nebenserver, ist der Kopf
-farbig abgesetzt. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
+farbig abgesetzt. Haben die anderen Server Warnungen, trägt der Kopf ihre Zahl, und die Liste nennt sie
+je Server. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
 stoppen und ihre Logs lesen, Backup und Auswahl (jeder Server sichert für sich, mit eigenem
 Backup-Passwort), Überwachung, Leistungstest, Tuning, Sicherheit, Speicherplatz und Grenzen gelten dann
 für ihn, und ein Band oben auf jeder Seite sagt es. Jeder Auftrag geht über den Hauptserver an den
@@ -355,8 +357,17 @@ jede Zeile dort **Starten**, **Stoppen**, **Neu starten** und **Logs**, ohne das
 Es kommt dieselbe Vorschau wie bei diesem Server, ausgeführt wird auf dem anderen. Die Spielserver eines
 Panels bedienst du weiter im Panel; mehr, etwa die Einstellungen eines Projekts, geht, sobald du den
 Server bedienst. Das Protokoll zeigt die Einträge aller erreichbaren Server mit
-dem Namen des Servers und lässt sich nach Server filtern. Die Glocke und „Braucht dich“ sammeln die
-Warnungen aller Server. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
+dem Namen des Servers und lässt sich nach Server filtern.
+
+**Warnungen:** Die Abzeichen der Seitenleiste zählen nur den bedienten Server, jede Warnung bei ihrem
+Thema: Projekte (Container aus, Neustarts, „unhealthy“, Docker), Domains (Erreichbarkeit,
+Zertifikate), Überwachung (Arbeitsspeicher, Prozessor, Steal, Neustart nach dem Tuning),
+Speicherplatz, Backup (Alter des Backups, Warnungen der Bestandsaufnahme, Auswahl), Sicherheit,
+Einstellungen (neue Version) und Server (Verbindung und Version der Nebenserver). Die Warnungen der
+anderen Server zählen oben an der Server-Wahl und in der Serverliste. Die Glocke und „Braucht dich“
+sammeln die Warnungen aller Server, die Glocke je Server als Gruppe; ihre Zahl ist die Summe der
+Abzeichen plus die der anderen Server. Ein Klick auf eine Warnung eines anderen Servers wechselt dorthin
+und öffnet ihre Seite. Speicherplatz vergleicht oben die Platten, unter Updates steht die Version je
 Server.
 
 **Docker einrichten:** Antwortet auf einem Server Docker nicht (etwa weil es beim Koppeln keinen Weg ins

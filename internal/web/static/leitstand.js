@@ -290,33 +290,55 @@ window.hostdeckLeitstand = function (core) {
   }
   // Rot und Gelb tragen ein Zeichen, nicht nur die Farbe.
   function cnt(text, kind) { return el('span', { class: 'ls-cnt' + (kind ? ' ' + kind : '') }, kind === 'err' ? ic('bang', 12) : kind === 'warn' ? ic('warn', 12) : null, text); }
+  // Regel der Warnungen (Matze, 08.12.2026): Eine Warnung zählt bei ihrem
+  // Thema, dem Eintrag der Seitenleiste, und nur auf ihrem Server. Das
+  // Thema sagt der Dienst (thema); sonst gilt die Seite ihres Knopfs mit
+  // dem Eintrag, unter dem sie liegt (PARENT). Warnungen anderer Server
+  // zählen an der Server-Wahl, in der Serverliste und in der Glocke.
+  function topicOf(pg) { return PARENT[pg] || pg; }
+  const hot = x => x.k === 'err' || x.k === 'warn';
   // Abzeichen in der Seitenleiste nur für das, was dich braucht (rot/gelb
-  // aus „Braucht dich“) oder gerade läuft. Mengen wie „9 Projekte“ oder
-  // „10 GB“ stehen auf den Seiten selbst.
+  // aus „Braucht dich“) oder gerade läuft; Warnungen gehen vor „läuft“.
+  // Mengen wie „9 Projekte“ oder „10 GB“ stehen auf den Seiten selbst.
+  // att(thema) zählt je Eintrag, att.page(seite) je Unterseite.
   function attBadges(m) {
     const by = {};
+    const bump = (key, x) => { const b = by[key] || (by[key] = { n: 0, err: false }); b.n++; if (x.k === 'err') b.err = true; };
     for (const x of attention(m)) {
-      if (!x.pg || (x.k !== 'err' && x.k !== 'warn')) continue;
-      const b = by[x.pg] || (by[x.pg] = { n: 0, err: false });
+      if (x.srv != null || !hot(x)) continue;
+      if (x.th) bump(x.th, x);
+      if (x.pg) bump('/' + x.pg, x);
+    }
+    const badge = b => b ? cnt(String(b.n), b.err ? 'err' : 'warn') : null;
+    const att = th => badge(by[th]);
+    att.page = pg => badge(by['/' + pg]);
+    return att;
+  }
+  // Warnungen je Server: der bediente mit allem, was er selbst zählt (ohne
+  // Verbindung und Version der Nebenserver, die gehören zur Seite Server),
+  // die anderen aus ihrem Kurzstand.
+  function srvWarns(m) {
+    const by = new Map();
+    const here = core.target() || vbSelf();
+    for (const x of attention(m)) {
+      if (!hot(x) || (x.srv == null && x.th === 'server')) continue;
+      const name = x.srv == null ? here : x.srv;
+      const b = by.get(name) || { n: 0, err: false, titles: [] };
       b.n++;
       if (x.k === 'err') b.err = true;
+      b.titles.push(x.t0 || x.t);
+      by.set(name, b);
     }
-    return pg => by[pg] ? cnt(String(by[pg].n), by[pg].err ? 'err' : 'warn') : null;
+    return by;
   }
-  // Domains, die nicht antworten, laut der einen Quelle; pausierte und
-  // abgeschaltete zählen nicht.
-  function liveDomainBadge() {
-    if (!dz.list) return undefined;
-    applyKept();
-    const bad = dz.list.filter(z => z.stufe === 'err' || z.stufe === 'warn');
-    return bad.length ? cnt(String(bad.length), bad.some(z => z.stufe === 'err') ? 'err' : 'warn') : null;
-  }
-  // Ein Abzeichen für zwei Seiten unter einem Eintrag (Backup mit Auswahl,
-  // Überwachung mit Leistung).
-  function sumBadge(att, a, b) {
-    const x = att(a), y = att(b);
-    if (!x || !y) return x || y;
-    return cnt(String(Number(x.textContent) + Number(y.textContent)), x.classList.contains('err') || y.classList.contains('err') ? 'err' : 'warn');
+  // Abzeichen mit Zahl für einen Server; Screenreader hören „N Warnungen“,
+  // der Titel nennt sie.
+  function warnCnt(b) {
+    if (!b || !b.n) return null;
+    const c = cnt(String(b.n), b.err ? 'err' : 'warn');
+    c.title = b.titles.join(' · ');
+    c.append(el('span', { class: 'sr' }, b.n === 1 ? ' Warnung' : ' Warnungen'));
+    return c;
   }
   // Unterseiten, die in der Seitenleiste unter einem Eintrag liegen.
   // Updates und „Von außen“ sind Reiter der Einstellungen.
@@ -339,32 +361,23 @@ window.hostdeckLeitstand = function (core) {
     return el('nav', { class: 'ls-subtabs' + (SUBS[top] ? ' in-nav' : ''), 'aria-label': 'Teile von ' + PAGES[top] }, set.map(([id, label]) =>
       el('a', { href: '#/' + id, 'aria-current': id === at ? 'page' : null }, label)));
   }
-  // Abzeichen der Projekte: dieselbe Zahl wie der Filter „Braucht dich“,
-  // sobald der Live-Stand da ist.
-  function projBadge(m) {
-    const rows = rowsAll(m);
-    for (const x of rows) x.live = liveSum(liveFor(x));
-    const n = rows.filter(PF[1][2]).length;
-    return n ? cnt(String(n), 'err') : null;
-  }
   // Seitenleiste: was man täglich braucht oben, „Verwaltung“ darunter,
   // Einstellungen ganz unten. Abzeichen nur für Rotes, Gelbes und Läufe.
   function navItems(m) {
     const att = attBadges(m);
-    const dLive = liveDomainBadge();
     const sv = core.svc();
     return [
       [null, [
         ['lage', 'Übersicht', 'lage', null],
-        ['projekte', 'Projekte', 'projekte', live() ? projBadge(m) : att('projekte'), projKids(m)],
-        ['domains', 'Domains', 'domains', dLive === undefined ? att('domains') : dLive],
-        sv ? ['ueberwachung', 'Überwachung', 'puls', ltBadge() || tnBadge() || sumBadge(att, 'ueberwachung', 'leistung')] : null,
+        ['projekte', 'Projekte', 'projekte', att('projekte'), projKids(m)],
+        ['domains', 'Domains', 'domains', att('domains')],
+        sv ? ['ueberwachung', 'Überwachung', 'puls', att('ueberwachung') || ltBadge() || tnBadge()] : null,
         sv ? ['protokoll', 'Protokoll', 'protokoll', null] : null,
         sv ? ['server', 'Server', 'server', att('server')] : null,
       ].filter(Boolean)],
       ['Verwaltung', [
-        ['backup', 'Backup', 'backup', backupBadge() || (m.dirty ? cnt('geändert', 'acc') : m.alltag ? att('backup') : sumBadge(att, 'backup', 'auswahl'))],
-        sv ? ['sicherheit', 'Sicherheit', 'sicherheit', scBadge() || att('sicherheit')] : null,
+        ['backup', 'Backup', 'backup', att('backup') || backupBadge() || (m.dirty ? cnt('geändert', 'acc') : null)],
+        sv ? ['sicherheit', 'Sicherheit', 'sicherheit', att('sicherheit') || scBadge()] : null,
         ['platz', 'Speicherplatz', 'platz', att('platz')],
         // Im Alltag plant man hier den nächsten Umzug.
         // Steht ein Umzug an, trägt der Eintrag den Schritt, der dran ist.
@@ -382,8 +395,10 @@ window.hostdeckLeitstand = function (core) {
     const out = PG_NAV.map(([g, t]) => ['projekte/gruppe:' + g, t, n(g)]).filter(k => k[2] > 0);
     return out.length > 1 ? out.map(([h, t, c]) => [h, t, cnt(String(c))]) : null;
   }
-  function kidBadge(id, att) {
-    return id === 'leistungstest' ? ltBadge() : id === 'tuning' ? tnBadge() : id === 'leistung' ? att('leistung') : id === 'auswahl' ? att('auswahl') : null;
+  // Aufgeklappt trägt jeder Unterpunkt seine eigene Zahl, der Eintrag
+  // darüber keine: sonst stünde dieselbe Warnung zweimal da.
+  function kidBadge(id, att, m) {
+    return att.page(id) || (id === 'leistungstest' ? ltBadge() : id === 'tuning' ? tnBadge() : id === 'backup' ? backupBadge() : id === 'auswahl' && m.dirty ? cnt('geändert', 'acc') : null);
   }
   const shell = { r: null, at: '', bell: false, lauf: null, srv: false };
   function renderShell(r) {
@@ -407,11 +422,11 @@ window.hostdeckLeitstand = function (core) {
             el('div', { class: 'kids' }, own.map(([k, t, b]) => el('a', { href: '#/' + k, 'aria-current': k === at ? 'page' : null }, el('span', {}, t), b)))];
         }
         const kids = SUBS[id] && navCur === id ? SUBS[id] : null;
-        return [el('a', { href: '#/' + id, class: kids ? 'on' : null, 'aria-current': id === navCur && !kids ? 'page' : null }, ic(icon), el('span', {}, label), badge),
-          kids ? el('div', { class: 'kids' }, kids.map(([k, t]) => el('a', { href: '#/' + k, 'aria-current': k === cur ? 'page' : null }, el('span', {}, t), kidBadge(k, att)))) : null];
+        return [el('a', { href: '#/' + id, class: kids ? 'on' : null, 'aria-current': id === navCur && !kids ? 'page' : null }, ic(icon), el('span', {}, label), kids ? null : badge),
+          kids ? el('div', { class: 'kids' }, kids.map(([k, t]) => el('a', { href: '#/' + k, 'aria-current': k === cur ? 'page' : null }, el('span', {}, t), kidBadge(k, att, m)))) : null];
       }))));
     const sv = core.svc();
-    const setBadge = sv ? (up.phase === 'installing' ? cnt('läuft', 'acc') : zugangBadge()) : null;
+    const setBadge = att('einstellungen') || (sv ? (up.phase === 'installing' ? cnt('läuft', 'acc') : zugangBadge()) : null);
     document.getElementById('set').replaceChildren(
       el('a', { href: '#/einstellungen', 'aria-current': navCur === 'einstellungen' ? 'page' : null }, ic('einstellungen'), el('span', {}, 'Einstellungen'), setBadge), meEntry());
     document.getElementById('side-foot').replaceChildren(...foot());
@@ -485,29 +500,49 @@ window.hostdeckLeitstand = function (core) {
   function renderBell(m) {
     const box = document.getElementById('bell');
     if (!box) return;
-    const items = attention(m || model());
-    const hot = items.filter(x => x.k === 'err' || x.k === 'warn');
-    const err = hot.some(x => x.k === 'err');
+    const all = attention(m || model());
+    // Erst der bediente Server, dann je anderem Server seine Warnungen.
+    const items = all.filter(x => x.srv == null);
+    for (const n of new Set(all.filter(x => x.srv != null).map(x => x.srv))) items.push(...all.filter(x => x.srv === n));
+    const hotOnes = items.filter(hot);
+    const err = hotOnes.some(x => x.k === 'err');
     const close = focus => { shell.bell = false; renderBell(); if (focus) document.getElementById('bell-btn').focus(); };
     const open = () => { shell.bell = true; renderBell(); const f = document.querySelector('#bell-menu [role="menuitem"]'); if (f) f.focus(); };
     // Die Zahl an der Glocke zählt nur Gelbes und Rotes; der Kopf der Liste
     // sagt, was sonst noch drinsteht.
-    const label = hot.length ? 'Braucht dich: ' + plural(hot.length, 'Warnung', 'Warnungen') : 'Nichts braucht dich gerade';
+    const label = hotOnes.length ? 'Braucht dich: ' + plural(hotOnes.length, 'Warnung', 'Warnungen') : 'Nichts braucht dich gerade';
     box.replaceChildren(el('button', {
       type: 'button', class: 'ls-ibtn ls-bell-btn', id: 'bell-btn', 'aria-label': label, title: label, 'aria-haspopup': 'menu',
       'aria-expanded': String(shell.bell), 'aria-controls': shell.bell ? 'bell-menu' : null,
       onclick: () => shell.bell ? close(false) : open(),
       onkeydown: e => { if (e.key === 'ArrowDown' && !shell.bell) { e.preventDefault(); open(); } },
-    }, ic('bell', 19), hot.length ? el('span', { class: 'ls-bell-n' + (err ? ' err' : ' warn'), 'aria-hidden': 'true' }, hot.length > 9 ? '9+' : String(hot.length)) : null));
+    }, ic('bell', 19), hotOnes.length ? el('span', { class: 'ls-bell-n' + (err ? ' err' : ' warn'), 'aria-hidden': 'true' }, hotOnes.length > 9 ? '9+' : String(hotOnes.length)) : null));
     if (!shell.bell) return;
     const go = () => { shell.bell = false; renderBell(); };
     box.append(el('div', { class: 'menu ls-bellm', role: 'menu', id: 'bell-menu', 'aria-label': 'Braucht dich', onkeydown: e => core.menuKeys(e, () => close(true)) },
-      el('div', { class: 'ls-bellm-h', 'aria-hidden': 'true' }, el('b', {}, 'Braucht dich'), el('span', {}, hot.length ? plural(hot.length, 'Warnung', 'Warnungen') + (items.length > hot.length ? ' · ' + plural(items.length - hot.length, 'Hinweis', 'Hinweise') : '') : items.length ? plural(items.length, 'Hinweis', 'Hinweise') : 'alles ruhig')),
-      items.length ? items.slice(0, 7).map(x => el('a', {
-        class: 'mi ls-bellm-i ' + x.k, role: 'menuitem', tabindex: '-1', href: (x.a && x.a.getAttribute && x.a.getAttribute('href')) || '#/lage', onclick: go,
-      }, el('span', { class: 'ls-bellm-ic' }, ic(x.icon, 16)), el('span', { class: 'ls-bellm-t' }, el('b', {}, x.t), x.d ? el('span', {}, x.d) : null)))
+      el('div', { class: 'ls-bellm-h', 'aria-hidden': 'true' }, el('b', {}, 'Braucht dich'), el('span', {}, hotOnes.length ? plural(hotOnes.length, 'Warnung', 'Warnungen') + (items.length > hotOnes.length ? ' · ' + plural(items.length - hotOnes.length, 'Hinweis', 'Hinweise') : '') : items.length ? plural(items.length, 'Hinweis', 'Hinweise') : 'alles ruhig')),
+      items.length ? bellItems(items.slice(0, 7), go)
         : el('p', { class: 'ls-bellm-ok' }, ic('done', 18), el('span', {}, 'Nichts braucht dich gerade.')),
       el('a', { class: 'mi ls-bellm-all', role: 'menuitem', tabindex: '-1', href: '#/lage', onclick: go }, el('span', {}, items.length > 7 ? 'Alle ' + items.length + ' auf der Übersicht' : 'Zur Übersicht'), ic('right', 16))));
+  }
+  // Einträge der Glocke; gibt es Warnungen anderer Server, steht über
+  // jeder Gruppe ihr Server. Ein Klick auf eine fremde wechselt den Server.
+  function bellItems(list, go) {
+    const groups = list.some(x => x.srv != null);
+    const out = [];
+    let cur;
+    for (const x of list) {
+      if (groups && x.srv !== cur) {
+        cur = x.srv;
+        out.push(el('p', { class: 'ls-bellm-g', 'aria-hidden': 'true' }, ic('server', 14), el('b', {}, cur == null ? core.target() || vbSelf() : cur), cur == null ? el('span', {}, ' · hier bedient') : null));
+      }
+      const to = x.a && x.a.dataset ? x.a.dataset.to : undefined;
+      out.push(el('a', {
+        class: 'mi ls-bellm-i ' + x.k, role: 'menuitem', tabindex: '-1', href: (x.a && x.a.getAttribute && x.a.getAttribute('href')) || '#/lage', 'data-to': to, onclick: go,
+      }, el('span', { class: 'ls-bellm-ic' }, ic(x.icon, 16)), el('span', { class: 'ls-bellm-t' },
+        el('b', {}, x.srv != null ? [el('span', { class: 'sr' }, x.srv + ': '), x.t0 || x.t] : x.t), x.d ? el('span', {}, x.d) : null)));
+    }
+    return out;
   }
   // Seitenleiste und Glocke neu, ohne die Seite anzufassen (etwa wenn die
   // Hinweise des Dienstes nachkommen). Nicht, solange du darin bist.
@@ -565,8 +600,11 @@ window.hostdeckLeitstand = function (core) {
     const r = await core.call('/api/hinweise', null, true);
     hn.loading = false;
     hn.at = Date.now();
+    const was = [...warnedNames()].join('\n');
     if (r.ok) { hn.list = r.data.hinweise || []; hn.kept = r.data.so_gelassen || []; applyKept(); }
-    if (ui.page === 'lage' && core.work() && !modalOpen()) core.rerender();
+    // Projekte: Der Filter „Braucht dich“ hängt an den Hinweisen.
+    const proj = ui.page === 'projekte' && [...warnedNames()].join('\n') !== was;
+    if ((ui.page === 'lage' || proj) && core.work() && !modalOpen()) core.rerender();
     else refreshChrome();
   }
   // ---------- Zustand der Domains (eine Quelle) ----------
@@ -679,17 +717,23 @@ window.hostdeckLeitstand = function (core) {
   const BACKUP_OLD_DAYS = 7;
   function attention(m) {
     const out = [];
-    // Seite, auf die der Knopf führt: daraus zählt die Seitenleiste ihre Abzeichen.
-    const add = (k, icon, t, d, a) => {
+    // pg: Seite, auf die der Knopf führt; th: Thema, unter dem die Warnung
+    // in der Seitenleiste zählt; srv: Name eines anderen Servers (null: der
+    // bediente), t0: Titel ohne seinen Namen.
+    const add = (k, icon, t, d, a, o) => {
       const href = a && a.getAttribute ? a.getAttribute('href') || '' : '';
-      out.push({ k, icon, t, d, a, pg: (/^#\/([a-z]+)/.exec(href) || [])[1] || '' });
+      const pg = (/^#\/([a-z]+)/.exec(href) || [])[1] || '';
+      out.push({ k, icon, t, d, a, pg, th: (o && o.th) || topicOf(pg), srv: o && o.srv != null ? o.srv : null, t0: o && o.t0 });
     };
     if (core.svc()) {
       if (!hn.loading && (!hn.at || Date.now() - hn.at > 60000)) setTimeout(loadHints, 0);
       for (const h of hn.list || []) {
-        add(h.stufe, h.symbol, h.titel, h.text, inLink(h.link) ? link(h.link, h.knopf || 'Ansehen') : null);
+        add(h.stufe, h.symbol, h.titel, h.text, inLink(h.link) ? link(h.link, h.knopf || 'Ansehen') : null, { th: h.thema });
         if (h.so_lassen) out[out.length - 1].so = h.schluessel;
       }
+      // Bootparameter des Tunings warten auf einen Neustart.
+      const ts = tn.rep && tn.rep.stand;
+      if (ts && ts.neustart_noetig) add('warn', 'leistung', 'Neustart nach dem Tuning nötig', ts.neustart_grund || 'Ein Teil des Tunings wirkt erst nach einem Neustart des Servers.', link('#/tuning', 'Zum Tuning'));
       vbAttention(add);
     }
     if (m.mstate === 'ungueltig') add('err', 'warn', 'Deine Auswahl ist beschädigt', 'manifest.yaml lässt sich nicht lesen. In der Auswahl siehst du, was nicht stimmt; Speichern legt eine neue an.', link('#/auswahl', 'Auswahl prüfen'));
@@ -719,9 +763,8 @@ window.hostdeckLeitstand = function (core) {
     if (core.svc()) {
       const lh = !core.svc().kopie && !core.svc().abgeloest ? lotseHint(m) : null;
       if (lh) add('acc', 'umzug', lh.t, lh.d, link('#/umzug', 'Weiter'));
-      // Die Warnungen der Bestandsaufnahme betreffen, was ins Backup kommt;
-      // auf einer Probe-Kopie und einem abgelösten Server gibt es keins.
-      if (m.warnings.length && !core.svc().kopie && !core.svc().abgeloest) add('warn', 'warn', plural(m.warnings.length, 'Warnung', 'Warnungen') + ' aus der Bestandsaufnahme', m.warnings.slice(0, 2).map(f => f.message.split('. ')[0].replace(/\.$/, '')).join('. ') + (m.warnings.length > 2 ? ' und weitere.' : '.'), link('#/auswahl/bereich/warnungen', 'Warnungen lesen'));
+      // Die Warnungen der Bestandsaufnahme meldet der Dienst als Hinweis
+      // (in jedem Modus, Thema Backup), damit andere Server sie mitzählen.
       const rank = { err: 0, warn: 1 };
       return out.sort((a, b) => (rank[a.k] ?? 2) - (rank[b.k] ?? 2));
     }
@@ -1733,8 +1776,13 @@ window.hostdeckLeitstand = function (core) {
       if (!ov.timer) ovTick();
     }
     const items = attention(m);
-    const hot = items.filter(x => x.k === 'err' || x.k === 'warn');
+    // Der Satz oben spricht für diesen Server; Warnungen anderer Server
+    // nennt er getrennt (Regel der Warnungen).
+    const mine = items.filter(x => x.srv == null);
+    const hot = mine.filter(x => x.k === 'err' || x.k === 'warn');
     const urgent = hot.filter(x => x.k === 'err').length;
+    const elsewhere = items.filter(x => x.srv != null && (x.k === 'err' || x.k === 'warn'));
+    const away = elsewhere.length ? plural(elsewhere.length, 'Warnung', 'Warnungen') + ' auf ' + (new Set(elsewhere.map(x => x.srv)).size === 1 ? elsewhere[0].srv : 'anderen Servern') : '';
     const host = core.hostName();
     // Zahlenkarten zuerst: Ist eine gelb oder rot, ohne dass schon ein
     // Hinweis läuft, ist der Kopf nicht ruhig.
@@ -1747,11 +1795,12 @@ window.hostdeckLeitstand = function (core) {
     const status = hot.length
       ? [host + ' ' + (urgent ? 'meldet ein Problem. ' : 'läuft. '), el('b', { class: 'ov-need ' + (urgent ? 'err' : 'warn') }, ic(urgent ? 'alert' : 'warn', 16),
         plural(hot.length, 'Punkt braucht', 'Punkte brauchen') + ' dich' + (urgent && urgent < hot.length ? ', ' + urgent + ' davon dringend' : urgent ? ', dringend' : '') + '.'),
-        // Dieselbe Zählung wie die Karte darunter („1 von N“, N10).
-        items.length > hot.length ? ' Dazu ' + (items.length - hot.length) + ' zu tun.' : null]
-      : kw.length ? [host + ' läuft. ', el('b', { class: 'ov-need ' + (kw.some(x => x.kind === 'err') ? 'err' : 'warn') }, ic('warn', 16), 'Gerade auffällig: ' + kw.map(x => x.what).join('; ') + '.')]
-        : items.length ? [host + ' läuft ruhig. ', el('b', { class: 'ov-need acc' }, ic('info', 16), plural(items.length, 'Punkt wartet', 'Punkte warten') + ' auf dich.')]
-          : [date + ' · ' + host];
+        // Zusammen dieselbe Zählung wie die Karte darunter („1 von N“, N10).
+        mine.length > hot.length ? ' Dazu ' + (mine.length - hot.length) + ' zu tun.' : null, away ? ' Dazu ' + away + '.' : null]
+      : kw.length ? [host + ' läuft. ', el('b', { class: 'ov-need ' + (kw.some(x => x.kind === 'err') ? 'err' : 'warn') }, ic('warn', 16), 'Gerade auffällig: ' + kw.map(x => x.what).join('; ') + '.'), away ? ' Dazu ' + away + '.' : null]
+        : away ? [host + ' läuft ruhig. ', el('b', { class: 'ov-need ' + (elsewhere.some(x => x.k === 'err') ? 'err' : 'warn') }, ic('warn', 16), away + '.')]
+          : items.length ? [host + ' läuft ruhig. ', el('b', { class: 'ov-need acc' }, ic('info', 16), plural(items.length, 'Punkt wartet', 'Punkte warten') + ' auf dich.')]
+            : [date + ' · ' + host];
     const r = mon.rep;
     const welcome = first && evs.list && !evs.list.some(e => e.art === 'update');
     const header = el('header', { class: 'ls-head ov-head' },
@@ -1801,11 +1850,27 @@ window.hostdeckLeitstand = function (core) {
   // ---------- Projekte ----------
   const PF = [
     ['alle', 'Alle', () => true],
-    ['dich', 'Braucht dich', p => p.live ? p.live.unexpected > 0 || p.live.restarting : p.total > 0 && !p.ok],
+    ['dich', 'Braucht dich', p => core.svc() ? warnedRow(p) : p.total > 0 && !p.ok],
     ['mit', 'Kommt mit', p => p.decision === 'take'],
     ['weg', 'Archiv oder zurück', p => p.decision === 'archive' || p.decision === 'skip'],
     ['offen', 'Offen', p => p.decision === 'open'],
   ];
+  // „Braucht dich“ als Dienst: Projekte und Container mit einer Warnung zum
+  // Thema Projekte (aus, Neustarts, „unhealthy“), dieselben, die das
+  // Abzeichen zählt (Regel der Warnungen).
+  function warnedNames() {
+    const out = new Set();
+    for (const h of hn.list || []) {
+      const k = /^(aus|neustarts|gesundheit):(.+)$/.exec(h.schluessel || '');
+      if (k && (h.stufe === 'err' || h.stufe === 'warn')) out.add(k[2]);
+    }
+    return out;
+  }
+  function warnedRow(p) {
+    const w = warnedNames();
+    if (!w.size) return false;
+    return p.kind === 'c' ? w.has(p.name) : (liveFor(p) || []).some(c => w.has(c.name));
+  }
   function rowsAll(m) {
     return m.projects.map(p => ({ kind: 'p', o: p, name: p.name, key: p.key, ok: p.ok, total: p.total, running: p.running, decision: p.decision,
       stack: p.services.map(s => s.name).join(', '), domains: [...new Set(p.routes.length ? p.routes.flatMap(r => r.hosts) : p.domains || [])],
@@ -6295,9 +6360,8 @@ window.hostdeckLeitstand = function (core) {
   }
   function tnBadge() {
     const l = (core.svc() || {}).lauf;
-    if (tn.watching || (l && l.was === 'Tuning')) return cnt('läuft', 'acc');
-    const st = tn.rep && tn.rep.stand;
-    return st && st.neustart_noetig ? cnt('1', 'warn') : null; // Neustart nötig
+    // „Neustart nötig“ ist eine Warnung in „Braucht dich“ (attention).
+    return tn.watching || (l && l.was === 'Tuning') ? cnt('läuft', 'acc') : null;
   }
   const tnPreset = (r, name) => r.presets.find(p => p.name === name) || r.presets[0];
   // Beim ersten Laden steht im Formular, was gerade angewendet ist.
@@ -9715,22 +9779,36 @@ window.hostdeckLeitstand = function (core) {
       const f = vbFollow(x.name);
       // Kommt das Update gerade von selbst, braucht es dich nicht.
       const coming = f && ['sendet', 'gesendet', 'geplant'].includes(f.zustand);
-      if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'));
-      else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'));
-      else if (x.zustand === 'update-noetig' && !coming) add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'));
+      // Verbindung und Version eines Nebenservers zählen unter Server.
+      const srv = { th: 'server' };
+      if (x.zustand === 'nicht-erreichbar') add('err', 'server', x.name + ' antwortet nicht', 'Seit ' + when(x.zustand_seit) + ' kommt keine Verbindung zustande. ' + x.name + ' misst und warnt weiter selbst; hier fehlen seine Werte.', link(href, 'Ansehen'), srv);
+      else if (x.zustand === 'abgelehnt') add('err', 'server', x.name + ' lehnt die Verbindung ab', x.fehler || 'Schlüssel abgelehnt oder ein anderer Rechner meldet sich.', link(href, 'Ansehen'), srv);
+      else if (x.zustand === 'update-noetig' && !coming) add('warn', 'updates', x.name + ' braucht ein Update', x.fehler || 'Die Versionen von HostDeck passen nicht zusammen.', link(href, 'Ansehen'), srv);
       if (f && x.zustand !== 'update-noetig' && ['fehlgeschlagen', 'datei-fehlt', 'neuer', 'von-hand'].includes(f.zustand)) {
-        add('warn', 'updates', x.name + ' hat Version ' + f.hat + ', der Hauptserver ' + f.version, vbFollowText(f)[1] + '.', link('#/updates', 'Zu den Updates'));
+        add('warn', 'updates', x.name + ' hat Version ' + f.hat + ', der Hauptserver ' + f.version, vbFollowText(f)[1] + '.', link('#/updates', 'Zu den Updates'), srv);
       }
       // Die Warnungen des gewählten Servers kommen mit seinen Hinweisen.
-      if (x.zustand === 'verbunden' && x.name !== core.target()) vbWarnAtt(add, x.name, vbStand(x), href);
+      if (x.zustand === 'verbunden' && x.name !== core.target()) vbWarnAtt(add, x.name, x.name, vbStand(x));
     }
     // Bedienst du einen Nebenserver, kommen die Warnungen des Hauptservers
     // aus seinem Kurzstand dazu: Die Glocke gilt für alle Server.
-    if (core.target()) vbWarnAtt(add, vbSelf(), r.stand, '#/server');
+    if (core.target()) vbWarnAtt(add, vbSelf(), '', r.stand);
   }
-  function vbWarnAtt(add, name, k, href) {
-    const w = (k && k.warnungen) || [];
-    if (w.length) add(w.some(a => a.stufe === 'err') ? 'err' : 'warn', 'warn', name + ': ' + (w.length === 1 ? w[0].titel : plural(w.length, 'Warnung', 'Warnungen')), w.length === 1 ? w[0].text || '' : w.slice(0, 2).map(a => a.titel).join(', ') + (w.length > 2 ? ' und weitere' : ''), link(href, 'Ansehen'));
+  // Warnungen eines anderen Servers aus seinem Kurzstand: je Warnung ein
+  // Eintrag mit seinem Namen; der Knopf wechselt zu ihm (to: '' der
+  // Hauptserver) und öffnet dort die Seite der Warnung.
+  function vbWarnAtt(add, name, to, k) {
+    for (const w of (k && k.warnungen) || []) {
+      const href = inLink(w.link) && /^#\/[\w/:.%-]*$/.test(w.link) ? w.link : '#/lage';
+      const pg = (/^#\/([a-z]+)/.exec(href) || [])[1] || '';
+      add(w.stufe === 'err' ? 'err' : 'warn', 'warn', name + ': ' + w.titel, w.text || '', srvLink(to, href, 'Auf ' + name + ' ansehen'),
+        { srv: name, t0: w.titel, th: w.thema || topicOf(pg) });
+    }
+  }
+  // Link auf eine Seite eines anderen Servers: Ein Klick wechselt den
+  // Server (Seite lädt neu) und öffnet dort die Seite (siehe init).
+  function srvLink(to, href, label, cls) {
+    return el('a', { class: cls || 'btn btn-sm', href, 'data-to': to }, label);
   }
   async function vbPost(path, body, okText) {
     vb.act = path;
@@ -9870,7 +9948,7 @@ window.hostdeckLeitstand = function (core) {
     requestAnimationFrame(() => placeMenu(btn, menu));
     return el('div', { class: 'ls-rmenu-w' }, btn, menu);
   }
-  function vbRow(x, self) {
+  function vbRow(x, self, wb) {
     const k = vbStand(x) || {};
     const [cls, word] = self ? ['ok', 'verbunden'] : VB_ST[x.zustand] || ['idle', x.zustand || '?'];
     const live = self || x.zustand === 'verbunden';
@@ -9881,7 +9959,7 @@ window.hostdeckLeitstand = function (core) {
       : x.zustand_seit ? 'seit ' + when(x.zustand_seit) : '';
     return el('tr', { class: 'click' + (live ? '' : ' vb-stale'), onclick: e => { if (!e.target.closest('a, button, .ls-rmenu-w')) location.hash = href; } },
       el('td', { class: 'c-name' }, el('div', { class: 'nm' }, el('span', { class: 'ov-ic vb-ic' + (live ? ' c-v' : '') }, ic('server', 16)),
-        el('div', {}, el('a', { class: 'rowlink', href }, x.name), el('span', { class: 'sub' }, [self ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))))),
+        el('div', {}, el('span', { class: 'vb-nmw' }, el('a', { class: 'rowlink', href }, x.name), warnCnt(wb.get(x.name))), el('span', { class: 'sub' }, [self ? 'Hauptserver' : 'Nebenserver', vbSub(k)].filter(Boolean).join(' · '))))),
       el('td', { class: 'c-st' }, st(cls, self ? 'dieser Server' : word), sub && !self ? el('span', { class: 'sub' }, sub) : null),
       el('td', { class: 'c-cpu' }, live ? vbLoad(k.cpu, 100) : el('span', { class: 'ls-mut' }, '–')),
       el('td', { class: 'c-mem' }, live ? vbLoad(k.ram, k.ram_gesamt) : el('span', { class: 'ls-mut' }, '–')),
@@ -9947,6 +10025,7 @@ window.hostdeckLeitstand = function (core) {
     }
     const list = r.server || [];
     const self = { name: vbSelf(), stand: r.stand };
+    const wb = srvWarns(m);
     const down = list.filter(x => x.zustand === 'nicht-erreichbar' || x.zustand === 'abgelehnt');
     const up = list.filter(x => x.zustand === 'verbunden');
     const proj = [self, ...list].reduce((n, x) => n + ((vbStand(x) || {}).projekte || 0), 0);
@@ -9983,7 +10062,7 @@ window.hostdeckLeitstand = function (core) {
       el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'c-name' }, 'Server'), el('th', { scope: 'col', class: 'c-st' }, 'Verbindung'), el('th', { scope: 'col', class: 'c-cpu' }, 'Prozessor'),
         el('th', { scope: 'col', class: 'c-mem' }, 'Arbeitsspeicher'), el('th', { scope: 'col', class: 'c-size' }, 'Platte'), el('th', { scope: 'col', class: 'r' }, 'Projekte'), el('th', { scope: 'col', class: 'r' }, 'HostDeck'),
         el('th', { scope: 'col', class: 'c-act' }, el('span', { class: 'sr' }, 'Aktionen')))),
-      el('tbody', {}, vbRow(self, true), list.map(x => vbRow(x, false))))), { cls: 'flush' })].filter(Boolean);
+      el('tbody', {}, vbRow(self, true, wb), list.map(x => vbRow(x, false, wb))))), { cls: 'flush' })].filter(Boolean);
   }
   // Server hinzufügen: mit Passwort (Normalfall) oder mit Befehl, wenn der
   // Server keine Anmeldung per Passwort zulässt.
@@ -10116,8 +10195,15 @@ window.hostdeckLeitstand = function (core) {
           el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-upd', disabled: !!vb.act || !(live || upd), onclick: () => vbUpdate(x.name) }, ic('updates', 17), vb.act === '/api/server/update' ? 'Spielt ein …' : 'Update auf ' + mine)),
         vbUpload(x.name, arch)]
           : el('p', { class: 'ls-mut' }, 'Gleiche Version wie der Hauptserver.')), { cls: 'c6' });
+    // Jede Warnung mit Weg zu ihrer Seite; auf einem anderen Server wechselt
+    // der Knopf erst dorthin.
+    const cur = self ? !core.target() : core.target() === name;
+    const wGo = a => {
+      if (!live || !inLink(a.link) || !/^#\/[\w/:.%-]*$/.test(a.link)) return null;
+      return cur ? link(a.link, 'Ansehen', 'btn btn-sm btn-g') : srvLink(self ? '' : name, a.link, 'Auf ' + name + ' ansehen', 'btn btn-sm btn-g');
+    };
     const alerts = warns.length ? sec('Warnungen', el('ul', { class: 'vb-warns' }, warns.map(a => el('li', { class: a.stufe },
-      ic(a.stufe === 'err' ? 'bang' : 'warn', 16), el('span', {}, el('b', {}, a.titel), a.text ? el('span', {}, a.text) : null, el('small', {}, 'seit ' + when(a.seit)))))),
+      ic(a.stufe === 'err' ? 'bang' : 'warn', 16), el('span', {}, el('b', {}, a.titel), a.text ? el('span', {}, a.text) : null, a.seit ? el('small', {}, 'seit ' + when(a.seit)) : null), wGo(a)))),
     { cls: 'c6', sub: stale ? 'letzter Stand, ' + stale : x.name + ' meldet sie auch selbst' }) : null;
     return [el('p', { class: 'vb-crumb' }, el('a', { href: '#/server' }, 'Server'), ic('right', 14), el('span', {}, name)),
       head({ i: 'server', k: name + (stale ? ' · ' + stale : live ? ' · live' : ''), h, a: vbGoBtn({ name, haupt: self, live, x: self ? null : x }, 'lage', 'Hier bedienen') }),
@@ -10293,13 +10379,20 @@ window.hostdeckLeitstand = function (core) {
       return [mark, el('span', { class: 'ls-srv-t', title: [m.s.host.os, docker].filter(Boolean).join(' · ') || null }, el('b', {}, name), el('small', {}, [os, docker].filter(Boolean).join(' · ') || 'Leitstand'))];
     }
     const role = t ? 'Nebenserver' : 'Hauptserver';
+    // Warnungen der anderen Server zählen hier, nicht in der Leiste darunter.
+    const here = t || vbSelf();
+    const other = { n: 0, err: false, titles: [] };
+    for (const [n, b] of srvWarns(m)) if (n !== here) { other.n += b.n; other.err = other.err || b.err; other.titles.push(n + ': ' + b.titles.join(', ')); }
+    const ow = warnCnt(other);
+    if (ow) ow.classList.add('ls-srv-w');
+    const owText = other.n ? '. ' + plural(other.n, 'Warnung', 'Warnungen') + ' auf anderen Servern' : '';
     const open = () => { shell.srv = true; renderSrvMenu(); const f = document.querySelector('#srv-menu [aria-checked="true"]') || document.querySelector('#srv-menu [role^="menuitem"]'); if (f) f.focus(); };
     return [el('button', {
       type: 'button', class: 'ls-srvbtn' + (t ? ' is-other' : ''), id: 'srv-btn', 'data-fid': 'srv-pick', 'aria-haspopup': 'menu', 'aria-expanded': String(shell.srv), 'aria-controls': shell.srv ? 'srv-menu' : null,
-      'aria-label': 'Bedient: ' + name + ', ' + role + '. Server wechseln', title: [name, role, m.s.host.os, docker].filter(Boolean).join(' · '),
+      'aria-label': 'Bedient: ' + name + ', ' + role + owText + '. Server wechseln', title: [name, role, m.s.host.os, docker].filter(Boolean).join(' · ') + owText,
       onclick: () => shell.srv ? srvClose(false) : open(),
       onkeydown: e => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !shell.srv) { e.preventDefault(); open(); } },
-    }, mark, el('span', { class: 'ls-srv-t' }, el('b', {}, name), el('small', {}, role)), ic('sort', 16))];
+    }, mark, el('span', { class: 'ls-srv-t' }, el('b', {}, name), el('small', {}, role)), ow ? (ow.setAttribute('aria-hidden', 'true'), ow) : null, ic('sort', 16))];
   }
   function srvClose(focus) {
     shell.srv = false;
@@ -10319,10 +10412,11 @@ window.hostdeckLeitstand = function (core) {
     const r = vbRep();
     const list = (r && r.selbst && r.server) || [];
     const t = core.target();
+    const wb = srvWarns(model());
     const item = (v, name, note, dot, ok) => el('button', {
       type: 'button', class: 'mi', role: 'menuitemradio', tabindex: '-1', 'data-fid': 'srv-pick-' + (v || 'haupt'), 'aria-checked': String(v === t), 'aria-disabled': ok ? null : 'true',
       onclick: () => { if (!ok) return; if (v === t) { srvClose(true); return; } srvClose(false); core.setTarget(v); },
-    }, ic('check', 16), el('span', { class: 'ls-srvm-t' }, el('b', {}, name), el('span', { class: 'note' }, el('span', { class: 'ls-dot ' + dot, 'aria-hidden': 'true' }), note)));
+    }, ic('check', 16), el('span', { class: 'ls-srvm-t' }, el('b', {}, name), el('span', { class: 'note' }, el('span', { class: 'ls-dot ' + dot, 'aria-hidden': 'true' }), note)), warnCnt(wb.get(name)));
     const items = [item('', vbSelf(), 'Hauptserver', 'ok', true)].concat(list.map(x => {
       const [cls, word] = VB_ST[x.zustand] || ['idle', x.zustand];
       return item(x.name, x.name, 'Nebenserver · ' + word, cls === 'idle' ? '' : cls, vbUsable(x) || x.name === t);
@@ -11117,6 +11211,9 @@ window.hostdeckLeitstand = function (core) {
     window.addEventListener('scroll', () => { if (ui.pmenu) { ui.pmenu = ''; if (core.work()) core.rerender(); } }, { passive: true });
     window.addEventListener('resize', () => { if (shell.srv) srvClose(false); });
     document.addEventListener('click', e => {
+      // Link auf einen anderen Server (srvLink): erst wechseln, dann die Seite.
+      const to = e.target.closest('a[data-to]');
+      if (to) { e.preventDefault(); core.setTarget(to.dataset.to, to.getAttribute('href').slice(2)); return; }
       if (e.target.closest('#nav a, #set a')) openNav(false);
       else if (document.body.classList.contains('nav-open') && !e.target.closest('#side, #menu-btn, #more-btn, #srv-menu')) openNav(false);
     });

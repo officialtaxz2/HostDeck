@@ -2,6 +2,23 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.10.0
+
+- **Eine Regel für Warnungen:** Eine Warnung zählt in der Seitenleiste bei ihrem Thema und nur auf
+  ihrem Server, egal wohin ihr Knopf führt; vorher stand dieselbe Warnung je nach bedientem Server
+  unter Backup oder unter Server. Warnungen anderer Server zählen jetzt oben an der Server-Wahl, im
+  Menü der Server-Wahl und in der Serverliste je Server, und die Glocke zeigt sie je Server als eigene
+  Gruppe. Ein Klick auf eine Warnung eines anderen Servers wechselt dorthin und öffnet ihre Seite. Die
+  Zahl an der Glocke ist die Summe der Abzeichen plus die Warnungen der anderen Server.
+- Der Hauptserver zählt für jeden Nebenserver dieselben Warnungen wie dieser selbst (bisher nur die der
+  Überwachung); dazu gehören Sicherheit, neue Version und die Bestandsaufnahme.
+- Die Warnungen der Bestandsaufnahme zählen jetzt in jedem Modus gelb unter Backup, auch im Alltag.
+- Projekte und Domains zählen ihre Abzeichen aus den Warnungen der Überwachung; der Filter
+  „Braucht dich“ unter Projekte zeigt dieselben Projekte. „Neustart nach dem Tuning nötig“ steht jetzt
+  auch in der Glocke, eine neue Version von HostDeck zählt an Einstellungen. Eine wartende Änderung an
+  den Ports ist überall blau und zählt nicht als Warnung. Ist Backup oder Überwachung aufgeklappt,
+  trägt nur der Unterpunkt die Zahl; Warnungen gehen vor „läuft“ und „geändert“.
+
 ## 1.9.0
 
 - **Git-Zugang für Nebenserver:** Beim Koppeln gibt der Haken **Git-Zugang von root mitgeben** dem
