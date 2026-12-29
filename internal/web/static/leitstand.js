@@ -9856,7 +9856,7 @@ window.hostdeckLeitstand = function (core) {
       el('label', { class: 'up-opt' }, el('input', { type: 'checkbox', 'data-fid': 'vb-git', checked: vbGitOn(), disabled: run, 'aria-describedby': login.length ? 'vb-git-w' : null, onchange: e => { vb.git = e.target.checked; } }),
         el('span', {}, el('b', {}, 'Git-Zugang von root mitgeben'),
           el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben. Benutzer mit sudo dort, etwa debian, bekommen dieselben Dateien. Sie und root können die Schlüssel dann benutzen.'))),
-      login.length ? el('p', { class: 'ls-note op-warn', id: 'vb-git-w' }, ic('warn', 16), el('span', {}, login.join(', ') + (login.length === 1 ? ' meldet' : ' melden') + ' sich auch an diesem Server als root an. Wer root auf dem neuen Server ist, käme damit auch hierher; deshalb ist der Haken nicht gesetzt.')) : null,
+      login.length ? el('p', { class: 'ls-note op-warn', id: 'vb-git-w' }, ic('warn', 16), el('span', {}, login.join(', ') + (login.length === 1 ? ' meldet' : ' melden') + ' sich auch an diesem Server als root an. Wer auf dem neuen Server root ist oder dort als Benutzer mit sudo arbeitet, etwa debian, käme damit auch hierher; deshalb ist der Haken nicht gesetzt.')) : null,
       ...(info.hinweise || []).map(h => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, h))));
   }
   function vbGitBox(x, live) {

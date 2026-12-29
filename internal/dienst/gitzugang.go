@@ -66,7 +66,7 @@ func (d *Dienst) gitAccessInfo() *GitAccessInfo {
 func gitAccessWarnings(info *GitAccessInfo, name string) []string {
 	var out []string
 	for _, k := range info.Login {
-		out = append(out, "! "+k+" meldet sich auch an diesem Server als root an: Wer root auf "+name+" ist, kommt damit auch hierher.")
+		out = append(out, "! "+k+" meldet sich auch an diesem Server als root an: Wer auf "+name+" root ist oder dort als Benutzer mit sudo arbeitet, etwa debian, kommt damit auch hierher.")
 	}
 	for _, n := range info.Notes {
 		out = append(out, "! "+n)

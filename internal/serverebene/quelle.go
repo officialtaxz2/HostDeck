@@ -1,6 +1,7 @@
 package serverebene
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -768,10 +769,34 @@ func GitAccessForAdmins(root string, it Item) []Item {
 			x := &own.Files[i]
 			x.Path = f[5] + strings.TrimPrefix(x.Path, "/root")
 			x.Owner, x.Group = f[0], gids[uint32(gid)]
+			if n := path.Base(x.Path); n == "config" || n == ".gitconfig" {
+				s.ownKeyPaths(x, f[5])
+			}
 		}
 		out = append(out, own)
 	}
 	return out
+}
+
+// ownKeyPaths stellt in config und .gitconfig Pfade wie
+// „IdentityFile /root/.ssh/deploy“ auf den Ordner des Benutzers um: Den von
+// root darf er nicht lesen, sein eigener hat dieselben Schlüssel. Die
+// Vorschau kommt ohne Inhalt; dann gilt eine Datei, die schon so umgestellt
+// da liegt, als gleich.
+func (s Source) ownKeyPaths(f *File, home string) {
+	from, to := []byte(rootSSH+"/"), []byte(home+"/.ssh/")
+	if f.Data != nil {
+		// Passt die Prüfsumme nicht, bleibt alles, wie es ist, und das
+		// Übernehmen lehnt die Datei ab.
+		if hashOf(f.Data) == f.Hash {
+			f.Data = bytes.ReplaceAll(f.Data, from, to)
+			f.Hash = hashOf(f.Data)
+		}
+		return
+	}
+	if b, _, _, _, ok := s.read(f.Path); ok && hashOf(bytes.ReplaceAll(b, to, from)) == f.Hash {
+		f.Hash = hashOf(b)
+	}
 }
 
 // GitAccessTitle ist der Titel des Punkts zu den Dateien (~/…).

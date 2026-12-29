@@ -487,12 +487,13 @@ die Dateien von root mit: die SSH-Schlüssel samt `.pub` (auch solche, die `~/.s
 `IdentityFile` nennt, wenn sie direkt in `~/.ssh` liegen), `~/.ssh/config`, `~/.ssh/known_hosts` und
 `~/.gitconfig`. `authorized_keys` geht nie mit. Der Haken ist gesetzt, sobald root auf diesem Server
 solche Dateien hat; meldet sich einer der Schlüssel auch an diesem Server als root an, ist er nicht
-gesetzt, und HostDeck sagt, welcher es ist: Wer root auf dem Nebenserver ist, käme damit auch auf
-diesen Server. Was dort schon liegt, bleibt (git nutzt dann weiter die Datei des Nebenservers);
+gesetzt, und HostDeck sagt, welcher es ist: Wer auf dem Nebenserver root ist oder dort als Benutzer mit
+sudo arbeitet, käme damit auch auf diesen Server, auch ohne sudo-Passwort. Was dort schon liegt, bleibt (git nutzt dann weiter die Datei des Nebenservers);
 `known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen Namens nennt die Ausgabe.
 Dieselben Dateien bekommen auf dem Nebenserver auch die Benutzer unter `/home`, die in der Gruppe `sudo`
 (oder `wheel`, `admin`) sind, etwa `debian`: Gehört ihnen ein Projektordner, läuft git dort als sie, von
-Hand wie beim Aktualisieren im Leitstand. Für
+Hand wie beim Aktualisieren im Leitstand. Pfade zu `/root/.ssh` in `~/.ssh/config` und `~/.gitconfig`
+stellt HostDeck dabei auf ihren eigenen Ordner um. Für
 einen schon gekoppelten Server geht dasselbe unter **Server › Name › Git-Zugang geben …**: Die
 Vorschau zeigt, was drüben dazukäme, dann bestätigst du jedes Mal mit dem Leitstand-Passwort. Jede
 Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung hinaus. Klappt sie beim

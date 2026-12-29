@@ -136,17 +136,24 @@ func TestSshdSperrtRoot(t *testing.T) {
 		"allowusers debian\nallowusers anna\n":              "AllowUsers debian anna",
 		"allowusers debian\nallowusers root@203.0.113.10\n": "",
 		"allowusers *\n":                   "",
-		"allowusers !root\nallowusers *\n": "AllowUsers !root *",
+		"allowusers !root\nallowusers *\n": "",
+		"denyusers !root\ndenyusers *\n":   "DenyUsers *",
 		"denyusers root\n":                 "DenyUsers root",
 		"denyusers root@10.*\n":            "",
 		"denyusers anna\n":                 "",
 		"allowgroups sudo\n":               "AllowGroups sudo",
 		"allowgroups sudo root\n":          "",
+		"allowgroups sshleute\n":           "",
+		"denygroups sshleute\n":            "DenyGroups sshleute",
 		"denygroups ro*\n":                 "DenyGroups ro*",
 	} {
-		if got := sshdDeniesRoot(in); got != want {
+		if got := sshdDeniesRoot(in, []string{"root", "sshleute"}); got != want {
 			t.Errorf("%q: %q statt %q", in, got, want)
 		}
+	}
+	// Ohne bekannte Gruppen sperrt HostDeck nicht auf Verdacht.
+	if got := sshdDeniesRoot("allowgroups sudo\n", nil); got != "" {
+		t.Errorf("ohne Gruppen: %q", got)
 	}
 }
 
