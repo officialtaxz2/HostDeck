@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -197,7 +199,10 @@ func (s *nebenSetup) check(ctx context.Context) error {
 		if err == nil {
 			cfg := sshdValues(out)
 			if v := cfg["permitrootlogin"]; v == "no" {
-				return errors.New("sshd erlaubt root keine Anmeldung (PermitRootLogin no). Der Hauptserver meldet sich als root mit einem eingeschränkten Schlüssel an: in /etc/ssh/sshd_config „PermitRootLogin prohibit-password“ setzen und SSH neu laden")
+				return errors.New("sshd erlaubt root keine Anmeldung (PermitRootLogin no). Der Hauptserver meldet sich nach dem Koppeln als root an, nur mit seinem Schlüssel und nur für einen festen Befehl. Erlaube auf diesem Server genau das und kopple dann noch einmal; mit Passwort bleibt root gesperrt: echo 'PermitRootLogin forced-commands-only' | sudo tee /etc/ssh/sshd_config.d/00-hostdeck.conf && sudo systemctl reload ssh")
+			}
+			if why := sshdDeniesRoot(out, rootGroups()); why != "" {
+				return fmt.Errorf("sshd lässt root nicht herein (%s). Der Hauptserver meldet sich nach dem Koppeln als root an, nur mit seinem Schlüssel und nur für einen festen Befehl: root in /etc/ssh/sshd_config dort zulassen, SSH neu laden und dann noch einmal koppeln", why)
 			}
 			if v := cfg["pubkeyauthentication"]; v == "no" {
 				return errors.New("sshd erlaubt keine Anmeldung mit Schlüssel (PubkeyAuthentication no). Bitte in /etc/ssh/sshd_config auf yes setzen und SSH neu laden")
@@ -229,6 +234,71 @@ func sshdKeyFiles(out, home string) (files []string, raw string) {
 		}
 	}
 	return files, raw
+}
+
+// sshdDeniesRoot nennt die Zeile aus der Ausgabe von sshd -T, die root
+// aussperrt, etwa „AllowUsers debian“ auf Servern, die nur einen Benutzer
+// mit sudo vorsehen; leer: keine. groups sind die Gruppen von root; ohne
+// sie zählen AllowGroups und DenyGroups nicht. Muster mit @Rechner sperren
+// nicht, weil hier niemand weiß, von welcher Adresse der Hauptserver kommt.
+// Ein „!“ davor ist in diesen Listen für sshd kein „nicht“, nur ein Zeichen.
+func sshdDeniesRoot(out string, groups []string) string {
+	lists := map[string][]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) >= 2 {
+			k := strings.ToLower(f[0])
+			lists[k] = append(lists[k], f[1:]...)
+		}
+	}
+	root := []string{"root"}
+	for _, k := range []struct {
+		name  string
+		names []string
+		deny  bool
+	}{{"DenyUsers", root, true}, {"AllowUsers", root, false}, {"DenyGroups", groups, true}, {"AllowGroups", groups, false}} {
+		list := lists[strings.ToLower(k.name)]
+		if len(list) == 0 || len(k.names) == 0 {
+			continue
+		}
+		hit := ""
+		for _, p := range list {
+			name, host, _ := strings.Cut(p, "@")
+			if k.deny && host != "" {
+				continue
+			}
+			if slices.ContainsFunc(k.names, func(n string) bool { ok, _ := path.Match(name, n); return ok }) {
+				hit = p
+				break
+			}
+		}
+		if k.deny && hit != "" {
+			return k.name + " " + hit
+		}
+		if !k.deny && hit == "" {
+			return k.name + " " + strings.Join(list, " ")
+		}
+	}
+	return ""
+}
+
+// rootGroups sind die Namen der Gruppen, in denen root hier ist; leer, wenn
+// sie sich nicht lesen lassen.
+func rootGroups() []string {
+	u, err := user.Lookup("root")
+	if err != nil {
+		return nil
+	}
+	ids, err := u.GroupIds()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, id := range ids {
+		if g, err := user.LookupGroupId(id); err == nil {
+			out = append(out, g.Name)
+		}
+	}
+	return out
 }
 
 // sshdValues liest die Ausgabe von sshd -T.

@@ -417,6 +417,93 @@ func TestGitZugang(t *testing.T) {
 	}
 }
 
+// Auf Servern mit einem Benutzer wie debian statt root bekommt auch er den
+// Git-Zugang; wer kein sudo hat oder kein Benutzer unter /home ist, nicht.
+func TestGitZugangFuerBenutzerMitSudo(t *testing.T) {
+	it, ok := oldServer(t).GitAccess()
+	if !ok {
+		t.Fatal("kein Git-Zugang")
+	}
+	neu := t.TempDir()
+	uid, gid := os.Getuid(), os.Getgid()
+	put(t, neu, "/etc/passwd", fmt.Sprintf("root:x:0:0::/root:/bin/bash\ndebian:x:%d:%d::/home/debian:/bin/bash\nanna:x:1001:1001::/home/anna:/bin/bash\nsvc:x:900:900::/var/lib/svc:/bin/sh\nweg:x:1002:1002::/home/weg:/bin/bash\n", uid+1000000, gid), 0o644)
+	put(t, neu, "/etc/group", fmt.Sprintf("root:x:0:\nsudo:x:27:debian,svc,weg\ndebian:x:%d:\nanna:x:1001:\n", gid), 0o644)
+	put(t, neu, "/home/debian/.profile", "", 0o644)
+	put(t, neu, "/home/anna/.profile", "", 0o644)
+	got := GitAccessForAdmins(neu, it)
+	if len(got) != 1 {
+		t.Fatalf("%d Punkte: %+v", len(got), got)
+	}
+	d := got[0]
+	if !strings.HasPrefix(d.Title, "Git-Zugang von debian (~/.ssh/id_ed25519") || d.Users[0] != "debian" || len(d.Files) != len(it.Files) {
+		t.Fatalf("Punkt: %+v", d)
+	}
+	for i, f := range d.Files {
+		if !strings.HasPrefix(f.Path, "/home/debian/.ssh/") || f.Owner != "debian" || f.Mode != it.Files[i].Mode || f.Hash != it.Files[i].Hash {
+			t.Errorf("Datei: %+v", f)
+		}
+	}
+	if it.Files[0].Path != "/root/.ssh/id_ed25519" || it.Users[0] != "root" {
+		t.Error("der Punkt von root hat sich geändert")
+	}
+	if GitAccessForAdmins(t.TempDir(), it) != nil {
+		t.Error("ohne /etc/group trotzdem ein Punkt")
+	}
+}
+
+// Pfade zu /root/.ssh könnte der Benutzer nicht lesen; seine config zeigt
+// auf die eigenen Dateien. Vorschau (ohne Inhalt) und Übernahme sagen
+// dasselbe, auch beim zweiten Mal.
+func TestGitZugangPfadeFuerBenutzerMitSudo(t *testing.T) {
+	alt := Source{Root: t.TempDir()}
+	fakeIDs(t, alt.Root)
+	cfg := "Host github.com\n  IdentityFile /root/.ssh/deploy\n  UserKnownHostsFile ~/.ssh/known_hosts\n"
+	put(t, alt.Root, "/root/.ssh/deploy", "PRIVAT\n", 0o600)
+	put(t, alt.Root, "/root/.ssh/config", cfg, 0o600)
+	put(t, alt.Root, "/root/.gitconfig", "[core]\n\tsshCommand = ssh -i /root/.ssh/deploy\n", 0o644)
+	it, ok := alt.GitAccess()
+	if !ok {
+		t.Fatal("kein Git-Zugang")
+	}
+	neu := t.TempDir()
+	put(t, neu, "/etc/passwd", fmt.Sprintf("root:x:0:0::/root:/bin/bash\ndebian:x:%d:%d::/home/debian:/bin/bash\n", os.Getuid()+1000000, os.Getgid()), 0o644)
+	put(t, neu, "/etc/group", fmt.Sprintf("root:x:0:\nsudo:x:27:debian\ndebian:x:%d:\n", os.Getgid()), 0o644)
+	put(t, neu, "/home/debian/.profile", "", 0o644)
+
+	want := map[string]string{
+		"/home/debian/.ssh/deploy": "PRIVAT\n",
+		"/home/debian/.ssh/config": "Host github.com\n  IdentityFile /home/debian/.ssh/deploy\n  UserKnownHostsFile ~/.ssh/known_hosts\n",
+		"/home/debian/.gitconfig":  "[core]\n\tsshCommand = ssh -i /home/debian/.ssh/deploy\n",
+	}
+	got := GitAccessForAdmins(neu, it)
+	if len(got) != 1 || len(got[0].Files) != len(want) {
+		t.Fatalf("Punkte: %+v", got)
+	}
+	for _, f := range got[0].Files {
+		if string(f.Data) != want[f.Path] || f.Hash != hashOf(f.Data) {
+			t.Errorf("%s: %q", f.Path, f.Data)
+		}
+		put(t, neu, f.Path, string(f.Data), os.FileMode(f.Mode))
+	}
+	if string(it.Files[1].Data) != cfg {
+		t.Error("die config von root hat sich geändert")
+	}
+	// Vorschau, wenn alles schon da ist: gleich, keine Abweichung.
+	for _, f := range GitAccessForAdmins(neu, Strip([]Item{it})[0])[0].Files {
+		if f.Hash != hashOf([]byte(want[f.Path])) {
+			t.Errorf("Vorschau hält %s für anders", f.Path)
+		}
+	}
+	// Ein Inhalt, der nicht zur Prüfsumme passt, bleibt unverändert und
+	// fällt beim Übernehmen durch.
+	bad := it
+	bad.Files = append([]File(nil), it.Files...)
+	bad.Files[1].Hash = "falsch"
+	if f := GitAccessForAdmins(neu, bad)[0].Files[1]; f.Hash != "falsch" || string(f.Data) != cfg {
+		t.Errorf("falsche Prüfsumme: %+v", f)
+	}
+}
+
 // sshKey macht ein Schlüsselpaar: privat (OpenSSH-Format) und öffentlich
 // (Zeile für authorized_keys).
 func sshKey(t *testing.T) (string, string) {

@@ -66,7 +66,7 @@ func (d *Dienst) gitAccessInfo() *GitAccessInfo {
 func gitAccessWarnings(info *GitAccessInfo, name string) []string {
 	var out []string
 	for _, k := range info.Login {
-		out = append(out, "! "+k+" meldet sich auch an diesem Server als root an: Wer root auf "+name+" ist, kommt damit auch hierher.")
+		out = append(out, "! "+k+" meldet sich auch an diesem Server als root an: Wer auf "+name+" root ist oder dort als Benutzer mit sudo arbeitet, etwa debian, kommt damit auch hierher.")
 	}
 	for _, n := range info.Notes {
 		out = append(out, "! "+n)
@@ -211,6 +211,7 @@ func (d *Dienst) handleGitAccessIn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
 		return
 	}
+	lv.Items = append(lv.Items, serverebene.GitAccessForAdmins(d.GitRoot, lv.Items[0])...)
 	t := &serverebene.Target{Root: d.GitRoot, When: gitAccessWhen, Run: func(context.Context, string, ...string) ([]byte, error) {
 		return nil, errors.New("beim Git-Zugang startet HostDeck nichts")
 	}}

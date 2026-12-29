@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/officialtaxz2/hostdeck/internal/backup"
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
@@ -117,7 +115,7 @@ func (m *serverMoves) ServerLevel(ctx context.Context) dienst.ServerLevel {
 
 // serverLevel lässt den neuen Server die Server-Ebene prüfen oder, am
 // Umzugstag (apply), übernehmen. ok: ohne ✗.
-func (m *serverMoves) serverLevel(ctx context.Context, client *ssh.Client, apply bool, in backup.Input, w io.Writer) (ok bool) {
+func (m *serverMoves) serverLevel(ctx context.Context, client *moveClient, apply bool, in backup.Input, w io.Writer) (ok bool) {
 	if m.Inventory == nil {
 		return true
 	}

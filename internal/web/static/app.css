@@ -1269,10 +1269,10 @@ body.gate .ls-app { grid-template-columns: minmax(0, 1fr); }
 /* Probe-Umzug: Adresse, Port, Benutzer, Passwort des neuen Servers */
 .mv-form { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 8.5rem; gap: 14px 12px; }
 .mv-form .fld { width: 100%; min-width: 0; font-size: 16px; }
-.mv-form .pw { grid-column: 1 / -1; }
+.mv-form .pw, .mv-form .name { grid-column: 1 / -1; }
 @media (max-width: 560px) {
   .mv-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .mv-form .server { grid-column: 1 / -1; }
+  .mv-form .server, .mv-form .adresse { grid-column: 1 / -1; }
 }
 .zg-ok { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-s); background: color-mix(in srgb, var(--ok) 10%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); font-size: 14.5px; overflow-wrap: anywhere; }
 .zg-ok > svg { flex: none; margin-top: 1px; color: var(--ok); }

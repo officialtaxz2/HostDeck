@@ -54,6 +54,10 @@ bestätigten Fingerabdruck, dazu die Rechner-Kennung. Beim Koppeln mit Befehl gi
 wenn der Hauptserver den Einmal-Code vorweist (beide Seiten heben nur seine SHA-256 auf). Eine zweite
 Hürde nach dem Leitstand-Passwort gibt es nicht; jede Kopplung steht im Protokoll und geht als
 Mitteilung hinaus (Entscheidung E22). Die Weboberfläche eines Nebenservers lässt sich nicht freischalten.
+Meldet sich HostDeck beim Koppeln oder beim Umzug als Benutzer mit sudo an und verlangt sudo ein Passwort,
+bekommt sudo das der Anmeldung über die Eingabe, nie über eine Befehlszeile; es steht in keiner Ausgabe und
+keinem Protokoll. HostDeck ändert die Einstellungen von sshd nicht; sperrt der Server root ganz, sagt es, wie
+du nur Schlüssel mit festem Befehl zulässt (`PermitRootLogin forced-commands-only`).
 Bedient der Leitstand einen Nebenserver (Server-Wahl), hängt die Website die Wahl nur an Aufträge, die
 weitergehen dürfen; ihre Liste ist dieselbe wie im Dienst (ein Test vergleicht beide). Lädst du ein Backup
 eines Nebenservers herunter, fließt es durch den Hauptserver, ohne dort auf der Platte zu landen.
@@ -117,7 +121,10 @@ Restrisiko (Entscheidungen E24 und E25; den Git-Zugang bewusst so gewählt):
   erkennt HostDeck, setzt den Haken dann nicht von sich aus und warnt beim Haken, in der Vorschau und
   in der Ausgabe. Der Nebenserver nimmt nur Dateien von root direkt in `~/.ssh` (nie
   `authorized_keys`, `rc` oder `environment`) und `~/.gitconfig` an, überschreibt nichts und nimmt
-  Schreibrechte für andere weg. Die Übergabe unter **Server › Name** verlangt jedes Mal das
+  Schreibrechte für andere weg. Dieselben Dateien bekommen dort auch die Benutzer unter `/home` mit sudo
+  (Gruppe `sudo`, `wheel` oder `admin`), jeder als seine eigenen: Als root könnten sie sie ohnehin lesen, nur
+  liegen die Schlüssel damit auch ohne sudo-Passwort offen, wenn jemand ihr Konto übernimmt.
+  Die Übergabe unter **Server › Name** verlangt jedes Mal das
   Leitstand-Passwort. Jede Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung
   hinaus. Entkoppeln nimmt die Schlüssel nicht wieder weg. Wer das alles vermeiden will, lässt den
   Haken weg und legt auf dem Nebenserver einen eigenen Schlüssel an (etwa einen Deploy-Key je Repo).

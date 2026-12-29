@@ -278,7 +278,7 @@ func (m *serverMoves) Run(ctx context.Context, t dienst.MoveTarget, kind dienst.
 	// tote Verbindung erst nach vielen Minuten.
 	alive, stopAlive := context.WithCancel(ctx)
 	defer stopAlive()
-	go m.keepAlive(alive, client)
+	go m.keepAlive(alive, client.Client)
 	m.saveLast(t)
 	watch := &lineWatch{w: w, needle: []byte(restore.CaddyRunningLine)}
 	code, err := m.agent(ctx, client, kind, strings.TrimSpace(string(pw)), run, nil, in, watch)
@@ -321,7 +321,7 @@ func (m *serverMoves) Run(ctx context.Context, t dienst.MoveTarget, kind dienst.
 // Server ein und nennt seine Testadresse (leer: keine).
 // ok: Der Leitstand ist drüben eingerichtet (oder es gibt hier keinen).
 // move: am Umzugstag.
-func (m *serverMoves) takeover(ctx context.Context, client *ssh.Client, t dienst.MoveTarget, move bool, in backup.Input, w io.Writer) (test string, ok bool) {
+func (m *serverMoves) takeover(ctx context.Context, client *moveClient, t dienst.MoveTarget, move bool, in backup.Input, w io.Writer) (test string, ok bool) {
 	if m.Pack == nil {
 		return "", true
 	}
@@ -478,10 +478,35 @@ func (m *serverMoves) handshake(ctx context.Context, addr string, cfg *ssh.Clien
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
+// moveClient ist die Verbindung zum anderen Server. Ist der Benutzer nicht
+// root, laufen Befehle dort über sudo; verlangt es ein Passwort, bekommt es
+// das der Anmeldung. Das lebt nur im Speicher, solange die Verbindung steht.
+type moveClient struct {
+	*ssh.Client
+	user, password string
+	sudoSaid       bool // die Ausgabe nennt sudo nur einmal
+}
+
+// rootOutput führt script dort als root aus und liefert die Ausgabe; leer,
+// wenn es nicht geht.
+func (c *moveClient) rootOutput(script string) []byte {
+	sess, err := c.NewSession()
+	if err != nil {
+		return nil
+	}
+	defer sess.Close()
+	if c.user != "root" {
+		sess.Stdin = strings.NewReader(c.password + "\n")
+		script = remote.RootCommand(script)
+	}
+	out, _ := sess.Output(script)
+	return out
+}
+
 // connect meldet sich am neuen Server an. Den Schlüssel des Servers lässt
 // sie beim ersten Mal bestätigen und merkt ihn sich; meldet sich der
 // Server später mit einem anderen, warnt sie deutlich.
-func (m *serverMoves) connect(ctx context.Context, t dienst.MoveTarget, in backup.Input, w io.Writer) (*ssh.Client, error) {
+func (m *serverMoves) connect(ctx context.Context, t dienst.MoveTarget, in backup.Input, w io.Writer) (*moveClient, error) {
 	addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
 	old, oldType := m.knownKey(addr)
 	var key ssh.PublicKey
@@ -575,12 +600,19 @@ func (m *serverMoves) connect(ctx context.Context, t dienst.MoveTarget, in backu
 	})
 	if err != nil {
 		if strings.Contains(err.Error(), "unable to authenticate") {
+			if t.User != "root" {
+				other := ""
+				if m.Target != "" {
+					other = " oder „Mit Befehl“ koppeln"
+				}
+				return nil, fmt.Errorf("Anmeldung als %s abgelehnt. Stimmen Benutzer und Passwort? Erlaubt der Server nur Schlüssel, in /etc/ssh/sshd_config „PasswordAuthentication yes“ setzen und SSH neu starten%s", t.User, other)
+			}
 			return nil, fmt.Errorf("Anmeldung als %s abgelehnt. Stimmt das Passwort? Manche Anbieter erlauben root nur mit Schlüssel; dann in /etc/ssh/sshd_config „PermitRootLogin yes“ und „PasswordAuthentication yes“ setzen und SSH neu starten", t.User)
 		}
 		return nil, fmt.Errorf("Anmeldung an %s: %v", addr, plainNetErr(err))
 	}
 	fmt.Fprintf(w, "  ✓ angemeldet als %s\n", t.User)
-	return client, nil
+	return &moveClient{Client: client, user: t.User, password: t.Password}, nil
 }
 
 func plainNetErr(err error) error {
@@ -643,13 +675,8 @@ func (m *serverMoves) rememberKey(addr, fp, typ string) error {
 // gatewayPorts fragt sshd auf dem neuen Server nach GatewayPorts (no,
 // yes, clientspecified); "" heißt unbekannt. Schweigt der Server, trennt
 // die Startfrist des Aufrufers die Verbindung.
-func gatewayPorts(client *ssh.Client) string {
-	sess, err := client.NewSession()
-	if err != nil {
-		return ""
-	}
-	defer sess.Close()
-	out, _ := sess.Output("sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null")
+func gatewayPorts(client *moveClient) string {
+	out := client.rootOutput("sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null")
 	for _, l := range strings.Split(string(out), "\n") {
 		if f := strings.Fields(l); len(f) == 2 && strings.EqualFold(f[0], "gatewayports") {
 			return strings.ToLower(f[1])
@@ -673,7 +700,7 @@ func (m *serverMoves) exe() ([]byte, error) {
 // agent startet HostDeck auf dem neuen Server und führt den Lauf. run ist der
 // Lauf, den der neue Server zurückspielt (der neueste gültige).
 // Ist job gesetzt, schickt agent diese Anweisung statt der zur Art.
-func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst.MoveKind, password, run string, job *remote.Config, in backup.Input, w io.Writer) (int, error) {
+func (m *serverMoves) agent(ctx context.Context, client *moveClient, kind dienst.MoveKind, password, run string, job *remote.Config, in backup.Input, w io.Writer) (int, error) {
 	// Bis das Gespräch steht, beendet Abbrechen die Verbindung; danach
 	// bittet converse den neuen Server um einen geordneten Abbruch.
 	cancelled := context.AfterFunc(ctx, func() { client.Close() })
@@ -755,6 +782,15 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 	if hello.MachineID != "" && hello.MachineID == m.machineID() {
 		return restore.ExitBlocked, fmt.Errorf("%s ist dieser Server selbst (gleiche Rechner-Kennung in /etc/machine-id). %s geht nur mit einem anderen Server", ip, m.what())
 	}
+	// Ist der Benutzer nicht root, darf das Startskript nach dem Passwort für
+	// sudo fragen.
+	sudo := ""
+	if client.user != "root" {
+		if strings.ContainsAny(client.password, "\r\n") {
+			return restore.ExitBlocked, errors.New("das Passwort enthält einen Zeilenumbruch; damit geht sudo nicht")
+		}
+		sudo = " passwort"
+	}
 	var uploaded []byte
 	if hello.Version != version {
 		if hello.Arch != runtime.GOARCH {
@@ -768,24 +804,36 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 			return restore.ExitBlocked, errors.New("die eigene Programmdatei ist kein Linux-Programm")
 		}
 		fmt.Fprintf(w, "  Kopiere HostDeck %s auf %s (dort bisher: %s) …\n", version, m.den(), hello.Version)
-		if _, err := fmt.Fprintf(stdin, "BIN %d\n", len(bin)); err != nil {
+		if _, err := fmt.Fprintf(stdin, "BIN %d%s\n", len(bin), sudo); err != nil {
 			return restore.ExitBlocked, why(err)
 		}
 		if _, err := stdin.Write(bin); err != nil {
 			return restore.ExitBlocked, why(err)
 		}
 		uploaded = bin
-	} else if _, err := io.WriteString(stdin, "WEITER 0\n"); err != nil {
+	} else if _, err := io.WriteString(stdin, "WEITER 0"+sudo+"\n"); err != nil {
 		return restore.ExitBlocked, why(err)
 	}
 	timer = deadline("startet")
 	line, err = br.ReadString('\n')
+	for err == nil && strings.TrimSpace(line) == remote.SudoAsk {
+		if !client.sudoSaid {
+			client.sudoSaid = true
+			fmt.Fprintf(w, "  sudo verlangt dort ein Passwort; HostDeck nimmt das von %s\n", client.user)
+		}
+		if _, err = io.WriteString(stdin, client.password+"\n"); err == nil {
+			line, err = br.ReadString('\n')
+		}
+	}
 	timer.Stop()
+	if err == nil && strings.TrimSpace(line) == remote.SudoNo {
+		return restore.ExitBlocked, fmt.Errorf("%s wird auf %s mit sudo nicht root. HostDeck braucht einen Benutzer, der sudo mit seinem Passwort oder ohne Passwort benutzen darf, oder root", client.user, m.dem())
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return restore.ExitBlocked, ctx.Err()
 		}
-		return restore.ExitBlocked, why(fmt.Errorf("HostDeck auf %s ließ sich nicht als root starten. Melde dich als root an oder richte sudo ohne Passwort ein", m.dem()))
+		return restore.ExitBlocked, why(fmt.Errorf("HostDeck auf %s ließ sich nicht als root starten. Melde dich als root an oder mit einem Benutzer, der sudo benutzen darf", m.dem()))
 	}
 	f := strings.Fields(line)
 	if len(f) != 3 || f[0] != "HOSTDECK-AGENT" || f[1] != version {
@@ -828,7 +876,7 @@ func (m *serverMoves) agent(ctx context.Context, client *ssh.Client, kind dienst
 
 // serveBackup bietet das Backup über die SSH-Verbindung nur zum Lesen an,
 // auf dem neuen Server an 127.0.0.1 und einem Port, den der Server wählt.
-func (m *serverMoves) serveBackup(client *ssh.Client, deadline func(string) *time.Timer, why func(error) error, w io.Writer) (port int, key, nonce string, stop func(), err error) {
+func (m *serverMoves) serveBackup(client *moveClient, deadline func(string) *time.Timer, why func(error) error, w io.Writer) (port int, key, nonce string, stop func(), err error) {
 	// Mit „GatewayPorts yes“ legt sshd die Weiterleitung auf alle
 	// Adressen, egal was HostDeck erbittet (N4). Das sagt HostDeck vor dem Start.
 	gpTimer := deadline("antwortet")

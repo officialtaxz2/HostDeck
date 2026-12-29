@@ -691,7 +691,7 @@ func runNotausgang(ctx context.Context, c *dienst.Client, notSock string, port i
 		return 1
 	}
 	actual := ln.Addr().(*net.TCPAddr).Port
-	fmt.Fprint(stdout, notausgangHelp(actual, link, os.Getenv("SSH_CONNECTION"), sshUser()))
+	fmt.Fprint(stdout, notausgangHelp(actual, link, sshConnection(), sshUser()))
 	var wg sync.WaitGroup
 	go func() {
 		<-ctx.Done()

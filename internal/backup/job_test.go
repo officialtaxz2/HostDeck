@@ -144,7 +144,7 @@ func TestBackupLaufAufDenPC(t *testing.T) {
 	cmdAt := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	j.Commands = func() []*befehl.Datei {
 		var out []*befehl.Datei
-		for _, n := range []string{"alt", "anderes"} {
+		for _, n := range []string{"shop", "anderes"} {
 			d, err := befehl.New(n, "bash setup.sh --no-cache", "", "", cmdAt)
 			if err != nil {
 				t.Fatal(err)
@@ -206,7 +206,7 @@ func TestBackupLaufAufDenPC(t *testing.T) {
 		t.Errorf("von dir gestoppt fehlt in lauf.json: %v", rf.UserStopped)
 	}
 	// Eigene Befehle: nur die der gesicherten Projekte.
-	if len(rf.Commands) != 1 || rf.Commands[0].Projekt != "alt" || rf.Commands[0].Aktualisieren.Befehl != "bash setup.sh --no-cache" {
+	if len(rf.Commands) != 1 || rf.Commands[0].Projekt != "shop" || rf.Commands[0].Aktualisieren.Befehl != "bash setup.sh --no-cache" {
 		var gs []string
 		for _, g := range rf.Groups {
 			gs = append(gs, g.Name)

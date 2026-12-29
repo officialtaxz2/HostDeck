@@ -2,6 +2,23 @@
 
 Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 
+## 1.11.0
+
+- **Server ohne root-Anmeldung:** Koppeln und Umzug gehen jetzt auch mit einem Benutzer wie `debian`, bei dem
+  sudo ein Passwort verlangt; HostDeck nimmt dafür das der Anmeldung. Bisher brach es ab („richte sudo ohne
+  Passwort ein“). Sperrt sshd root ganz (`PermitRootLogin no`, `AllowUsers`, `AllowGroups`, `DenyUsers`),
+  sagt HostDeck das vor dem Koppeln und nennt die passende Einstellung.
+- **Git-Zugang** bekommen auf dem Nebenserver auch die Benutzer mit sudo, nicht nur root. Gehört ein
+  Projektordner etwa `debian`, holt git dort jetzt Code, von Hand wie beim Aktualisieren im Leitstand. Für
+  schon gekoppelte Server: **Server › Name › Git-Zugang geben …** noch einmal ausführen.
+- **Behoben:** War der neue Server schon übernommen, bemerkte der Umzugstag das bei einer Anmeldung ohne root
+  erst nach dem letzten Lauf, also mit schon abgeschalteten Seiten. Er hält jetzt vorher an. Ebenso fehlte
+  dann die Warnung vor „GatewayPorts yes“.
+- **Behoben:** `sudo hostdeck notausgang` zeigte im `ssh`-Befehl `<server>` statt der Adresse, weil sudo sie
+  nicht weiterreicht.
+- **Behoben:** Beim Koppeln war das Feld für die Adresse am großen Bildschirm zu schmal und schnitt sie ab.
+- Verlangt eine Registry eine Anmeldung, sagt HostDeck, dass es die von root nimmt (`sudo docker login`).
+
 ## 1.10.0
 
 - **Eine Regel für Warnungen:** Eine Warnung zählt in der Seitenleiste bei ihrem Thema und nur auf

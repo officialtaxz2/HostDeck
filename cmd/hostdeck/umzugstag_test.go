@@ -359,8 +359,17 @@ func TestDNSVonHand(t *testing.T) {
 // Labor S5: Nach einem Rückweg hat der neue Server schon übernommen. Der
 // Umzugstag hält an, bevor der letzte Lauf die Projekte hier stoppt.
 func TestUmzugstagNichtAufUebernommenenServer(t *testing.T) {
+	t.Run("root", func(t *testing.T) { dayOnAdoptedServer(t, "") })
+	// Die Datei liegt bei root; ein Benutzer mit sudo liest sie über sudo.
+	t.Run("debian mit sudo", func(t *testing.T) { dayOnAdoptedServer(t, "debian") })
+}
+
+func dayOnAdoptedServer(t *testing.T, user string) {
 	r := newDayRig(t)
 	ctx := context.Background()
+	if user != "" {
+		r.f.user, r.f.sudo, r.target.User = user, r.f.password, user
+	}
 	r.probe(t)
 	r.f.mu.Lock()
 	r.f.record = `{"run":"20261105-190000","uebernommen":"2026-11-14T09:37:00Z"}`
@@ -378,5 +387,10 @@ func TestUmzugstagNichtAufUebernommenenServer(t *testing.T) {
 	}
 	if st := r.m.DayState(ctx); st.Day == nil || st.Day.Phase != umzugstag.PhaseBack {
 		t.Errorf("Stand: %+v", st.Day)
+	}
+	if user != "" {
+		if got := strings.Join(r.f.asRoot, " "); got == "" || strings.Trim(strings.ReplaceAll(got, r.f.password, ""), " ") != "" {
+			t.Errorf("sudo bekam %q", got)
+		}
 	}
 }

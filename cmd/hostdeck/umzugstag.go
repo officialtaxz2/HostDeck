@@ -16,7 +16,6 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/restore"
 	"github.com/officialtaxz2/hostdeck/internal/ueberwachung"
 	"github.com/officialtaxz2/hostdeck/internal/umzugstag"
-	"golang.org/x/crypto/ssh"
 )
 
 // Der Umzugstag. Ein Probe-Umzug, bei dem alles klappt, gilt
@@ -263,7 +262,7 @@ func (m *serverMoves) runDay(ctx context.Context, t dienst.MoveTarget, in backup
 	defer client.Close()
 	alive, stopAlive := context.WithCancel(ctx)
 	defer stopAlive()
-	go m.keepAlive(alive, client)
+	go m.keepAlive(alive, client.Client)
 	m.saveLast(t)
 	// Hat drüben schon ein Leitstand übernommen (etwa nach einem Rückweg),
 	// spielt HostDeck dort nichts darüber. Das vor dem letzten Lauf sagen, nicht
@@ -477,20 +476,14 @@ func (c confirmedRestore) Ask(ctx context.Context, q backup.Question) (string, e
 	return c.in.Ask(ctx, q)
 }
 
-// remoteRecord liest wiederherstellung.json des neuen Servers (bei root
-// unter /root/.hostdeck, sonst im Home des Benutzers); leer, wenn es keine gibt
+// remoteRecord liest wiederherstellung.json des neuen Servers als root
+// (meist unter /root/.hostdeck); leer, wenn es keine gibt
 // oder sie nicht lesbar ist. Dann prüfen die Schritte drüben selbst.
-func remoteRecord(client *ssh.Client) []byte {
+func remoteRecord(client *moveClient) []byte {
 	if client == nil {
 		return nil
 	}
-	sess, err := client.NewSession()
-	if err != nil {
-		return nil
-	}
-	defer sess.Close()
-	out, _ := sess.Output(`for f in /root/.hostdeck/wiederherstellung.json "$HOME/.hostdeck/wiederherstellung.json"; do cat "$f" 2>/dev/null && break; done`)
-	return out
+	return client.rootOutput(`for f in /root/.hostdeck/wiederherstellung.json "$HOME/.hostdeck/wiederherstellung.json"; do cat "$f" 2>/dev/null && break; done`)
 }
 
 // adoptedProblem: Grund, warum der Umzugstag nicht auf diesen Server darf,

@@ -1,6 +1,7 @@
 package serverebene
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -721,6 +722,81 @@ func (s Source) GitAccess() (Item, bool) {
 	}
 	it.Title = GitAccessTitle(shown)
 	return it, true
+}
+
+// GitAccessForAdmins gibt den geprüften Git-Zugang von root auf dem
+// Nebenserver auch den Benutzern mit sudo: Wo der Anbieter statt root einen
+// Benutzer wie debian vorsieht, gehören ihm oft die Projektordner, und git
+// läuft dort als er, von Hand wie beim Aktualisieren im Leitstand. Mehr
+// Rechte bekommt er damit nicht, mit sudo kann er die Dateien von root
+// ohnehin lesen. root: Wurzel für Tests, leer: /.
+func GitAccessForAdmins(root string, it Item) []Item {
+	s := Source{Root: root}
+	groups, err := os.ReadFile(s.path("/etc/group"))
+	if err != nil {
+		return nil
+	}
+	admins := map[string]bool{}
+	for _, l := range strings.Split(string(groups), "\n") {
+		if f := strings.Split(l, ":"); len(f) == 4 && (f[0] == "sudo" || f[0] == "wheel" || f[0] == "admin") {
+			for _, u := range strings.Split(f[3], ",") {
+				admins[u] = true
+			}
+		}
+	}
+	passwd, err := os.ReadFile(s.path("/etc/passwd"))
+	if err != nil {
+		return nil
+	}
+	gids := readIDs(s.path("/etc/group"))
+	var out []Item
+	for _, l := range strings.Split(string(passwd), "\n") {
+		f := strings.Split(l, ":")
+		if len(f) != 7 || !admins[f[0]] || path.Dir(f[5]) != "/home" {
+			continue
+		}
+		uid, err1 := strconv.ParseUint(f[2], 10, 32)
+		gid, err2 := strconv.ParseUint(f[3], 10, 32)
+		fi, err := os.Lstat(s.path(f[5]))
+		if err1 != nil || err2 != nil || uid == 0 || err != nil || !fi.IsDir() {
+			continue
+		}
+		own := it
+		own.Key, own.Users = "zugang:git:"+f[5], []string{f[0]}
+		own.Title = strings.Replace(it.Title, "Git-Zugang von root", "Git-Zugang von "+f[0], 1)
+		own.Files = slices.Clone(it.Files)
+		for i := range own.Files {
+			x := &own.Files[i]
+			x.Path = f[5] + strings.TrimPrefix(x.Path, "/root")
+			x.Owner, x.Group = f[0], gids[uint32(gid)]
+			if n := path.Base(x.Path); n == "config" || n == ".gitconfig" {
+				s.ownKeyPaths(x, f[5])
+			}
+		}
+		out = append(out, own)
+	}
+	return out
+}
+
+// ownKeyPaths stellt in config und .gitconfig Pfade wie
+// „IdentityFile /root/.ssh/deploy“ auf den Ordner des Benutzers um: Den von
+// root darf er nicht lesen, sein eigener hat dieselben Schlüssel. Die
+// Vorschau kommt ohne Inhalt; dann gilt eine Datei, die schon so umgestellt
+// da liegt, als gleich.
+func (s Source) ownKeyPaths(f *File, home string) {
+	from, to := []byte(rootSSH+"/"), []byte(home+"/.ssh/")
+	if f.Data != nil {
+		// Passt die Prüfsumme nicht, bleibt alles, wie es ist, und das
+		// Übernehmen lehnt die Datei ab.
+		if hashOf(f.Data) == f.Hash {
+			f.Data = bytes.ReplaceAll(f.Data, from, to)
+			f.Hash = hashOf(f.Data)
+		}
+		return
+	}
+	if b, _, _, _, ok := s.read(f.Path); ok && hashOf(bytes.ReplaceAll(b, to, from)) == f.Hash {
+		f.Hash = hashOf(b)
+	}
 }
 
 // GitAccessTitle ist der Titel des Punkts zu den Dateien (~/…).

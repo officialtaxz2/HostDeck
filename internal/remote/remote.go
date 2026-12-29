@@ -8,7 +8,8 @@
 //     „HOSTDECK-HALLO 1 <arch> <rechnername> <version>“.
 //  2. Der PC antwortet „WEITER 0“ oder „BIN <bytes>“ mit der passenden
 //     Linux-Datei von HostDeck direkt dahinter. Dann startet das Skript
-//     „hostdeck agent“, als root.
+//     „hostdeck agent“, als root. Hängt der PC „passwort“ an und verlangt
+//     sudo eins, fragt das Skript mit SudoAsk danach (siehe bootstrap).
 //  3. Der Agent meldet sich mit „HOSTDECK-AGENT <version> <sha256>“, der PC
 //     schickt eine Zeile JSON (Config).
 //  4. Danach ist die Ausgabe des Agenten normale Ausgabe für den Benutzer,
@@ -129,6 +130,13 @@ const (
 // startet den Agenten als root. read liest aus einer Pipe Byte für Byte,
 // head -c genau die angekündigte Länge; der Rest der Eingabe bleibt für den
 // Agenten.
+//
+// Ist der Benutzer nicht root, startet sudo den Agenten. Verlangt sudo ein
+// Passwort und kann der Aufrufer es liefern („passwort“ hinter WEITER oder
+// BIN), fragt das Skript zweimal mit SudoAsk danach: erst zum Prüfen
+// (SudoNo: abgelehnt), dann liest sudo selbst es vor dem Start des Agenten.
+// So steht es nie in einer Befehlszeile. -k übergeht ein gemerktes Passwort;
+// sonst fragte sudo nicht, und das Passwort landete beim Agenten.
 const bootstrap = `set -u
 d="$HOME/.hostdeck/bin"
 mkdir -p "$d" && chmod 700 "$HOME/.hostdeck" "$d" || exit 90
@@ -137,22 +145,47 @@ v=$("$b" version 2>/dev/null | head -n 1 | cut -d' ' -f2)
 h=$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname)
 m=$(cat /etc/machine-id 2>/dev/null | tr -cd '0-9a-f')
 printf 'HOSTDECK-HALLO 1 %s %s %s %s\n' "$(uname -m)" "$h" "${v:-keins}" "${m:--}"
-IFS=' ' read -r cmd n || exit 91
+IFS=' ' read -r cmd n pw || exit 91
 case "$cmd" in
   BIN) head -c "$n" > "$b.neu" && chmod 700 "$b.neu" && mv -f "$b.neu" "$b" || exit 92 ;;
   WEITER) ;;
   *) exit 93 ;;
 esac
 if [ "$(id -u)" = 0 ]; then exec "$b" agent; fi
-exec sudo -n "$b" agent
+if [ "$pw" != passwort ] || sudo -n true 2>/dev/null; then exec sudo -n "$b" agent; fi
+command -v sudo >/dev/null || { echo "` + SudoNo + `"; exit 94; }
+echo "` + SudoAsk + `"
+IFS= read -r pw || exit 95
+printf '%s\n' "$pw" | sudo -k -S -p '' true || { echo "` + SudoNo + `"; exit 96; }
+unset pw
+echo "` + SudoAsk + `"
+exec sudo -k -S -p '' "$b" agent
 `
+
+// Zeilen des Startskripts, wenn sudo ein Passwort verlangt.
+const (
+	SudoAsk = "HOSTDECK-SUDO passwort"
+	SudoNo  = "HOSTDECK-SUDO nein"
+)
 
 // BootstrapCommand ist der Befehl, den ssh auf dem Server ausführt. Das
 // Skript reist base64-kodiert, damit keine Shell dazwischen Anführungszeichen
 // oder Sonderzeichen verändert.
-func BootstrapCommand() string {
-	enc := base64.StdEncoding.EncodeToString([]byte(bootstrap))
+func BootstrapCommand() string { return shellCommand(bootstrap) }
+
+func shellCommand(script string) string {
+	enc := base64.StdEncoding.EncodeToString([]byte(script))
 	return `sh -c "$(echo ` + enc + ` | base64 -d)"`
+}
+
+// RootCommand führt script als root aus, auch wenn sich ein Benutzer mit
+// sudo angemeldet hat. Verlangt sudo ein Passwort, liest es die erste Zeile
+// der Eingabe.
+func RootCommand(script string) string {
+	run := shellCommand(script)
+	return shellCommand(`if [ "$(id -u)" = 0 ]; then exec ` + run + `; fi
+if sudo -n true 2>/dev/null; then exec sudo -n ` + run + `; fi
+exec sudo -k -S -p '' ` + run)
 }
 
 // Hello ist die erste Zeile des Startskripts.

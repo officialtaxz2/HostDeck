@@ -185,7 +185,7 @@ func TestGitZugangFuerNebenserver(t *testing.T) {
 		t.Fatalf("verbinden: %d %s", code, b)
 	}
 	lines = serverJobLines(haupt)
-	if !strings.Contains(lines, "Git-Zugang von root an klein") || !strings.Contains(lines, "! ~/.ssh/deploy meldet sich auch an diesem Server als root an: Wer root auf klein ist") {
+	if !strings.Contains(lines, "Git-Zugang von root an klein") || !strings.Contains(lines, "! ~/.ssh/deploy meldet sich auch an diesem Server als root an: Wer auf klein root ist oder dort als Benutzer mit sudo arbeitet") {
 		t.Errorf("Lauf Verbinden:\n%s", lines)
 	}
 	if readAt(t, dst, "/root/.ssh/deploy") == "(fehlt)" || readAt(t, dst, "/root/.ssh/config") == "(fehlt)" || readAt(t, dst, "/root/.ssh/authorized_keys") != "(fehlt)" {
