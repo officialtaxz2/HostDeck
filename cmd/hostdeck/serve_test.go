@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -86,5 +90,24 @@ func TestServeNachDiscover(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "/#"+srv.Token) {
 		t.Errorf("Link fehlt:\n%s", stdout.String())
+	}
+}
+
+// sudo reicht SSH_CONNECTION nicht weiter; HostDeck findet sie bei den
+// Prozessen darüber.
+func TestSSHConnectionUeberSudo(t *testing.T) {
+	const conn = "198.51.100.7 50000 203.0.113.10 2222"
+	if os.Getenv("HOSTDECK_TEST_SSHCONN") == "1" {
+		fmt.Println("gefunden: " + sshConnection())
+		return
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("braucht /proc")
+	}
+	cmd := exec.Command("sh", "-c", `env -u SSH_CONNECTION HOSTDECK_TEST_SSHCONN=1 "$0" -test.run='^TestSSHConnectionUeberSudo$'; exit $?`, os.Args[0])
+	cmd.Env = append(os.Environ(), "SSH_CONNECTION="+conn)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "gefunden: "+conn) {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

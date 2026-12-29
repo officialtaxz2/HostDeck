@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -78,7 +79,7 @@ func runServe(ctx context.Context, srv *web.Server, ln net.Listener, port int, s
 	if os.Geteuid() == 0 {
 		fmt.Fprintln(stdout, "Hinweis: hostdeck serve braucht kein root; ./hostdeck serve ohne sudo reicht.")
 	}
-	fmt.Fprint(stdout, serveHelp(port, srv.Token, os.Getenv("SSH_CONNECTION"), sshUser()))
+	fmt.Fprint(stdout, serveHelp(port, srv.Token, sshConnection(), sshUser()))
 
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
@@ -133,6 +134,39 @@ Der Link gilt nur, solange dieses hostdeck serve läuft. Beenden mit Strg+C.
 
 `, p, sshPort, user, target, token)
 	return b.String()
+}
+
+// sshConnection ist SSH_CONNECTION der aktuellen Sitzung. sudo reicht die
+// Variable nicht weiter; dann steht sie noch bei einem der Prozesse, die
+// diesen gestartet haben.
+func sshConnection() string {
+	if v := os.Getenv("SSH_CONNECTION"); v != "" {
+		return v
+	}
+	pid := os.Getppid()
+	for i := 0; i < 12 && pid > 1; i++ {
+		dir := filepath.Join("/proc", strconv.Itoa(pid))
+		if env, err := os.ReadFile(filepath.Join(dir, "environ")); err == nil {
+			for _, e := range strings.Split(string(env), "\x00") {
+				if v, ok := strings.CutPrefix(e, "SSH_CONNECTION="); ok && v != "" {
+					return v
+				}
+			}
+		}
+		// „pid (name) zustand ppid …“; der Name darf Klammern enthalten.
+		stat, err := os.ReadFile(filepath.Join(dir, "stat"))
+		if err != nil {
+			return ""
+		}
+		f := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
+		if len(f) < 2 {
+			return ""
+		}
+		if pid, err = strconv.Atoi(f[1]); err != nil {
+			return ""
+		}
+	}
+	return ""
 }
 
 func sshUser() string {

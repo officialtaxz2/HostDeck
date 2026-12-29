@@ -462,6 +462,24 @@ einrichten**, also nicht, wenn Port 80 oder 443 schon belegt ist); ein schon lau
 ist. Klappt eins davon nicht, ist der Server trotzdem gekoppelt, und die Ausgabe sagt, wo du es nachholst.
 Die Vorschau vor dem Koppeln nennt das. Das Passwort speichert es nirgends.
 
+**Server ohne root-Anmeldung:** Manche Anbieter geben statt root einen Benutzer mit sudo heraus, etwa
+`debian` oder `ubuntu`. Trag ihn beim Koppeln als Benutzer ein. Verlangt sudo ein Passwort, nimmt HostDeck
+das der Anmeldung; darf der Benutzer kein sudo, sagt es das. Eingerichtet ist danach alles wie auf jedem
+anderen Server: HostDeck läuft dort als root, und der Hauptserver meldet sich mit seinem eingeschränkten
+Schlüssel bei root an. Das erlaubt sshd meist auch dann, wenn root kein Passwort hat (`PermitRootLogin
+prohibit-password`). Sperrt der Server root ganz (`PermitRootLogin no`), bricht das Koppeln ab, bevor sich
+etwas ändert. HostDeck stellt SSH nicht selbst um; erlaube auf dem Server nur Schlüssel mit festem Befehl
+und kopple noch einmal:
+
+```bash
+echo 'PermitRootLogin forced-commands-only' | sudo tee /etc/ssh/sshd_config.d/00-hostdeck.conf
+sudo systemctl reload ssh
+```
+
+Lässt `AllowUsers` oder `AllowGroups` root nicht zu, nennt HostDeck die Zeile. Am Server selbst stellst du
+allen Befehlen `sudo` voran. Private Images holt HostDeck mit der Anmeldung von root: `sudo docker login`,
+nicht `docker login`.
+
 **Git-Zugang:** Holt git auf dem Nebenserver Code per SSH, etwa `git pull` von
 `git@github.com:…`, braucht root dort dieselben Schlüssel wie hier. Beim Koppeln (mit Passwort
 oder mit Befehl) gibt der Haken **Git-Zugang von root mitgeben** dem Nebenserver nach dem Koppeln
@@ -471,14 +489,18 @@ die Dateien von root mit: die SSH-Schlüssel samt `.pub` (auch solche, die `~/.s
 solche Dateien hat; meldet sich einer der Schlüssel auch an diesem Server als root an, ist er nicht
 gesetzt, und HostDeck sagt, welcher es ist: Wer root auf dem Nebenserver ist, käme damit auch auf
 diesen Server. Was dort schon liegt, bleibt (git nutzt dann weiter die Datei des Nebenservers);
-`known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen Namens nennt die Ausgabe. Für
+`known_hosts` bekommt nur fehlende Zeilen, eine andere Datei gleichen Namens nennt die Ausgabe.
+Dieselben Dateien bekommen auf dem Nebenserver auch die Benutzer unter `/home`, die in der Gruppe `sudo`
+(oder `wheel`, `admin`) sind, etwa `debian`: Gehört ihnen ein Projektordner, läuft git dort als sie, von
+Hand wie beim Aktualisieren im Leitstand. Für
 einen schon gekoppelten Server geht dasselbe unter **Server › Name › Git-Zugang geben …**: Die
 Vorschau zeigt, was drüben dazukäme, dann bestätigst du jedes Mal mit dem Leitstand-Passwort. Jede
 Übergabe steht auf beiden Servern im Protokoll und geht als Mitteilung hinaus. Klappt sie beim
 Koppeln nicht, ist der Server trotzdem gekoppelt. Entkoppeln nimmt den Git-Zugang nicht wieder weg.
 
 **Koppeln mit Befehl**, wenn der Server keine Anmeldung per Passwort zulässt: **Mit Befehl** wählen,
-Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen Server als root aus;
+Name und Adresse eingeben, **Befehl erzeugen**. Den Befehl führst du auf dem neuen
+Server als root oder mit einem Benutzer aus, der sudo darf;
 er installiert HostDeck mit Einmal-Code (gilt 30 Minuten) und zeigt am Ende die Fingerabdrücke des
 Servers; Docker richtet er wie beim Koppeln mit Passwort mit ein. Danach **Verbinden**: Der Leitstand
 zeigt den Fingerabdruck, den er sieht, und du bestätigst, dass er unter den gezeigten ist. Erst dann gilt die Kopplung; bis dahin nimmt der Nebenserver keine
@@ -508,7 +530,7 @@ dahin gehen nur Update und Entkoppeln.
 **Entkoppeln:** unter **Server › Name** oder im Zeilenmenü. Das nimmt den Schlüssel vom Nebenserver;
 seine Projekte laufen weiter. Einen übergebenen Git-Zugang (Schlüssel von root in `~/.ssh`,
 `~/.gitconfig`) lässt es dort; den löschst du auf dem Nebenserver selbst, wenn er ihn nicht mehr haben
-soll. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter
+soll, auch bei den Benutzern mit sudo. Auf Wunsch entfernt sich HostDeck dort ganz (Daten unter
 `/var/lib/hostdeck` bleiben). Antwortet der Nebenserver nicht, entkoppelst du ihn am Server selbst:
 
 ```bash
@@ -546,8 +568,9 @@ meldet die Überwachung dort weiter.
 Mit einem gültigen Backup auf dem Server spielt `hostdeck` es unter **Umzug** direkt auf einen neuen
 Server, zur Probe. Der alte Server läuft dabei weiter; Caddy, Domains und DNS bleiben, wie sie sind.
 
-1. Neuen Server bestellen (Ubuntu oder Debian, frisch installiert), Anmeldung als root mit Passwort.
-2. Im Leitstand Adresse, Port (meist 22), Benutzer (meist root) und Passwort eintragen. Das Passwort
+1. Neuen Server bestellen (Ubuntu oder Debian, frisch installiert), Anmeldung mit Passwort als
+   root oder als Benutzer mit sudo (etwa debian).
+2. Im Leitstand Adresse, Port (meist 22), Benutzer (root, wenn leer) und Passwort eintragen. Das Passwort
    geht nur für diesen Lauf an den neuen Server und wird nirgends gespeichert, auch nicht im
    Protokoll.
 3. Dazu dein **Backup-Passwort** eintippen. Es geht an den neuen Server, damit er das Backup öffnen

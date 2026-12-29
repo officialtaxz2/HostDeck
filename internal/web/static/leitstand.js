@@ -4334,7 +4334,8 @@ window.hostdeckLeitstand = function (core) {
         'aria-invalid': serverBad ? 'true' : null, 'aria-describedby': serverBad ? 'mv-server-e' : null,
       }, serverBad ? el('p', { class: 'gt-err', id: 'mv-server-e', role: 'alert' }, ic('warn', 16), el('span', {}, 'Bitte die Adresse eingeben, wie in der Mail deines Anbieters.')) : null),
       fld('port', 'SSH-Port', { class: 'fld mono', inputmode: 'numeric', value: f.port, placeholder: '22', maxlength: 5, oninput: set('port') }),
-      fld('user', 'Benutzer', { class: 'fld mono', value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }),
+      fld('user', 'Benutzer', { class: 'fld mono', value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer'), 'aria-describedby': 'mv-user-h' },
+        el('p', { class: 'zg-help', id: 'mv-user-h' }, 'root oder ein Benutzer mit sudo, etwa debian oder ubuntu, wie in der Mail deines Anbieters.')),
       el('div', { class: 'gt-fld pw' }, el('label', { for: 'mv-pw' }, 'Passwort des neuen Servers'), el('div', { class: 'gt-pw' }, pw, eye),
         el('p', { class: 'zg-help', id: 'mv-pw-h' }, 'Geht nur für diesen Lauf an den neuen Server und wird nirgends gespeichert.'),
         pwBad ? el('p', { class: 'gt-err', id: 'mv-pw-e', role: 'alert' }, ic('warn', 16), el('span', {}, 'Bitte das Passwort eingeben; HostDeck meldet sich damit einmal an.')) : null),
@@ -8730,7 +8731,7 @@ window.hostdeckLeitstand = function (core) {
     '/api/server/verbinden': 'Verbinden schließt die Kopplung ab; danach steuert dieser Server den anderen.',
     '/api/server/entkoppeln': 'Entkoppeln nimmt den Schlüssel dieses Servers vom anderen.',
     '/api/server/update': 'Das Update spielt auf dem anderen Server eine neue Version von HostDeck ein.',
-    '/api/server/git-zugang': 'Danach liegen die SSH-Schlüssel von root (und was die Vorschau sonst nennt) auch auf dem anderen Server; wer dort root ist, kann sie benutzen. Entkoppeln nimmt sie nicht wieder weg.',
+    '/api/server/git-zugang': 'Danach liegen die SSH-Schlüssel von root (und was die Vorschau sonst nennt) auch auf dem anderen Server; root und Benutzer mit sudo dort können sie benutzen. Entkoppeln nimmt sie nicht wieder weg.',
     '/api/server/update-alle': 'Die Nebenserver spielen nacheinander die Version dieses Servers ein; jeder prüft die Signatur selbst.',
     '/api/backup/passwort': 'Das Backup-Passwort öffnet jedes Backup des Servers, auch heruntergeladene. HostDeck zeigt es nur direkt nach dieser Eingabe; das Anzeigen steht im Protokoll und geht als Mitteilung hinaus.',
     '/api/backup/passwort/notiert': 'Danach startet HostDeck Backups mit diesem Backup-Passwort.',
@@ -9854,7 +9855,7 @@ window.hostdeckLeitstand = function (core) {
     return el('div', { class: 'ls-stack sm' },
       el('label', { class: 'up-opt' }, el('input', { type: 'checkbox', 'data-fid': 'vb-git', checked: vbGitOn(), disabled: run, 'aria-describedby': login.length ? 'vb-git-w' : null, onchange: e => { vb.git = e.target.checked; } }),
         el('span', {}, el('b', {}, 'Git-Zugang von root mitgeben'),
-          el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben. Wer dort root ist, kann die Schlüssel dann auch benutzen.'))),
+          el('span', { class: 'ls-mut blk' }, 'Kopiert ' + vbGitFiles(info) + ' auf den neuen Server, damit git dort wie hier Code holt, etwa von GitHub. Vorhandene Dateien bleiben. Benutzer mit sudo dort, etwa debian, bekommen dieselben Dateien. Sie und root können die Schlüssel dann benutzen.'))),
       login.length ? el('p', { class: 'ls-note op-warn', id: 'vb-git-w' }, ic('warn', 16), el('span', {}, login.join(', ') + (login.length === 1 ? ' meldet' : ' melden') + ' sich auch an diesem Server als root an. Wer root auf dem neuen Server ist, käme damit auch hierher; deshalb ist der Haken nicht gesetzt.')) : null,
       ...(info.hinweise || []).map(h => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, h))));
   }
@@ -9863,7 +9864,7 @@ window.hostdeckLeitstand = function (core) {
     if (!info) return el('p', { class: 'ls-mut' }, 'root hat auf diesem Server keinen SSH-Schlüssel, keine known_hosts und keine ~/.gitconfig. Gibt es sie, kannst du sie hier an ' + x.name + ' geben.');
     return el('div', { class: 'ls-stack sm' },
       el('p', {}, 'Gibt ' + x.name + ' die Dateien von root, damit git dort wie hier Code holt, etwa git pull von GitHub: ', el('span', { class: 'mono' }, vbGitFiles(info)), '.'),
-      el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Vorhandene Dateien bleiben; known_hosts bekommt nur fehlende Zeilen. Vorher zeigt HostDeck, was drüben dazukommt.'),
+      el('div', { class: 'ls-row-end' }, el('span', { class: 'ls-mut' }, 'Bekommen dort root und Benutzer mit sudo, etwa debian. Vorhandene Dateien bleiben; known_hosts bekommt nur fehlende Zeilen. Vorher zeigt HostDeck, was drüben dazukommt.'),
         el('button', { type: 'button', class: 'btn', 'data-fid': 'vb-git-go', disabled: !!vb.act || !live, onclick: () => vbGitGo(x.name) }, ic('lock', 17), vb.act === '/api/server/git-zugang/vorschau' ? 'Prüft …' : vb.act === '/api/server/git-zugang' ? 'Übergibt …' : 'Git-Zugang geben …')));
   }
   const vbGitWarn = l => /^[!✗]/.test(l);
@@ -9887,7 +9888,7 @@ window.hostdeckLeitstand = function (core) {
         el('ul', { class: 'op-list' }, lines.filter(l => !vbGitWarn(l)).map(l => el('li', {}, vbGitText(l))))),
       ...lines.filter(vbGitWarn).map(l => el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, vbGitText(l)))),
       lines.some(l => /liegt hier schon anders/.test(l)) ? el('p', { class: 'ls-note' }, ic('info', 16), el('span', {}, 'Was auf ' + name + ' schon anders liegt, bleibt; git nutzt dort dafür weiter die Dateien von ' + name + '.')) : null,
-      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, 'Wer auf ' + name + ' root ist, kann diese Schlüssel dann auch benutzen: für deine Repos etwa bei GitHub und für jeden Server, der sie in authorized_keys hat. Entkoppeln nimmt sie nicht wieder weg. Protokoll und Mitteilung halten die Übergabe fest.')),
+      el('p', { class: 'ls-note op-warn' }, ic('warn', 16), el('span', {}, 'Wer auf ' + name + ' root ist oder dort als einer dieser Benutzer arbeitet, kann diese Schlüssel dann auch benutzen: für deine Repos etwa bei GitHub und für jeden Server, der sie in authorized_keys hat. Entkoppeln nimmt sie nicht wieder weg. Protokoll und Mitteilung halten die Übergabe fest.')),
       el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
         el('button', { type: 'button', class: 'btn btn-p', 'data-fid': 'vb-git-ok', onclick: () => done(true) }, ic('lock', 16), 'Übergeben'))]);
     if (!ok) { core.rerender(); focusFid('vb-git-go'); return; }
@@ -9918,7 +9919,7 @@ window.hostdeckLeitstand = function (core) {
           el('li', {}, x.name + ' verschwindet aus der Liste. Antwortet er gerade nicht, sagt HostDeck, was du an ihm noch selbst tun musst.'))),
       el('section', { class: 'op-part' }, el('h3', {}, 'Was bleibt'),
         el('ul', { class: 'op-list' }, el('li', {}, 'Projekte, Container, Daten und Caddy auf ' + x.name + ' laufen weiter wie bisher.'), el('li', {}, 'Backups auf ' + x.name + ' und sein Backup-Passwort.'),
-          el('li', {}, 'Ein übergebener Git-Zugang: die Schlüssel von root in ~/.ssh und ~/.gitconfig. Die löschst du auf ' + x.name + ' selbst, wenn er sie nicht mehr haben soll.'))),
+          el('li', {}, 'Ein übergebener Git-Zugang: die Schlüssel in ~/.ssh und ~/.gitconfig von root und den Benutzern mit sudo. Die löschst du auf ' + x.name + ' selbst, wenn er sie nicht mehr haben soll.'))),
       el('label', { class: 'vb-chk' }, el('input', { type: 'checkbox', 'data-fid': 'vb-rm', onchange: e => { remove = e.target.checked; } }),
         el('span', {}, 'HostDeck auf ' + x.name + ' danach ganz entfernen (Dienst und Programm; Daten von HostDeck bleiben im Ordner /var/lib/hostdeck)')),
       el('div', { class: 'gt-acts' }, el('button', { type: 'button', class: 'btn', 'data-autofocus': '', onclick: () => done(false) }, 'Abbrechen'),
@@ -10130,7 +10131,7 @@ window.hostdeckLeitstand = function (core) {
       el('button', { type: 'button', 'data-fid': 'vb-mode-' + id, 'aria-pressed': String(vb.mode === id), disabled: run, onclick: () => { vb.mode = id; vb.check = ''; core.rerender(); } }, t)));
     const form = vb.mode === 'passwort'
       ? el('form', { class: 'mv-form', novalidate: true, autocomplete: 'off', onsubmit: e => { e.preventDefault(); pair(); } }, ...common,
-        fld('user', 'Benutzer', { value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }),
+        fld('user', 'Benutzer', { value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }, 'root oder ein Benutzer mit sudo, etwa debian oder ubuntu, wie in der Mail deines Anbieters.'),
         el('div', { class: 'gt-fld pw' }, el('label', { for: 'vb-pw' }, 'Passwort des Servers'),
           el('div', { class: 'gt-pw' }, pwIn, el('button', { type: 'button', class: 'gt-eye', 'aria-label': 'Passwort zeigen', 'aria-pressed': String(vb.show), 'aria-controls': 'vb-pw', 'data-fid': 'vb-eye', disabled: run, onclick: () => { vb.show = !vb.show; core.rerender(); } }, ic(vb.show ? 'eyeoff' : 'eye', 19))),
           el('p', { class: 'zg-help', id: 'vb-pw-h' }, 'Nur für diese eine Anmeldung; HostDeck speichert es nirgends. Danach spricht dieser Server mit einem eigenen, eng begrenzten Schlüssel.'),

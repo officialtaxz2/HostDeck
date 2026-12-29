@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +65,35 @@ type fakeTarget struct {
 	pair      *remote.Config
 	gespraech http.Handler
 	onPair    func(cfg remote.Config)
+
+	// Server ohne root-Anmeldung: Benutzer mit sudo; sudo ist sein
+	// Passwort dafür (leer: sudo ohne Passwort).
+	user, sudo string
+	asRoot     []string // Befehle über sudo, mit der ersten Zeile ihrer Eingabe
+}
+
+func (f *fakeTarget) login() string {
+	if f.user == "" {
+		return "root"
+	}
+	return f.user
+}
+
+var b64Part = regexp.MustCompile(`echo ([A-Za-z0-9+/=]{16,}) \| base64 -d`)
+
+// plainCommand löst die base64-Hüllen von remote.RootCommand auf.
+func plainCommand(s string) string {
+	for {
+		m := b64Part.FindStringSubmatch(s)
+		if m == nil {
+			return s
+		}
+		b, err := base64.StdEncoding.DecodeString(m[1])
+		if err != nil {
+			return s
+		}
+		s = string(b)
+	}
 }
 
 func newFakeTarget(t *testing.T) *fakeTarget {
@@ -101,7 +132,7 @@ func (f *fakeTarget) fail(err error) {
 func (f *fakeTarget) serve(c net.Conn) {
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(m ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-			if m.User() == "root" && string(p) == f.password {
+			if m.User() == f.login() && string(p) == f.password {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("falsch")
@@ -196,6 +227,13 @@ func (f *fakeTarget) serve(c net.Conn) {
 					}()
 					continue
 				}
+				if plain := plainCommand(cmd.Command); f.user != "" && (strings.Contains(plain, "sshd -T") || strings.Contains(plain, "wiederherstellung.json")) {
+					l, _ := bufio.NewReader(ch).ReadString('\n')
+					f.mu.Lock()
+					f.asRoot = append(f.asRoot, strings.TrimSpace(l))
+					f.mu.Unlock()
+					cmd.Command = plain
+				}
 				if strings.Contains(cmd.Command, "wiederherstellung.json") {
 					f.mu.Lock()
 					fmt.Fprint(ch, f.record)
@@ -237,6 +275,19 @@ func (f *fakeTarget) agent(ch ssh.Channel) {
 		if _, err := io.ReadFull(br, bin); err != nil {
 			f.fail(err)
 			return
+		}
+	}
+	if f.sudo != "" {
+		if !strings.HasSuffix(strings.TrimSpace(line), " passwort") {
+			f.fail(fmt.Errorf("Passwort für sudo nicht angeboten: %q", line))
+			return
+		}
+		for range 2 {
+			fmt.Fprintln(ch, remote.SudoAsk)
+			if l, _ := br.ReadString('\n'); strings.TrimSuffix(l, "\n") != f.sudo {
+				fmt.Fprintln(ch, remote.SudoNo)
+				return
+			}
 		}
 	}
 	sum := sha256.Sum256(bin)

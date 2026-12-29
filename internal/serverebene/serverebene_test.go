@@ -417,6 +417,40 @@ func TestGitZugang(t *testing.T) {
 	}
 }
 
+// Auf Servern mit einem Benutzer wie debian statt root bekommt auch er den
+// Git-Zugang; wer kein sudo hat oder kein Benutzer unter /home ist, nicht.
+func TestGitZugangFuerBenutzerMitSudo(t *testing.T) {
+	it, ok := oldServer(t).GitAccess()
+	if !ok {
+		t.Fatal("kein Git-Zugang")
+	}
+	neu := t.TempDir()
+	uid, gid := os.Getuid(), os.Getgid()
+	put(t, neu, "/etc/passwd", fmt.Sprintf("root:x:0:0::/root:/bin/bash\ndebian:x:%d:%d::/home/debian:/bin/bash\nanna:x:1001:1001::/home/anna:/bin/bash\nsvc:x:900:900::/var/lib/svc:/bin/sh\nweg:x:1002:1002::/home/weg:/bin/bash\n", uid+1000000, gid), 0o644)
+	put(t, neu, "/etc/group", fmt.Sprintf("root:x:0:\nsudo:x:27:debian,svc,weg\ndebian:x:%d:\nanna:x:1001:\n", gid), 0o644)
+	put(t, neu, "/home/debian/.profile", "", 0o644)
+	put(t, neu, "/home/anna/.profile", "", 0o644)
+	got := GitAccessForAdmins(neu, it)
+	if len(got) != 1 {
+		t.Fatalf("%d Punkte: %+v", len(got), got)
+	}
+	d := got[0]
+	if !strings.HasPrefix(d.Title, "Git-Zugang von debian (~/.ssh/id_ed25519") || d.Users[0] != "debian" || len(d.Files) != len(it.Files) {
+		t.Fatalf("Punkt: %+v", d)
+	}
+	for i, f := range d.Files {
+		if !strings.HasPrefix(f.Path, "/home/debian/.ssh/") || f.Owner != "debian" || f.Mode != it.Files[i].Mode || f.Hash != it.Files[i].Hash {
+			t.Errorf("Datei: %+v", f)
+		}
+	}
+	if it.Files[0].Path != "/root/.ssh/id_ed25519" || it.Users[0] != "root" {
+		t.Error("der Punkt von root hat sich geändert")
+	}
+	if GitAccessForAdmins(t.TempDir(), it) != nil {
+		t.Error("ohne /etc/group trotzdem ein Punkt")
+	}
+}
+
 // sshKey macht ein Schlüsselpaar: privat (OpenSSH-Format) und öffentlich
 // (Zeile für authorized_keys).
 func sshKey(t *testing.T) (string, string) {

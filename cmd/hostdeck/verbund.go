@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -197,7 +198,10 @@ func (s *nebenSetup) check(ctx context.Context) error {
 		if err == nil {
 			cfg := sshdValues(out)
 			if v := cfg["permitrootlogin"]; v == "no" {
-				return errors.New("sshd erlaubt root keine Anmeldung (PermitRootLogin no). Der Hauptserver meldet sich als root mit einem eingeschränkten Schlüssel an: in /etc/ssh/sshd_config „PermitRootLogin prohibit-password“ setzen und SSH neu laden")
+				return errors.New("sshd erlaubt root keine Anmeldung (PermitRootLogin no). Der Hauptserver meldet sich nach dem Koppeln als root an, nur mit seinem Schlüssel und nur für einen festen Befehl. Erlaube auf diesem Server genau das und kopple dann noch einmal; mit Passwort bleibt root gesperrt: echo 'PermitRootLogin forced-commands-only' | sudo tee /etc/ssh/sshd_config.d/00-hostdeck.conf && sudo systemctl reload ssh")
+			}
+			if why := sshdDeniesRoot(out); why != "" {
+				return fmt.Errorf("sshd lässt root nicht herein (%s). Der Hauptserver meldet sich nach dem Koppeln als root an, nur mit seinem Schlüssel und nur für einen festen Befehl: root in /etc/ssh/sshd_config dort zulassen, SSH neu laden und dann noch einmal koppeln", why)
 			}
 			if v := cfg["pubkeyauthentication"]; v == "no" {
 				return errors.New("sshd erlaubt keine Anmeldung mit Schlüssel (PubkeyAuthentication no). Bitte in /etc/ssh/sshd_config auf yes setzen und SSH neu laden")
@@ -229,6 +233,47 @@ func sshdKeyFiles(out, home string) (files []string, raw string) {
 		}
 	}
 	return files, raw
+}
+
+// sshdDeniesRoot nennt die Zeile aus der Ausgabe von sshd -T, die root
+// aussperrt, etwa „AllowUsers debian“ auf Servern, die nur einen Benutzer
+// mit sudo vorsehen; leer: keine. Muster mit @Rechner zählen als passend,
+// weil hier niemand weiß, von welcher Adresse der Hauptserver kommt.
+func sshdDeniesRoot(out string) string {
+	lists := map[string][]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) >= 2 {
+			k := strings.ToLower(f[0])
+			lists[k] = append(lists[k], f[1:]...)
+		}
+	}
+	hit := func(key string) (match string, denied bool) {
+		for _, p := range lists[key] {
+			name, neg := strings.CutPrefix(p, "!")
+			name, _, _ = strings.Cut(name, "@")
+			if ok, _ := path.Match(name, "root"); ok {
+				if neg {
+					return p, true
+				}
+				match = p
+			}
+		}
+		return match, false
+	}
+	for _, k := range []struct{ key, name string }{{"denyusers", "DenyUsers"}, {"denygroups", "DenyGroups"}} {
+		if p, neg := hit(k.key); p != "" && !neg && !strings.Contains(p, "@") {
+			return k.name + " " + p
+		}
+	}
+	for _, k := range []struct{ key, name string }{{"allowusers", "AllowUsers"}, {"allowgroups", "AllowGroups"}} {
+		if len(lists[k.key]) == 0 {
+			continue
+		}
+		if p, neg := hit(k.key); p == "" || neg {
+			return k.name + " " + strings.Join(lists[k.key], " ")
+		}
+	}
+	return ""
 }
 
 // sshdValues liest die Ausgabe von sshd -T.

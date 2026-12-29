@@ -32,7 +32,7 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd
 	"application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json"
 
 // ErrNoAccess heißt: Die Registry lässt ohne Anmeldung nicht nachsehen.
-var ErrNoAccess = errors.New("die Registry verlangt eine Anmeldung")
+var ErrNoAccess = errors.New("die Registry verlangt eine Anmeldung; HostDeck nimmt die von root (am Server: sudo docker login)")
 
 // ErrNoSuchImage heißt: Die Registry kennt das Image oder den Tag nicht.
 var ErrNoSuchImage = errors.New("unbekannt in der Registry")

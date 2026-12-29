@@ -100,6 +100,56 @@ func askedYours(in *autoInput, s string) bool {
 	return false
 }
 
+// Server ohne root-Anmeldung: Der Hauptserver meldet sich als debian an, und
+// sudo verlangt dessen Passwort.
+func TestKoppelnAlsBenutzerMitSudo(t *testing.T) {
+	for _, tc := range []struct {
+		name, sudo, want string
+		ok               bool
+	}{
+		{"sudo ohne Passwort", "", "✓ power ist gekoppelt", true},
+		{"sudo mit Passwort", "richtig", "sudo verlangt dort ein Passwort; HostDeck nimmt das von debian", true},
+		{"darf kein sudo", "anderes", "debian wird auf power mit sudo nicht root", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, f, target, neben := pairRig(t)
+			f.user, f.sudo = "debian", tc.sudo
+			f.onPair = func(cfg remote.Config) {
+				_ = verbund.SaveNeben(neben, &verbund.Neben{Haupt: cfg.Pair.Haupt, Name: cfg.Pair.Name})
+			}
+			var out syncBuilder
+			code := s.Pair(context.Background(), dienst.PairRequest{Name: "power", Host: target.Host, Port: target.Port, User: "debian", Password: "richtig"}, &autoInput{}, &out)
+			_, paired := s.Store.Get("power")
+			if (code == restore.ExitOK) != tc.ok || paired != tc.ok || !strings.Contains(out.String(), tc.want) || f.err != nil {
+				t.Fatalf("Code %d, gekoppelt %v, %v:\n%s", code, paired, f.err, out.String())
+			}
+			if strings.Contains(out.String(), "richtig") {
+				t.Fatal("Passwort in der Ausgabe")
+			}
+		})
+	}
+}
+
+func TestSshdSperrtRoot(t *testing.T) {
+	for in, want := range map[string]string{
+		"port 22\npermitrootlogin prohibit-password\n":      "",
+		"allowusers debian\nallowusers anna\n":              "AllowUsers debian anna",
+		"allowusers debian\nallowusers root@203.0.113.10\n": "",
+		"allowusers *\n":                   "",
+		"allowusers !root\nallowusers *\n": "AllowUsers !root *",
+		"denyusers root\n":                 "DenyUsers root",
+		"denyusers root@10.*\n":            "",
+		"denyusers anna\n":                 "",
+		"allowgroups sudo\n":               "AllowGroups sudo",
+		"allowgroups sudo root\n":          "",
+		"denygroups ro*\n":                 "DenyGroups ro*",
+	} {
+		if got := sshdDeniesRoot(in); got != want {
+			t.Errorf("%q: %q statt %q", in, got, want)
+		}
+	}
+}
+
 func TestKoppelnMitPasswortFremderHauptserver(t *testing.T) {
 	s, f, target, neben := pairRig(t)
 	// Drüben steht ein anderer Hauptserver in der Markierung.

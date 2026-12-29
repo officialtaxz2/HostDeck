@@ -44,6 +44,14 @@ node labor/browser/koppeln.js neu 10.77.0.20  # mit root-Passwort an alt koppeln
 node labor/browser/koppeln.js dritt 10.77.0.30
 ```
 
+Server ohne root-Anmeldung, wie ihn manche Anbieter ausliefern (Benutzer `debian` mit sudo):
+
+```bash
+labor/ohne-root.sh neu            # sudo verlangt das Passwort
+labor/ohne-root.sh neu frei       # sudo ohne Passwort, wie in Cloud-Images
+BENUTZER=debian node labor/browser/koppeln.js neu 10.77.0.20
+```
+
 `start.sh` gibt jedem neu angelegten Server eine eigene Rechner-Kennung und eigene SSH-Schlüssel. Ohne das
 wären `neu` und `dritt` (aus demselben Image) für HostDeck derselbe Rechner, und Koppeln des einen
 ersetzte den anderen in der Liste.

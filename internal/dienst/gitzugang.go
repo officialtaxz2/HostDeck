@@ -211,6 +211,7 @@ func (d *Dienst) handleGitAccessIn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apiError{Error: err.Error()})
 		return
 	}
+	lv.Items = append(lv.Items, serverebene.GitAccessForAdmins(d.GitRoot, lv.Items[0])...)
 	t := &serverebene.Target{Root: d.GitRoot, When: gitAccessWhen, Run: func(context.Context, string, ...string) ([]byte, error) {
 		return nil, errors.New("beim Git-Zugang startet HostDeck nichts")
 	}}

@@ -71,6 +71,72 @@ func TestStartskriptUebertraegtProgrammUndReichtEingabeWeiter(t *testing.T) {
 	}
 }
 
+// Benutzer mit sudo: id und sudo sind nachgebaut. Dieses sudo verhält sich
+// wie das echte: -n scheitert, wenn ein Passwort nötig ist; mit -S liest es
+// genau eine Zeile und gibt den Rest der Eingabe weiter.
+func TestStartskriptMitSudo(t *testing.T) {
+	const sudo = `#!/bin/sh
+if [ "$1" = -n ]; then
+  [ -e "$HOME/frei" ] || { echo "sudo: a password is required" >&2; exit 1; }
+  shift; exec "$@"
+fi
+[ "$1 $2 $3 $4" = "-k -S -p " ] || { echo "sudo: unerwartet: $*" >&2; exit 9; }
+shift 4
+IFS= read -r p
+[ "$p" = 'ge heim\"$x' ] || { echo "sudo: falsch" >&2; exit 1; }
+exec "$@"
+`
+	const pw = `ge heim\"$x`
+	run := func(free bool, script, stdin string) string {
+		home := t.TempDir()
+		bin := filepath.Join(home, "bin")
+		dir := filepath.Join(home, ".hostdeck", "bin")
+		for p, s := range map[string]string{filepath.Join(bin, "id"): "#!/bin/sh\necho 1000\n", filepath.Join(bin, "sudo"): sudo, filepath.Join(dir, "hostdeck"): fakeHostdeck} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(s), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if free {
+			os.WriteFile(filepath.Join(home, "frei"), nil, 0o600)
+		}
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
+		cmd.Stdin = strings.NewReader(stdin)
+		out, _ := cmd.CombinedOutput()
+		_, rest, _ := strings.Cut(string(out), "\n") // Hallo-Zeile
+		if !strings.HasPrefix(string(out), "HOSTDECK-HALLO") {
+			rest = string(out)
+		}
+		return rest
+	}
+	boot := remote.BootstrapCommand()
+	for _, tc := range []struct {
+		name, in, want string
+		free           bool
+	}{
+		{"ohne Passwort", "WEITER 0 passwort\n{}\n", "AGENT agent\n{}\n", true},
+		{"mit Passwort", "WEITER 0 passwort\n" + pw + "\n" + pw + "\n{}\n", remote.SudoAsk + "\n" + remote.SudoAsk + "\nAGENT agent\n{}\n", false},
+		{"falsch", "WEITER 0 passwort\nx\n{}\n", remote.SudoAsk + "\nsudo: falsch\n" + remote.SudoNo + "\n", false},
+		{"PC kann kein Passwort liefern", "WEITER 0\n{}\n", "sudo: a password is required\n", false},
+	} {
+		if got := run(tc.free, boot, tc.in); got != tc.want {
+			t.Errorf("%s:\n%q\nstatt\n%q", tc.name, got, tc.want)
+		}
+	}
+	root := remote.RootCommand(`echo "als root: $1 'x'"`)
+	for _, free := range []bool{true, false} {
+		if got := run(free, root, pw+"\n"); got != "als root:  'x'\n" {
+			t.Errorf("RootCommand (frei: %v): %q", free, got)
+		}
+	}
+	if got := run(false, root, "x\n"); strings.Contains(got, "als root") {
+		t.Errorf("RootCommand mit falschem Passwort: %q", got)
+	}
+}
+
 func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestSteuerzeilen(t *testing.T) {
