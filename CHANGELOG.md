@@ -16,6 +16,7 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
   dann die Warnung vor „GatewayPorts yes“.
 - **Behoben:** `sudo hostdeck notausgang` zeigte im `ssh`-Befehl `<server>` statt der Adresse, weil sudo sie
   nicht weiterreicht.
+- **Behoben:** Beim Koppeln war das Feld für die Adresse am großen Bildschirm zu schmal und schnitt sie ab.
 - Verlangt eine Registry eine Anmeldung, sagt HostDeck, dass es die von root nimmt (`sudo docker login`).
 
 ## 1.10.0

@@ -4335,7 +4335,7 @@ window.hostdeckLeitstand = function (core) {
       }, serverBad ? el('p', { class: 'gt-err', id: 'mv-server-e', role: 'alert' }, ic('warn', 16), el('span', {}, 'Bitte die Adresse eingeben, wie in der Mail deines Anbieters.')) : null),
       fld('port', 'SSH-Port', { class: 'fld mono', inputmode: 'numeric', value: f.port, placeholder: '22', maxlength: 5, oninput: set('port') }),
       fld('user', 'Benutzer', { class: 'fld mono', value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer'), 'aria-describedby': 'mv-user-h' },
-        el('p', { class: 'zg-help', id: 'mv-user-h' }, 'root oder ein Benutzer mit sudo, etwa debian oder ubuntu, wie in der Mail deines Anbieters.')),
+        el('p', { class: 'zg-help', id: 'mv-user-h' }, 'root oder mit sudo, etwa debian')),
       el('div', { class: 'gt-fld pw' }, el('label', { for: 'mv-pw' }, 'Passwort des neuen Servers'), el('div', { class: 'gt-pw' }, pw, eye),
         el('p', { class: 'zg-help', id: 'mv-pw-h' }, 'Geht nur für diesen Lauf an den neuen Server und wird nirgends gespeichert.'),
         pwBad ? el('p', { class: 'gt-err', id: 'mv-pw-e', role: 'alert' }, ic('warn', 16), el('span', {}, 'Bitte das Passwort eingeben; HostDeck meldet sich damit einmal an.')) : null),
@@ -10131,7 +10131,7 @@ window.hostdeckLeitstand = function (core) {
       el('button', { type: 'button', 'data-fid': 'vb-mode-' + id, 'aria-pressed': String(vb.mode === id), disabled: run, onclick: () => { vb.mode = id; vb.check = ''; core.rerender(); } }, t)));
     const form = vb.mode === 'passwort'
       ? el('form', { class: 'mv-form', novalidate: true, autocomplete: 'off', onsubmit: e => { e.preventDefault(); pair(); } }, ...common,
-        fld('user', 'Benutzer', { value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }, 'root oder ein Benutzer mit sudo, etwa debian oder ubuntu, wie in der Mail deines Anbieters.'),
+        fld('user', 'Benutzer', { value: f.benutzer, placeholder: 'root', maxlength: 32, oninput: set('benutzer') }, 'root oder mit sudo, etwa debian'),
         el('div', { class: 'gt-fld pw' }, el('label', { for: 'vb-pw' }, 'Passwort des Servers'),
           el('div', { class: 'gt-pw' }, pwIn, el('button', { type: 'button', class: 'gt-eye', 'aria-label': 'Passwort zeigen', 'aria-pressed': String(vb.show), 'aria-controls': 'vb-pw', 'data-fid': 'vb-eye', disabled: run, onclick: () => { vb.show = !vb.show; core.rerender(); } }, ic(vb.show ? 'eyeoff' : 'eye', 19))),
           el('p', { class: 'zg-help', id: 'vb-pw-h' }, 'Nur für diese eine Anmeldung; HostDeck speichert es nirgends. Danach spricht dieser Server mit einem eigenen, eng begrenzten Schlüssel.'),
