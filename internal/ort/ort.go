@@ -33,6 +33,7 @@ const (
 	ShieldRules   = "schutz.nft"           // nftables-Tabelle von HostDeck mit den geschlossenen Ports
 	ShieldFile    = "schutz.json"          // welche Ports HostDeck geschlossen hat
 	PerfDir       = "leistung"             // Vorher-Stände von daemon.json und fstab
+	CheckFile     = "pruefung.json"        // letzter Bericht der Prüfung, was bewusst so bleibt, Rückwege
 	MonitorDir    = "ueberwachung"         // Verlauf der Messwerte
 	BenchDir      = "leistungstest"        // Ergebnisse von benchmark.sh; arbeit/ ist sein HOME
 	CopyFile      = "probe-kopie.json"     // Leitstand ist eine Probe-Kopie

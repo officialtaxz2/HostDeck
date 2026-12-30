@@ -144,6 +144,10 @@ type OpsContainer struct {
 	NetworkSettings struct {
 		Networks map[string]struct {
 			IPAddress string `json:"IPAddress"`
+			// IPAMConfig: eine in der Compose-Datei fest vergebene Adresse.
+			IPAMConfig *struct {
+				IPv4Address string `json:"IPv4Address"`
+			} `json:"IPAMConfig"`
 		} `json:"Networks"`
 	} `json:"NetworkSettings"`
 }

@@ -51,6 +51,8 @@ type ServiceCheck struct {
 	Job       bool      `json:"job,omitempty"`
 	Database  bool      `json:"datenbank,omitempty"`
 	Git       *GitState `json:"git,omitempty"`
+	// GitErr: HostDeck kommt per Git nicht an den Quelltext.
+	GitErr string `json:"git_fehler,omitempty"`
 }
 
 // ProjectCheck ist das Ergebnis für ein Projekt.
@@ -70,6 +72,7 @@ type OwnCheck struct {
 	State   string    `json:"stand"`
 	Detail  string    `json:"detail,omitempty"`
 	Git     *GitState `json:"git,omitempty"`
+	GitErr  string    `json:"git_fehler,omitempty"` // wie bei ServiceCheck
 }
 
 // Newer zählt die Dienste mit Neuem.
@@ -205,6 +208,9 @@ func (u *Updater) checkOwn(ctx context.Context, p *Project) *OwnCheck {
 	oc := &OwnCheck{Command: d.Aktualisieren.Befehl}
 	g, err := u.gitState(ctx, p.Dir, true)
 	oc.Git = g
+	if err != nil && !errors.Is(err, errNoGit) {
+		oc.GitErr = short(err)
+	}
 	switch {
 	case errors.Is(err, errNoGit):
 		oc.State, oc.Detail = Unknown, "Projektordner ohne Git; was neu ist, weiß nur der Befehl"
@@ -282,6 +288,9 @@ func (u *Updater) checkBuild(ctx context.Context, sc *ServiceCheck, s Service, c
 	if errors.Is(err, errNoGit) {
 		sc.State, sc.Detail = Unknown, "baut aus "+s.Build.Context+" ohne Git; neu bauen holt frische Basis-Images"
 		return
+	}
+	if err != nil {
+		sc.GitErr = short(err)
 	}
 	if g == nil {
 		sc.State, sc.Detail = Unknown, short(err)

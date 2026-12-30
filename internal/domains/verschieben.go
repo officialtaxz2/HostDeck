@@ -169,6 +169,9 @@ func (s *Service) DropSite(ctx context.Context, name string) error {
 	return nil
 }
 
+// forwardNote steht in jeder Datei von ForwardSite.
+const forwardNote = "umgezogen; HostDeck leitet zu "
+
 // ForwardSite ist die Datei, mit der Caddy die Domains zum neuen Server
 // weiterleitet, bis der DNS-Eintrag umgestellt ist. Caddy spricht dort
 // HTTPS mit dem Namen der Domain; der neue Server hat ihr Zertifikat.
@@ -178,7 +181,7 @@ func ForwardSite(hosts []string, ip string) []byte {
 		addr = "[" + ip + "]"
 	}
 	var b strings.Builder
-	b.WriteString("# " + strings.Join(hosts, ", ") + ": umgezogen; HostDeck leitet zu " + ip + " weiter, bis der DNS-Eintrag umgestellt ist.\n")
+	b.WriteString("# " + strings.Join(hosts, ", ") + ": " + forwardNote + ip + " weiter, bis der DNS-Eintrag umgestellt ist.\n")
 	b.WriteString(strings.Join(hosts, ", ") + " {\n")
 	b.WriteString("\treverse_proxy https://" + addr + " {\n")
 	b.WriteString("\t\theader_up Host {host}\n")

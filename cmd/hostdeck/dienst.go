@@ -28,6 +28,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/caddy"
 	"github.com/officialtaxz2/hostdeck/internal/dienst"
 	"github.com/officialtaxz2/hostdeck/internal/discover"
+	"github.com/officialtaxz2/hostdeck/internal/dnscheck"
 	"github.com/officialtaxz2/hostdeck/internal/dockerapi"
 	"github.com/officialtaxz2/hostdeck/internal/domains"
 	"github.com/officialtaxz2/hostdeck/internal/hinweise"
@@ -40,6 +41,7 @@ import (
 	"github.com/officialtaxz2/hostdeck/internal/neueversion"
 	"github.com/officialtaxz2/hostdeck/internal/ort"
 	"github.com/officialtaxz2/hostdeck/internal/protokoll"
+	"github.com/officialtaxz2/hostdeck/internal/pruefung"
 	"github.com/officialtaxz2/hostdeck/internal/sicherheit"
 	"github.com/officialtaxz2/hostdeck/internal/sitzung"
 	"github.com/officialtaxz2/hostdeck/internal/spiele"
@@ -296,13 +298,18 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	d.Notify = notify
 	rules := monitorRules(d, cont, dms, notify, *result, *data)
-	dms.Changed = rules.RecheckSites
 	d.Events = rules.Journal
 	if err := rules.Journal.Started(version); err != nil {
 		fmt.Fprintf(log, "Ereignisse: %v\n", err)
 	}
 	d.Limits = rules
 	d.Alerts = rules
+	check := checkService(d, ops, dms, cont, *result, *data, log)
+	dms.Changed = func() {
+		rules.RecheckSites()
+		check.Kick()
+	}
+	d.Check = check
 	hints := hintsFor(d, perf)
 	hints.Alerts = alertHints(rules)
 	hints.Limits = rules.CurrentLimits
@@ -320,7 +327,7 @@ func dienstCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		if (d.Copy == nil || d.Copy() == nil) && (d.Replaced == nil || d.Replaced() == nil) {
 			out = append(out, hinweise.Inventory(loadInventory(*result))...)
 		}
-		return out
+		return append(out, check.Hints()...)
 	}
 	perf.Limits = rules.CurrentLimits
 	d.Hints = hints
@@ -842,6 +849,38 @@ func hintsFor(d *dienst.Dienst, perf *leistung.Service) *hinweise.Service {
 		h.Security = sec.Overview
 	}
 	return h
+}
+
+// checkService sucht nach Problemen, die schon länger da sind (Seite
+// Prüfung).
+func checkService(d *dienst.Dienst, ops *dockerapi.Ops, dms *domains.Service, cont *betrieb.Service, result, data string, log io.Writer) *pruefung.Service {
+	s := &pruefung.Service{
+		File: filepath.Join(data, ort.CheckFile), Version: version,
+		Caddy: dms.Find, Sites: dms.Listed, Probe: caddy.LocalProber(443, nil),
+		Lookup: (&dnscheck.Resolver{Timeout: 5 * time.Second}).Lookup, Local: localIPs,
+		Docker: ops, States: cont.States,
+		Inventory: func() *inventory.Inventory { return loadInventory(result) },
+		Run:       runCombined,
+		Away: func() bool {
+			return (d.Copy != nil && d.Copy() != nil) || (d.Replaced != nil && d.Replaced() != nil)
+		},
+		Busy: func() string {
+			if i, err := lauf.CurrentIn(d.RunDir); err == nil && i != nil {
+				return i.What
+			}
+			return ""
+		},
+		Changed: func() {
+			if f, ok := d.Hints.(interface{ Forget() }); ok {
+				f.Forget()
+			}
+		},
+		Log: func(format string, args ...any) { fmt.Fprintf(log, format+"\n", args...) },
+	}
+	if u, ok := d.Updates.(*aktualisieren.Updater); ok {
+		s.Projects = u
+	}
+	return s
 }
 
 // runCombined startet ein Programm und liefert Ausgabe und Fehlerausgabe.

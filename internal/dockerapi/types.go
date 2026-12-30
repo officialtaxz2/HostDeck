@@ -101,6 +101,8 @@ type HostConfig struct {
 		Name string `json:"Name"`
 	} `json:"RestartPolicy"`
 	Privileged bool `json:"Privileged"`
+	// AutoRemove: mit --rm gestartet; Docker löscht ihn, wenn er endet.
+	AutoRemove bool `json:"AutoRemove"`
 	// Memory ist die Speichergrenze in Byte; 0: keine.
 	Memory    int64     `json:"Memory"`
 	LogConfig LogConfig `json:"LogConfig"`

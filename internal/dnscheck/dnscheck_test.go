@@ -116,6 +116,8 @@ func TestLookupBeimZustaendigenNameserver(t *testing.T) {
 		"shop.beispiel.example": {{typ: TypeA, ttl: 3600, data: []byte{203, 0, 113, 7}}, {typ: TypeAAAA, ttl: 300, data: net.ParseIP("2001:db8::7")}},
 		"www.beispiel.example":  {{typ: TypeCNAME, ttl: 300, cname: "lb.anderer.example"}},
 		"lb.anderer.example":    {{typ: TypeA, ttl: 60, data: []byte{198, 51, 100, 1}}},
+		"leer.beispiel.example": {},
+		"tot.beispiel.example":  {{typ: TypeCNAME, ttl: 300, cname: "weg.anderer.example"}},
 	}, false)
 	r := testResolver(port)
 	a := r.Lookup(context.Background(), "Shop.Beispiel.Example.")
@@ -135,11 +137,32 @@ func TestLookupBeimZustaendigenNameserver(t *testing.T) {
 	if x.Server != "127.0.0.1" || len(x.Records) != 0 || x.Err == "" {
 		t.Errorf("NXDOMAIN: %+v", x)
 	}
+	if a.Missing || w.Missing || !x.Missing {
+		t.Errorf("Missing: %v %v %v", a.Missing, w.Missing, x.Missing)
+	}
+	// Der Name ist da, hat aber keine Adresse (nur etwa MX).
+	if m := r.Lookup(context.Background(), "leer.beispiel.example"); !m.Missing || m.Err != "" {
+		t.Errorf("ohne Adresse: %+v", m)
+	}
+	// Der Verweis zeigt auf einen Namen, den es nicht gibt.
+	if m := r.Lookup(context.Background(), "tot.beispiel.example"); !m.Missing || m.CNAME != "weg.anderer.example" {
+		t.Errorf("toter Verweis: %+v", m)
+	}
 	// Ohne erreichbaren Nameserver: normaler Weg.
 	r.Port = 1
 	y := r.Lookup(context.Background(), "shop.beispiel.example")
 	if y.Server != "" || len(y.Records) != 1 || y.Records[0].IP.String() != "192.0.2.99" {
 		t.Errorf("Rückfall: %+v", y)
+	}
+	// Auch dort gilt: „gibt es nicht“ ist etwas anderes als „ging nicht“.
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{{&net.DNSError{Err: "no such host", IsNotFound: true}, true}, {&net.DNSError{Err: "i/o timeout", IsTimeout: true}, false}} {
+		r.Addr = func(context.Context, string) ([]net.IP, error) { return nil, c.err }
+		if z := r.Lookup(context.Background(), "shop.beispiel.example"); z.Missing != c.want {
+			t.Errorf("%v: %+v", c.err, z)
+		}
 	}
 }
 

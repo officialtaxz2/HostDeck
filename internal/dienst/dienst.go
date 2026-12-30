@@ -109,6 +109,9 @@ type Dienst struct {
 	// Performance misst und schlägt Log-Grenze und Swap vor. nil: geht
 	// hier nicht.
 	Performance Performance
+	// Check sucht nach Problemen, die schon länger da sind, und behebt sie
+	// auf Wunsch. nil: geht hier nicht.
+	Check Check
 	// Benchmarks führt Leistungstests aus (benchmark.sh). nil:
 	// geht hier nicht.
 	Benchmarks Benchmarks
@@ -485,6 +488,13 @@ func (d *Dienst) Handler() http.Handler {
 		mux.HandleFunc("POST /api/leistung/vorschau", d.session(false, d.handlePerfPlan))
 		mux.HandleFunc("POST /api/leistung/aendern", d.session(true, d.handlePerfChange))
 	}
+	if d.Check != nil {
+		mux.HandleFunc("GET /api/pruefung", d.session(false, d.handleCheck))
+		mux.HandleFunc("POST /api/pruefung/starten", d.session(false, d.handleCheckStart))
+		mux.HandleFunc("POST /api/pruefung/vorschau", d.session(false, d.handleCheckPlan))
+		mux.HandleFunc("POST /api/pruefung/beheben", d.session(true, d.handleCheckFix))
+		mux.HandleFunc("POST /api/pruefung/so-lassen", d.session(false, d.handleCheckKeep))
+	}
 	if d.Benchmarks != nil {
 		mux.HandleFunc("GET /api/leistungstest", d.session(false, d.handleBench))
 		mux.HandleFunc("GET /api/leistungstest/bericht", d.session(false, d.handleBenchReport))
@@ -631,6 +641,10 @@ func (d *Dienst) Serve(ctx context.Context, ln net.Listener) error {
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.nightly(ctx) }()
 	}
+	if d.Check != nil {
+		d.wg.Add(1)
+		go func() { defer d.wg.Done(); d.Check.Loop(ctx) }()
+	}
 	if d.Monitor != nil {
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.Monitor.Run(ctx) }()
@@ -717,6 +731,10 @@ func (d *Dienst) StartDiscover(why string) error {
 			// alten Stand zeigen.
 			if f, ok := d.Hints.(interface{ Forget() }); ok {
 				f.Forget()
+			}
+			// Nach jeder Bestandsaufnahme, also auch jede Nacht.
+			if d.Check != nil {
+				d.Check.Kick()
 			}
 		}
 	}()

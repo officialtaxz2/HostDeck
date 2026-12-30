@@ -37,6 +37,9 @@ type Answer struct {
 	CNAME   string // die Domain ist ein Verweis auf diesen Namen
 	Records []Record
 	Err     string
+	// Missing: Das DNS hat geantwortet, dass es keinen Eintrag gibt (nicht
+	// nur: die Frage ging nicht).
+	Missing bool
 }
 
 // Resolver fragt Nameserver. Leere Felder nehmen das System.
@@ -116,16 +119,17 @@ func (r *Resolver) lookup(ctx context.Context, host string, depth int) Answer {
 			var re rcodeError
 			if errors.As(err, &re) {
 				// Der Nameserver hat geantwortet: Das ist der Stand.
-				return Answer{Host: host, Server: s, Err: re.Error()}
+				return Answer{Host: host, Server: s, Err: re.Error(), Missing: true}
 			}
 			if err != nil {
 				last = fmt.Errorf("%s: %v", s, err)
 				continue
 			}
 			got.Server = s
+			got.Missing = len(got.Records) == 0
 			if got.CNAME != "" && len(got.Records) == 0 && depth < 4 {
 				target := r.lookup(ctx, got.CNAME, depth+1)
-				got.Records, got.Err = target.Records, target.Err
+				got.Records, got.Err, got.Missing = target.Records, target.Err, target.Missing
 			}
 			return got
 		}
@@ -134,6 +138,8 @@ func (r *Resolver) lookup(ctx context.Context, host string, depth int) Answer {
 	// Nameserver nicht direkt erreichbar: normaler DNS-Weg.
 	ips, aerr := r.addr(ctx, host)
 	if aerr != nil {
+		var de *net.DNSError
+		a.Missing = errors.As(aerr, &de) && de.IsNotFound
 		if err != nil {
 			a.Err = err.Error()
 		} else {

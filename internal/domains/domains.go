@@ -6,6 +6,7 @@
 package domains
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -68,6 +69,10 @@ type Site struct {
 	// Main sind die Ziele der reverse_proxy ohne Pfad-Matcher: das
 	// eigentliche Ziel, wenn ein Block mehrere hat (etwa /api/* woanders).
 	Main []string `json:"-"`
+	// Elsewhere: Der DNS-Eintrag muss nicht hierher zeigen: HostDeck leitet
+	// die Domain nach einem Umzug nur noch weiter, oder die Seite ist nur
+	// intern gedacht (tls internal, bind). Die Prüfung fragt dann kein DNS.
+	Elsewhere bool `json:"-"`
 
 	text string
 }
@@ -152,6 +157,7 @@ type layout struct {
 	other  string // Grund, warum das Caddyfile nicht umzuordnen ist
 	http3  bool
 	h3edit bool // HTTP/3 lässt sich im globalen Block abschalten
+	env    bool // eine Datei nutzt {$NAME}; den Wert kennt nur der Caddy-Dienst
 }
 
 func (s *Service) read(ctx context.Context) (*layout, error) {
@@ -167,7 +173,7 @@ func (s *Service) read(ctx context.Context) (*layout, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Config, err)
 	}
-	l := &layout{c: c, dir: filepath.Dir(c.Config), main: main, segs: segs, http3: true}
+	l := &layout{c: c, dir: filepath.Dir(c.Config), main: main, segs: segs, http3: true, env: usesEnv(main)}
 	state := s.loadState()
 	seen := map[string]bool{c.Config: true}
 	for _, sg := range segs {
@@ -209,6 +215,20 @@ func (s *Service) read(ctx context.Context) (*layout, error) {
 	return l, nil
 }
 
+// usesEnv: Das Caddyfile setzt {$NAME} beim Lesen durch eine Variable der
+// Umgebung ein. HostDeck kennt die Umgebung des Caddy-Dienstes nicht.
+func usesEnv(b []byte) bool { return bytes.Contains(b, []byte("{$")) }
+
+// Listed nennt alle Seiten, ohne sie abzufragen. env sagt, ob eine der
+// Dateien Variablen der Umgebung einsetzt.
+func (s *Service) Listed(ctx context.Context) (sites []Site, env bool, err error) {
+	l, err := s.read(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return l.sites, l.env, nil
+}
+
 func hasGlobal(segs []caddy.Segment) bool {
 	return len(segs) > 0 && segs[0].Kind == caddy.SegGlobal
 }
@@ -240,6 +260,7 @@ func (s *Service) readImported(l *layout, f string, depth int, seen map[string]b
 	if err != nil {
 		return
 	}
+	l.env = l.env || usesEnv(b)
 	segs, err := caddy.Segments(b)
 	if err != nil {
 		return
@@ -272,6 +293,9 @@ func (s *Service) site(sg caddy.Segment, file, kind string, state map[string]str
 	}
 	proxies := 0
 	for _, d := range caddy.Directives(sg.Text) {
+		if d.Depth == 1 && (d.Words[0] == "bind" || (d.Words[0] == "tls" && len(d.Words) == 2 && d.Words[1] == "internal")) {
+			st.Elsewhere = true
+		}
 		if d.Words[0] != "reverse_proxy" {
 			continue
 		}
@@ -291,6 +315,7 @@ func (s *Service) site(sg caddy.Segment, file, kind string, state map[string]str
 	if kind == KindOwn || kind == KindOff {
 		if b, err := os.ReadFile(file); err == nil {
 			st.Hand = state[file] != sum(b) && state[offTwin(file)] != sum(b)
+			st.Elsewhere = st.Elsewhere || bytes.Contains(b, []byte(forwardNote))
 		}
 	}
 	if kind == KindImported && s.ProjectOf != nil {
