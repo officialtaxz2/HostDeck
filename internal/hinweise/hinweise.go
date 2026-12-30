@@ -467,16 +467,22 @@ func TopicOf(key, link string) string {
 	return page
 }
 
+// elsewhere: Warnungen der Bestandsaufnahme, die ein anderer Hinweis bei
+// ihrem Thema meldet: der Zustand der Domains und die Prüfung.
+var elsewhere = map[string]bool{
+	"caddy-tote-route": true, "caddy-import-fehlt": true, "projektordner-fehlt": true, "db-ohne-volume": true,
+}
+
 // Inventory ist der Hinweis auf die Warnungen der letzten Bestandsaufnahme
-// (Thema Backup, in jedem Modus); ohne Warnungen keiner. Tote Routen
-// fehlen, die meldet der Zustand der Domains.
+// (Thema Backup, in jedem Modus); ohne Warnungen keiner. Was in elsewhere
+// steht, fehlt hier, damit es nur einmal zählt.
 func Inventory(inv *inventory.Inventory) []Hint {
 	if inv == nil {
 		return nil
 	}
 	var msgs []string
 	for _, f := range inv.Findings {
-		if f.Level == inventory.LevelWarn && f.Code != "caddy-tote-route" {
+		if f.Level == inventory.LevelWarn && !elsewhere[f.Code] {
 			msgs = append(msgs, f.Message)
 		}
 	}

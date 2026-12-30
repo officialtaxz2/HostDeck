@@ -40,6 +40,7 @@ const (
 	Speicher     = "speicher"     // Ordner und Dateien unter Speicherplatz löschen
 	Sicherheit   = "sicherheit"   // Ports schließen und öffnen
 	Leistung     = "leistung"     // Log-Grenze, Swap-Puffer
+	Pruefung     = "pruefung"     // Befunde der Prüfung beheben, zurücknehmen, bewusst so lassen
 	Ueberwachung = "ueberwachung" // Warnungen und Entwarnungen
 	Verbund      = "verbund"      // Server koppeln, entkoppeln, nicht erreichbar, Aufträge an Nebenserver
 	Geheimnis    = "geheimnis"    // Backup-Passwort angezeigt oder angelegt

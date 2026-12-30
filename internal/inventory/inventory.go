@@ -284,6 +284,7 @@ type Task struct {
 	When        string `json:"when,omitempty"`     // lesbar, etwa „täglich 03:30“; leer, wenn HostDeck es nicht übersetzen kann
 	Timer       string `json:"timer,omitempty"`    // Timer, der diesen Dienst startet
 	Command     string `json:"command,omitempty"`  // gekürzt, mutmaßliche Geheimnisse durch … ersetzt
+	Dir         string `json:"dir,omitempty"`      // Ordner, in dem ein Dienst läuft (WorkingDirectory)
 	Description string `json:"description,omitempty"`
 	Enabled     bool   `json:"enabled"`
 }

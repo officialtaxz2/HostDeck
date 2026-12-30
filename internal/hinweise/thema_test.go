@@ -40,9 +40,13 @@ func TestInventoryHint(t *testing.T) {
 	inv := &inventory.Inventory{Findings: []inventory.Finding{
 		{Level: "info", Code: "x", Message: "Nur ein Hinweis."},
 		{Level: inventory.LevelWarn, Code: "caddy-tote-route", Message: "Tote Route: a.example zeigt auf Port 1, dort lauscht nichts."},
+		// Meldet die Prüfung unter dem Projekt oder der Domain.
+		{Level: inventory.LevelWarn, Code: "caddy-import-fehlt", Message: "Import fehlt."},
+		{Level: inventory.LevelWarn, Code: "projektordner-fehlt", Message: "Projektordner fehlt."},
+		{Level: inventory.LevelWarn, Code: "db-ohne-volume", Message: "Datenbank ohne Volume."},
 	}}
 	if h := Inventory(inv); h != nil {
-		t.Fatalf("nur Hinweis und tote Route: %+v", h)
+		t.Fatalf("nur Hinweis und was woanders zählt: %+v", h)
 	}
 	inv.Findings = append(inv.Findings, inventory.Finding{Level: inventory.LevelWarn, Code: "git-aenderungen", Message: "neko hat 3 nicht committete Änderung(en) in /opt/docker/neko. Sie werden mitgesichert; besser vorher committen und pushen."})
 	h := Inventory(inv)

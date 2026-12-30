@@ -175,6 +175,7 @@ func (d *Dienst) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, updateStatus(err), apiError{Error: err.Error()})
 		return
 	}
+	d.kickCheck()
 	writeJSON(w, http.StatusOK, rep)
 }
 
@@ -348,6 +349,7 @@ func (d *Dienst) startUpdate(w http.ResponseWriter, r *http.Request, req updateR
 				d.logf("Aktualisieren: Nachsehen danach: %v", cerr)
 			}
 			ccancel()
+			d.kickCheck()
 		}
 		now := d.now()
 		d.mu.Lock()

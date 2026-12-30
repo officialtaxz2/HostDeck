@@ -23,6 +23,8 @@ window.hostdeckLeitstand = function (core) {
     umzug: ['M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2', 'M15 18H9', 'M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14', 'M19 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z', 'M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z'],
     platz: ['M22 12H2', 'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01'],
     sicherheit: [SHIELD, 'M12 8v4', 'M12 16h.01'],
+    minus: ['M5 12h14'],
+    pruefung: ['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8'],
     leistung: ['m12 14 4-4', 'M3.34 19a10 10 0 1 1 17.32 0'],
     bell: ['M10.268 21a2 2 0 0 0 3.464 0', 'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'],
     phone: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M12 18h.01'],
@@ -119,11 +121,11 @@ window.hostdeckLeitstand = function (core) {
   };
   const PAGES = {
     lage: 'Übersicht', projekte: 'Projekte', domains: 'Domains', ueberwachung: 'Überwachung', backup: 'Backup', umzug: 'Umzug', platz: 'Speicherplatz',
-    sicherheit: 'Sicherheit', leistung: 'Leistung', leistungstest: 'Leistungstest', tuning: 'Tuning', protokoll: 'Protokoll', updates: 'Updates', zugang: 'Zugang von außen', server: 'Server',
+    sicherheit: 'Sicherheit', pruefung: 'Prüfung', leistung: 'Leistung', leistungstest: 'Leistungstest', tuning: 'Tuning', protokoll: 'Protokoll', updates: 'Updates', zugang: 'Zugang von außen', server: 'Server',
     einstellungen: 'Einstellungen',
   };
   // Nur als Dienst: Protokoll, Updates und Zugang von außen.
-  const SVC_PAGES = ['ueberwachung', 'sicherheit', 'leistung', 'leistungstest', 'tuning', 'protokoll', 'updates', 'zugang', 'server'];
+  const SVC_PAGES = ['ueberwachung', 'sicherheit', 'pruefung', 'leistung', 'leistungstest', 'tuning', 'protokoll', 'updates', 'zugang', 'server'];
   const ui = { pf: 'alle', pq: '', palette: null, ps: 'st', pdir: 1, pexp: new Set(), psel: new Set(), pmenu: '', want: null };
 
   // ---------- Kleine Bausteine ----------
@@ -378,6 +380,9 @@ window.hostdeckLeitstand = function (core) {
       ['Verwaltung', [
         ['backup', 'Backup', 'backup', att('backup') || backupBadge() || (m.dirty ? cnt('geändert', 'acc') : null)],
         sv ? ['sicherheit', 'Sicherheit', 'sicherheit', att('sicherheit') || scBadge()] : null,
+        // Ohne eigenes Abzeichen: Was die Prüfung findet, zählt bei seinem
+        // Thema (Projekte, Domains, Sicherheit).
+        sv ? ['pruefung', 'Prüfung', 'pruefung', null] : null,
         ['platz', 'Speicherplatz', 'platz', att('platz')],
         // Im Alltag plant man hier den nächsten Umzug.
         // Steht ein Umzug an, trägt der Eintrag den Schritt, der dran ist.
@@ -448,7 +453,7 @@ window.hostdeckLeitstand = function (core) {
   // Oben: was gerade läuft, als Hinweis mit Weg zur passenden Seite. Endet
   // ein Lauf, meldet ein Hinweis unten das Ergebnis aus dem Protokoll.
   const RUN_PAGE = [[/^Leistungstest/, 'leistungstest'], [/^Tuning|^Neustart des Servers/, 'tuning'], [/^Backup|^Probelauf$/, 'backup'], [/Umzug|Probe-Kopie|Rückweg|Generalprobe/, 'umzug'], [/Update/, 'updates'], [/Aufräumen|Papierkorb/, 'platz'],
-    [/Caddy|Domain/, 'domains'], [/^Docker/, 'projekte'], [/Firewall|Port|Sicherheit/, 'sicherheit'], [/Bestandsaufnahme/, 'lage']];
+    [/Caddy|Domain/, 'domains'], [/^Docker/, 'projekte'], [/Firewall|Port|Sicherheit/, 'sicherheit'], [/Prüfung/, 'pruefung'], [/Bestandsaufnahme/, 'lage']];
   function runPage(was) { const x = RUN_PAGE.find(([re]) => re.test(was)); return x ? x[1] : 'protokoll'; }
   function renderRun() {
     const top = document.querySelector('.ls-top');
@@ -5702,7 +5707,7 @@ window.hostdeckLeitstand = function (core) {
       el('button', { type: 'button', class: 'ls-ibtn op-x', 'aria-label': 'Meldung schließen', onclick: () => { s.result = null; core.rerender(); } }, ic('x', 16)));
   }
   function liveWait(s, page, title) {
-    if (!s.loading && !s.at) setTimeout(page === 'sicherheit' ? loadSc : page === 'puls' ? loadMon : loadPf, 0);
+    if (!s.loading && !s.at) setTimeout(page === 'sicherheit' ? loadSc : page === 'pruefung' ? loadPr : page === 'puls' ? loadMon : loadPf, 0);
     return [head({ i: page, k: title, h: s.error ? ['Der Stand ist ', em('err', 'nicht erreichbar'), '.'] : 'HostDeck misst …', p: s.error || 'Das dauert ein paar Sekunden.' }),
       sec(null, el('div', { class: 'ls-stack' }, el('span', { class: 'skel skel-h' }), el('span', { class: 'skel skel-t skel-w' }), el('span', { class: 'skel skel-t' })))];
   }
@@ -5909,6 +5914,141 @@ window.hostdeckLeitstand = function (core) {
       sec('Voller Zugriff auf Docker', scDocker(r), { cls: 'c12' }),
       sec('Firewall', scFirewall(r), { cls: 'c6' }),
       sec('SSH', scSSH(r), { cls: 'c6' }))];
+  }
+
+  // ---------- Prüfung ----------
+  // Was HostDeck an bestehenden Projekten, Domains und am Server selbst
+  // findet: je Befund, woran es liegt, und ein Knopf oder die Handgriffe.
+  const pr = { rep: null, at: 0, loading: false, error: '', result: null, busy: '', timer: 0, open: new Set() };
+  async function loadPr() {
+    const ran = !!(pr.rep && pr.rep.laeuft);
+    await loadLive(pr, '/api/pruefung', 'pruefung');
+    clearTimeout(pr.timer);
+    if (!pr.rep) return;
+    if (pr.rep.laeuft) { if (ui.page === 'pruefung') pr.timer = setTimeout(loadPr, 1500); return; }
+    if (!ran) return;
+    // Fertig: Die Hinweise und Abzeichen neu holen.
+    hn.at = 0;
+    loadHints();
+    const n = prNew(pr.rep).length;
+    core.announce(pr.rep.fehler || (n ? 'Prüfung fertig: ' + plural(n, 'Problem', 'Probleme') + ' gefunden.' : 'Prüfung fertig: nichts gefunden.'));
+  }
+  const prNew = r => r.befunde.filter(f => !f.so_gelassen);
+  async function prStart() {
+    if (pr.busy) return;
+    pr.busy = 'pruefen'; pr.result = null;
+    core.rerender();
+    const r = await core.call('/api/pruefung/starten', {});
+    pr.busy = '';
+    if (!r.ok) { pr.result = { ok: false, text: errText(r, 'Prüfen') }; core.rerender(); return; }
+    if (pr.rep) pr.rep.laeuft = true;
+    core.rerender();
+    pr.timer = setTimeout(loadPr, 700);
+  }
+  // key: Schlüssel eines Befunds oder „zurueck:…“ aus „Zuletzt behoben“.
+  async function prFix(key) {
+    if (pr.busy) return;
+    pr.busy = key; pr.result = null;
+    core.rerender();
+    const r = await core.call('/api/pruefung/vorschau', { schluessel: key });
+    pr.busy = '';
+    if (!r.ok) { pr.result = { ok: false, text: errText(r, 'Die Vorschau') }; pr.at = 0; loadPr(); return; }
+    const p = r.data, back = key.startsWith('zurueck:');
+    const ok = await livePreview({
+      title: p.titel + '?', problem: p.problem, steps: p.schritte, effect: p.auswirkung, back: p.rueckweg, notes: p.hinweise, ok: p.ok, icon: back ? 'undo' : 'check',
+      body: (p.betroffen || []).length ? el('section', { class: 'op-part' }, el('h3', {}, 'Betrifft'),
+        el('ul', { class: 'op-list pr-what' }, p.betroffen.map(x => el('li', { class: 'mono' }, x)))) : null,
+    });
+    if (!ok) { pr.at = 0; loadPr(); return; }
+    pr.busy = key;
+    core.rerender();
+    const a = await core.call('/api/pruefung/beheben', { schluessel: key, stand: p.stand });
+    pr.busy = '';
+    if (a.ok) {
+      pr.result = { ok: true, text: a.data.ergebnis };
+      core.announce(a.data.ergebnis);
+    } else if (!(a.data && a.data.abgebrochen)) pr.result = { ok: false, text: errText(a, back ? 'Zurücknehmen' : 'Beheben') };
+    pr.at = 0; hn.at = 0;
+    await Promise.all([loadPr(), loadHints()]);
+  }
+  async function prKeep(f, on) {
+    if (pr.busy) return;
+    pr.busy = f.schluessel;
+    core.rerender();
+    const r = await core.call('/api/pruefung/so-lassen', { schluessel: f.schluessel, zuruecknehmen: !on });
+    pr.busy = '';
+    pr.result = r.ok ? null : { ok: false, text: errText(r, on ? 'So lassen' : 'Wieder melden') };
+    if (r.ok) core.announce(r.data.ergebnis);
+    pr.at = 0; hn.at = 0;
+    await Promise.all([loadPr(), loadHints()]);
+    focusFid((on ? 'pr-unkeep-' : 'pr-keep-') + f.schluessel);
+  }
+  function prSteps(f) {
+    if (!(f.handgriffe || []).length) return null;
+    const box = el('details', { class: 'pr-how', open: pr.open.has(f.schluessel) },
+      el('summary', { 'data-fid': 'pr-how-' + f.schluessel }, ic('right', 15), 'So behebst du es'),
+      el('ol', { class: 'op-list' }, f.handgriffe.map(h => el('li', {}, h.text,
+        h.befehl ? el('div', { class: 'pr-cmd' }, el('pre', { class: 'pf-pre' }, h.befehl), copyBtn(h.befehl, 'Befehl')) : null))));
+    box.addEventListener('toggle', () => { if (box.open) pr.open.add(f.schluessel); else pr.open.delete(f.schluessel); });
+    return box;
+  }
+  function prItem(f) {
+    const kept = !!f.so_gelassen, busy = !!pr.busy || pr.rep.laeuft;
+    return el('li', { class: 'pr-it' },
+      el('span', { class: 'pr-ic ' + (kept ? 'off' : f.stufe) }, ic(kept ? 'eyeoff' : 'warn', 18), el('span', { class: 'sr' }, kept ? 'Bewusst so gelassen: ' : f.stufe === 'err' ? 'Dringend: ' : 'Warnung: ')),
+      el('div', { class: 'cl-t' }, el('b', {}, f.titel), el('p', { class: 'ls-mut blk' }, f.text), prSteps(f),
+        el('span', { class: 'pr-since' }, kept ? 'so gelassen seit ' + when(f.so_gelassen) : 'zuerst gefunden ' + when(f.seit))),
+      el('div', { class: 'sc-acts' },
+        f.beheben && !kept ? el('button', { type: 'button', class: 'btn btn-sm btn-p', 'data-fid': 'pr-' + f.schluessel, disabled: busy, 'aria-label': f.beheben + ' ' + f.betrifft, onclick: () => prFix(f.schluessel) }, ic('check', 16), f.beheben) : null,
+        !f.beheben && !kept && inLink(f.link) ? link(f.link, f.knopf || 'Ansehen') : null,
+        kept ? el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'pr-unkeep-' + f.schluessel, disabled: busy, 'aria-label': 'Wieder melden: ' + f.titel, onclick: () => prKeep(f, false) }, ic('undo', 16), 'Wieder melden')
+          : el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'pr-keep-' + f.schluessel, disabled: busy, 'aria-label': 'Bewusst so lassen: ' + f.titel, onclick: () => prKeep(f, true) }, ic('eyeoff', 16), 'Bewusst so lassen')));
+  }
+  // Befunde nach Thema, in der Reihenfolge der Regeln.
+  function prFound(list) {
+    const by = new Map();
+    for (const f of list) { if (!by.has(f.thema)) by.set(f.thema, []); by.get(f.thema).push(f); }
+    return [...by].map(([t, fs]) => el('section', { class: 'pr-g', 'aria-label': PAGES[t] || t },
+      el('h3', { class: 'sc-g' }, PAGES[t] || t), el('ul', { class: 'pr-list' }, fs.map(prItem))));
+  }
+  function prChecks(r) {
+    return el('ul', { class: 'pr-checks' }, r.pruefungen.map(c => {
+      const left = r.befunde.filter(f => f.regel === c.regel);
+      const n = left.filter(f => !f.so_gelassen).length, kept = left.length - n;
+      const [icon, cls, text] = n ? ['warn', left.some(f => !f.so_gelassen && f.stufe === 'err') ? 'err' : 'warn', plural(n, 'Problem', 'Probleme')]
+        : c.uebersprungen ? ['minus', 'off', 'nicht geprüft'] : c.teilweise ? ['minus', 'off', 'nur zum Teil'] : ['done', 'ok', kept ? 'bewusst so gelassen' : 'in Ordnung'];
+      const why = c.uebersprungen || c.teilweise;
+      return el('li', {}, el('span', { class: 'pr-ic ' + cls }, ic(icon, 16)),
+        el('span', {}, c.titel, why ? el('small', {}, why) : null), el('span', { class: 'pr-st ' + cls }, text));
+    }));
+  }
+  function pagePruefung() {
+    if (!core.svc()) return [head({ i: 'pruefung', k: 'Prüfung', h: 'Gibt es nur im Dienst.', p: 'HostDeck prüft den Server, wenn es als Dienst auf ihm läuft (sudo ./hostdeck einrichten).' })];
+    if (!pr.loading && !pr.busy && (!pr.at || Date.now() - pr.at > 60000)) setTimeout(loadPr, 0);
+    const r = pr.rep;
+    // Ein Nebenserver mit einer älteren Version kennt die Prüfung nicht (404).
+    if (!r && pr.at && !pr.error) return [head({ i: 'pruefung', k: 'Prüfung', h: 'Geht hier noch nicht.' }),
+      sec(null, el('div', { class: 'ls-empty' }, ic('updates', 24), el('div', {}, el('b', {}, 'Auf diesem Server läuft noch eine ältere Version von HostDeck.'), el('p', {}, 'Sobald er dieselbe hat wie der Hauptserver, steht hier seine Prüfung.'), link('#/server', 'Zu den Servern'))))];
+    if (!r) return liveWait(pr, 'pruefung', 'Prüfung');
+    const list = prNew(r), kept = r.befunde.filter(f => f.so_gelassen);
+    const skipped = r.pruefungen.filter(c => c.uebersprungen || c.teilweise).length;
+    const keptT = kept.length ? (kept.length === 1 ? ' Eins lässt du bewusst so.' : ' ' + kept.length + ' lässt du bewusst so.') : '';
+    const h = r.laeuft ? 'HostDeck prüft gerade …'
+      : !r.stand_von ? 'Noch nicht geprüft.'
+        : list.length ? [em(list.some(f => f.stufe === 'err') ? 'err' : 'warn', plural(list.length, 'Problem', 'Probleme')), ' gefunden' + (list.some(f => f.beheben) ? ', ' + list.filter(f => f.beheben).length + ' davon behebt HostDeck auf Knopfdruck' : '') + '.' + keptT]
+          : [em('ok', 'Nichts gefunden'), '.' + keptT];
+    return [head({ i: 'pruefung', k: 'Prüfung' + (r.stand_von ? ' · Stand ' + when(r.stand_von) : ''), h,
+      p: 'HostDeck sucht nach Problemen, die schon länger da sind und erst später wehtun: bei Domains und Caddy, bei Projekten und am Server selbst. Es prüft jede Nacht, nach jeder Bestandsaufnahme und nach Änderungen an Domains. Prüfen ändert nichts. Vor jedem Beheben siehst du, was passiert, und bestätigst mit deinem Passwort.',
+      a: el('button', { type: 'button', class: 'btn btn-sm', 'data-fid': 'pr-run', disabled: !!pr.busy || r.laeuft, onclick: prStart }, r.laeuft || pr.busy === 'pruefen' ? el('span', { class: 'spin', 'aria-hidden': 'true' }) : ic('refresh', 16), r.laeuft ? 'Prüft …' : 'Jetzt prüfen') }),
+    liveResult(pr), pr.error ? el('p', { class: 'band b-err', role: 'status' }, pr.error) : null, r.fehler ? el('p', { class: 'band b-warn', role: 'status' }, r.fehler) : null,
+    el('div', { class: 'ls-grid eq' },
+      list.length ? sec('Gefunden', prFound(list), { cls: 'c12' })
+        : r.stand_von ? null : sec(null, el('div', { class: 'ls-empty' }, ic('pruefung', 24), el('div', {}, el('b', {}, 'HostDeck hat diesen Server noch nicht geprüft.'), el('p', {}, 'Es prüft kurz nach dem Start von selbst, oder du drückst „Jetzt prüfen“.'))), { cls: 'c12' }),
+      r.pruefungen.length ? sec('Was HostDeck prüft', prChecks(r), { cls: r.behoben.length ? 'c7' : 'c12', sub: skipped ? skipped + ' von ' + r.pruefungen.length + ' nicht oder nur zum Teil' : null }) : null,
+      r.behoben.length ? sec('Zuletzt behoben', el('ul', { class: 'pr-done' }, r.behoben.map(d => el('li', {},
+        el('span', { class: 'cl-t' }, el('b', {}, d.titel), el('span', { class: 'pr-since' }, when(d.zeit))),
+        el('button', { type: 'button', class: 'btn btn-sm btn-g', 'data-fid': 'pr-' + d.schluessel, disabled: !!pr.busy || r.laeuft, 'aria-label': 'Zurücknehmen: ' + d.titel, onclick: () => prFix(d.schluessel) }, ic('undo', 16), 'Zurücknehmen …')))), { cls: 'c5' }) : null,
+      kept.length ? sec('Bewusst so gelassen', el('ul', { class: 'pr-list' }, kept.map(prItem)), { cls: 'c12', sub: 'zählt nirgends mit' }) : null)];
   }
 
   // Leistung
@@ -8807,12 +8947,13 @@ window.hostdeckLeitstand = function (core) {
     passwort: ['Passwort', 't-open'], auswahl: ['Auswahl', 't-sug'], lauf: ['Lauf', 't-sug'], update: ['Update', 't-open'], dienst: ['Dienst', 't-mut'],
     zugang: ['Von außen', 't-open'], download: ['Download', 't-open'], container: ['Container', 't-sug'], projekt: ['Projekt', 't-sug'], domain: ['Domain', 't-sug'],
     aufraeumen: ['Aufräumen', 't-sug'], speicher: ['Speicherplatz', 't-sug'], sicherheit: ['Sicherheit', 't-open'], leistung: ['Leistung', 't-sug'],
+    pruefung: ['Prüfung', 't-sug'],
     ueberwachung: ['Überwachung', 't-open'], verbund: ['Server', 't-sug'], geheimnis: ['Backup-Passwort', 't-open'],
   };
   const KIND_GROUPS = [
     ['alle', 'Alle', null],
     ['zugang', 'Zugang', ['anmeldung', 'fehlversuch', 'gesperrt', 'abmeldung', 'link', 'bestaetigung', 'passwort', 'geheimnis']],
-    ['aenderungen', 'Änderungen', ['auswahl', 'lauf', 'download', 'container', 'projekt', 'domain', 'aufraeumen', 'speicher', 'sicherheit', 'leistung', 'verbund']],
+    ['aenderungen', 'Änderungen', ['auswahl', 'lauf', 'download', 'container', 'projekt', 'domain', 'aufraeumen', 'speicher', 'sicherheit', 'leistung', 'pruefung', 'verbund']],
     ['system', 'System', ['update', 'dienst', 'zugang']],
     ['warnungen', 'Warnungen', ['ueberwachung']],
   ];
@@ -11160,6 +11301,7 @@ window.hostdeckLeitstand = function (core) {
     else if (page === 'umzug') nodes = core.target() ? pageHauptOnly('umzug', 'Umzug', 'Den Umzug mit dem Lotsen gibt es nur für den Hauptserver: Er zieht ihn um und nimmt die Kopplung mit. Einen Nebenserver räumst du, indem du seine Projekte verschiebst und ihn dann entkoppelst.') : pageUmzug(m);
     else if (page === 'platz') nodes = pagePlatz(m, r.key);
     else if (page === 'sicherheit') nodes = pageSicherheit();
+    else if (page === 'pruefung') nodes = pagePruefung();
     else if (page === 'leistung') nodes = pageLeistung();
     else if (page === 'leistungstest') nodes = pageLeistungstest();
     else if (page === 'tuning') nodes = pageTuning();

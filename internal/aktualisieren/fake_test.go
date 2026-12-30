@@ -29,6 +29,9 @@ type fakeServer struct {
 	// gitRefused: Der Git-Ordner ist nicht sicher (GitCheck lehnt ab).
 	gitRefused string
 	failPull   bool
+	dir        string // Projektordner; leer: shopDir
+	noCompose  bool   // das Compose-Plugin fehlt
+	configErr  string // „compose config“ scheitert mit dieser Meldung
 	// Eigener Befehl: was er tut, und die Läufe.
 	script func(f *fakeServer, spec CommandSpec, out io.Writer) (int, error)
 	specs  []CommandSpec
@@ -55,6 +58,8 @@ type fakeGit struct {
 	untracked map[string]bool // ls-files kennt die Datei nicht
 	modified  map[string]bool // status meldet die Datei
 	resetFail bool            // reset --keep scheitert
+	lsErr     string          // ls-remote scheitert mit dieser Meldung
+	stage     string          // ls-files --stage -z
 }
 
 const (
@@ -93,6 +98,10 @@ func newFakeServer() *fakeServer {
 func (f *fakeServer) List(context.Context) ([]dockerapi.OpsContainer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	dir := shopDir
+	if f.dir != "" {
+		dir = f.dir
+	}
 	var out []dockerapi.OpsContainer
 	for _, c := range f.ctrs {
 		st := "exited"
@@ -100,7 +109,7 @@ func (f *fakeServer) List(context.Context) ([]dockerapi.OpsContainer, error) {
 			st = "running"
 		}
 		out = append(out, dockerapi.OpsContainer{ID: c.id, Names: []string{"/" + c.name}, Image: c.ref, ImageID: c.image, State: st,
-			Labels: map[string]string{labelProject: c.project, labelService: c.service, labelWorkingDir: shopDir, labelFiles: shopDir + "/compose.yaml"}})
+			Labels: map[string]string{labelProject: c.project, labelService: c.service, labelWorkingDir: dir, labelFiles: dir + "/compose.yaml"}})
 	}
 	return out, nil
 }
@@ -205,7 +214,15 @@ func (f *fakeServer) compose(cmd string, rest []string, out io.Writer) ([]byte, 
 		return ""
 	}
 	switch cmd {
+	case "version":
+		if f.noCompose {
+			return nil, &RunError{Cmd: "docker compose", Msg: "docker: 'compose' is not a docker command.", Code: 1}
+		}
+		return []byte("Docker Compose version v2.40.0"), nil
 	case "config":
+		if f.configErr != "" {
+			return nil, &RunError{Cmd: "docker compose", Msg: f.configErr, Code: 15}
+		}
 		b, _ := json.Marshal(map[string]any{"services": map[string]any{
 			"app": map[string]any{"build": map[string]any{"context": shopDir + "/app"}, "environment": map[string]string{"SECRET": "geheim"}},
 			"db":  map[string]any{"image": "postgres:17"}, "redis": map[string]any{"image": "redis:7"}, "cleanup": map[string]any{"image": "alpine:latest"},
@@ -271,7 +288,12 @@ func (f *fakeServer) runGit(args []string) ([]byte, error) {
 		return []byte("origin\n"), nil
 	case "config --get branch.main.merge":
 		return []byte("refs/heads/main\n"), nil
+	case "ls-files --stage -z":
+		return []byte(g.stage), nil
 	case "ls-remote -- origin refs/heads/main":
+		if g.lsErr != "" {
+			return nil, &RunError{Cmd: "git ls-remote", Msg: g.lsErr, Code: 128}
+		}
 		return []byte(g.remoteHead + "\trefs/heads/main\n"), nil
 	case "pull --ff-only --no-rebase --quiet -- origin main":
 		if g.diverged {

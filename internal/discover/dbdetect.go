@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/officialtaxz2/hostdeck/internal/dockerapi"
 	"github.com/officialtaxz2/hostdeck/internal/hostfs"
 	"github.com/officialtaxz2/hostdeck/internal/inventory"
 )
@@ -86,21 +87,40 @@ func dataMount(c *inventory.Container) *inventory.Mount {
 	if c.DB == nil {
 		return nil
 	}
-	dir := dataDirs[c.DB.Engine]
-	var best *inventory.Mount
-	for i := range c.Mounts {
-		m := &c.Mounts[i]
-		if m.Type != "bind" && m.Type != "volume" {
+	i := dataMountAt(c.DB.Engine, len(c.Mounts), func(i int) (string, string) { return c.Mounts[i].Type, c.Mounts[i].Destination })
+	if i < 0 {
+		return nil
+	}
+	return &c.Mounts[i]
+}
+
+// dataMountAt ist die Stelle des Mounts mit dem Datenordner der Engine;
+// ohne einen solchen -1.
+func dataMountAt(engine string, n int, mount func(i int) (typ, dest string)) int {
+	dir := dataDirs[engine]
+	best, bestLen := -1, 0
+	for i := range n {
+		typ, dest := mount(i)
+		if typ != "bind" && typ != "volume" {
 			continue
 		}
-		d := hostfs.Clean(m.Destination)
-		if hostfs.Under(d, dir) || hostfs.StrictlyUnder(dir, d) {
-			if best == nil || len(d) > len(best.Destination) {
-				best = m
-			}
+		d := hostfs.Clean(dest)
+		if (hostfs.Under(d, dir) || hostfs.StrictlyUnder(dir, d)) && (best < 0 || len(d) > bestLen) {
+			best, bestLen = i, len(dest)
 		}
 	}
 	return best
+}
+
+// LiveDataMount sucht in einem Container, wie Docker ihn jetzt zeigt, den
+// Mount mit den Daten der Datenbank. anonymous: ein Volume ohne Namen.
+func LiveDataMount(engine string, c dockerapi.Container) (m dockerapi.MountPoint, anonymous, ok bool) {
+	i := dataMountAt(engine, len(c.Mounts), func(i int) (string, string) { return c.Mounts[i].Type, c.Mounts[i].Destination })
+	if i < 0 {
+		return m, false, false
+	}
+	m = c.Mounts[i]
+	return m, m.Type == "volume" && hex64.MatchString(m.Name), true
 }
 
 // attachDatabases hängt die Datenbank-Erkennung an den Eintrag, der ihre

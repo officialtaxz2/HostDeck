@@ -25,6 +25,8 @@ bestätigst ihn mit deinem Passwort. Es braucht keine fremden Dienste und kein K
   jeden davon dort bedienen wie den Hauptserver und Projekte mit Vorschau von einem auf den anderen
   verschieben, samt Domains, Zertifikaten und Rückweg; ein Spiele-Panel wie Calagopus zieht dabei
   mit Wings und allen Spielservern als Ganzes um.
+- **Prüfung:** findet Probleme, die schon länger da sind (Caddy, Domains, Projekte, Server), erklärt sie und
+  behebt die einfachen auf Knopfdruck, mit Vorschau und Rückweg.
 - **Pflege:** Speicherplatz aufräumen (mit Papierkorb), Leistung, Leistungstest, Server-Tuning,
   offene Ports schließen, Protokoll aller Anmeldungen und Änderungen.
 

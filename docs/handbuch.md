@@ -202,6 +202,47 @@ der Vorschau des Aktualisierens, im Protokoll und als Mitteilung (nach dem Zurü
 Dienst dort läuft). Einen dort am Server gesetzten Befehl ersetzt er nicht. Ein Ziel mit älterem HostDeck nimmt ihn nicht an; die Vorschau
 des Verschiebens sagt das.
 
+## Prüfung
+
+**Prüfung** sucht nach Problemen, die schon länger da sind und erst später wehtun. Die Überwachung meldet, was
+jetzt nicht geht; die Prüfung meldet, was beim nächsten Neustart, beim nächsten Aktualisieren oder beim nächsten
+Zertifikat schiefgeht. HostDeck prüft nach jeder Bestandsaufnahme (also jede Nacht), nach Änderungen an Domains,
+nach dem Aktualisieren von Projekten, kurz nach dem Einspielen einer neuen Version und mit **Jetzt prüfen**.
+Prüfen liest nur.
+
+| Was | Was HostDeck findet | Knopf |
+|---|---|---|
+| Caddy kann mit dem Caddyfile starten | Tippfehler, eine fehlende Datei oder eine, die Caddy nicht lesen darf: Nach einem Neustart startet es nicht mehr | |
+| Caddy läuft mit dem Caddyfile von der Platte | Die Datei wurde geändert, aber nie geladen | **Neu laden …** |
+| Domains zeigen auf diesen Server | Der DNS-Eintrag fehlt oder zeigt woanders hin | |
+| Domains führen zu festen Adressen | Caddy leitet zur internen Adresse eines Containers, die sich beim Neuanlegen ändert | |
+| Caddy und Docker starten mit dem Server | Der Dienst läuft, ist aber nicht eingeschaltet | **Einschalten …** |
+| Container starten nach einem Server-Neustart | Einem laufenden Container fehlt die Neustart-Regel | **Neustart-Regel setzen …** |
+| Compose-Dateien sind da und lesbar | Ordner oder Datei fehlt, oder Compose versteht sie nicht (das nur bei laufenden Projekten) | |
+| Datenbanken speichern an einem festen Ort | Daten liegen im Container oder in einem Volume ohne Namen | |
+| HostDeck kommt an den Quelltext | Git erreicht die Gegenstelle nicht oder darf nicht | |
+| Container dürfen die Projektdateien lesen | Dateien aus Git, die nur ihr Besitzer lesen darf (Fehler 403) | **Rechte richten …** |
+| Paketquellen gibt es noch | Eine Quelle von apt bietet nichts mehr an, `apt update` scheitert; oder die Ausgabe von Debian oder Ubuntu ist ausgelaufen | **Quelle abschalten …** (nie für die Quellen des Systems) |
+
+Unter jedem Befund steht, was er bedeutet, und bei denen ohne Knopf unter **So behebst du es** die Handgriffe
+mit Befehl zum Kopieren. Ein Knopf zeigt immer erst eine Vorschau und verlangt das Leitstand-Passwort. Nach
+**Neu laden …** fragt HostDeck alle Seiten ab; antwortet eine schlechter als vorher, bekommt Caddy den alten Stand
+zurück. Alles andere steht danach unter **Zuletzt behoben** und lässt sich dort mit **Zurücknehmen …** wieder
+umstellen; was sich seitdem geändert hat, bleibt dabei, wie es ist. HostDeck schreibt dabei weder in dein Caddyfile noch in Compose-Dateien und löscht nichts. Eine
+Neustart-Regel, die nur am Container steht, fehlt nach dem nächsten Neuanlegen wieder; trag sie deshalb auch in
+der Compose-Datei ein (die Vorschau sagt das).
+
+Befunde zählen in der Seitenleiste bei ihrem Thema und stehen unter „Braucht dich“. Ist etwas gewollt, nimmt es
+**Bewusst so lassen** heraus. War es zwischendurch in Ordnung und tritt neu auf, meldet es sich wieder. Punkte, die
+HostDeck auf einem Server nicht prüfen kann, stehen mit Grund als „nicht geprüft“ da, etwa ein Caddyfile mit
+Variablen aus der Umgebung (`{$NAME}`), deren Werte nur der Caddy-Dienst kennt. „Nur zum Teil“ heißt: Eine
+Gegenstelle antwortete gerade nicht; was HostDeck dort zuletzt fand, bleibt stehen. Welche Container Datenbanken
+sind und was der Server beim Start selbst startet, weiß HostDeck aus der letzten Bestandsaufnahme. Dateien, deren
+Name nach einem Geheimnis klingt (`.env`, `token.js`), bleiben gesperrt und stehen nicht als Problem da. Domains hinter Cloudflare und
+solche, die auf eine private Adresse zeigen (VPN), gelten als gewollt. Einmal-Jobs, gerade erst gestartete
+Container und Spielserver eines Panels meldet HostDeck nicht. Bei Nebenservern
+wählst du erst oben in der Seitenleiste den Server.
+
 ## Zugang von außen (Freischalten über Caddy)
 
 Läuft auf dem Server Caddy als systemd-Dienst mit einem Caddyfile, kann `hostdeck` den Leitstand unter
@@ -336,8 +377,8 @@ dort wechselst du, und **Server verwalten** führt zu Server. Bedienst du einen 
 farbig abgesetzt. Haben die anderen Server Warnungen, trägt der Kopf ihre Zahl, und die Liste nennt sie
 je Server. Gewählt ist ein Server für alle Seiten dieses Tabs: Projekte starten,
 stoppen und ihre Logs lesen, Backup und Auswahl (jeder Server sichert für sich, mit eigenem
-Backup-Passwort), Überwachung, Leistungstest, Tuning, Sicherheit, Speicherplatz und Grenzen gelten dann
-für ihn, und ein Band oben auf jeder Seite sagt es. Jeder Auftrag geht über den Hauptserver an den
+Backup-Passwort), Überwachung, Leistungstest, Tuning, Sicherheit, Prüfung, Speicherplatz und Grenzen gelten
+dann für ihn, und ein Band oben auf jeder Seite sagt es. Jeder Auftrag geht über den Hauptserver an den
 Nebenserver; auf dem Hauptserver steht im Protokoll, wer ihn ausgelöst hat, auf dem Nebenserver, was
 geschah. Nicht erreichbare Server lassen sich nicht wählen. Was nur den Leitstand betrifft
 (Darstellung, Zugang von außen, Umzug mit dem Lotsen, Server koppeln, Geräte und ntfy für
@@ -361,7 +402,7 @@ dem Namen des Servers und lässt sich nach Server filtern.
 
 **Warnungen:** Die Abzeichen der Seitenleiste zählen nur den bedienten Server, jede Warnung bei ihrem
 Thema: Projekte (Container aus, Neustarts, „unhealthy“, Docker), Domains (Erreichbarkeit,
-Zertifikate), Überwachung (Arbeitsspeicher, Prozessor, Steal, Neustart nach dem Tuning),
+Zertifikate), beide auch mit dem, was die **Prüfung** findet, Überwachung (Arbeitsspeicher, Prozessor, Steal, Neustart nach dem Tuning),
 Speicherplatz, Backup (Alter des Backups, Warnungen der Bestandsaufnahme, Auswahl), Sicherheit,
 Einstellungen (neue Version) und Server (Verbindung und Version der Nebenserver; die gehören zum
 Hauptserver und zählen dort, auch wenn du einen Nebenserver bedienst). Die Warnungen der
