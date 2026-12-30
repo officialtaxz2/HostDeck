@@ -26,6 +26,13 @@ type Check interface {
 	Loop(ctx context.Context)
 }
 
+// kickCheck stößt die Prüfung an, wenn es sie hier gibt.
+func (d *Dienst) kickCheck() {
+	if d.Check != nil {
+		d.Check.Kick()
+	}
+}
+
 func checkStatus(err error) int {
 	switch {
 	case errors.Is(err, pruefung.ErrNotFound):

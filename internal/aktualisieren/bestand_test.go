@@ -2,6 +2,7 @@ package aktualisieren
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,12 +46,25 @@ func TestComposeProblems(t *testing.T) {
 	if got, err = u.ComposeProblems(ctx); err != nil || len(got) != 1 || got[0].Missing != "" || got[0].Why != "Der Fehler steht in Zeile 3." {
 		t.Fatalf("kaputt: %+v %v", got, err)
 	}
-	// Ein Projekt, das ganz aus ist, prüft HostDeck nicht.
+	// Ohne das Compose-Plugin scheitert „config“ bei jeder Datei; das ist
+	// kein Fehler der Datei.
+	f.noCompose = true
+	if got, err = u.ComposeProblems(ctx); !errors.Is(err, ErrNoCompose) || len(got) != 1 || !got[0].Unclear || got[0].Why != "" {
+		t.Fatalf("ohne Compose: %+v %v", got, err)
+	}
+	f.noCompose = false
+	// Bei einem Projekt, das ganz aus ist, zählt nur, ob die Datei da ist.
 	for _, c := range f.ctrs {
 		c.running = false
 	}
-	if got, err = u.ComposeProblems(ctx); err != nil || len(got) != 0 {
+	if got, err = u.ComposeProblems(ctx); err != nil || len(got) != 1 || !got[0].Unclear || got[0].Running {
 		t.Fatalf("aus: %+v %v", got, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "compose.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = u.ComposeProblems(ctx); err != nil || len(got) != 1 || got[0].Missing == "" || got[0].Running {
+		t.Fatalf("aus und Datei weg: %+v %v", got, err)
 	}
 }
 
@@ -66,19 +80,28 @@ func TestGitProblems(t *testing.T) {
 	}{
 		{"", 0},
 		{"fatal: Authentication failed for 'https://git.example.org/shop.git/'", 1},
-		{"fatal: unable to access 'https://git.example.org/': Could not resolve host: git.example.org", 0},
+		{"fatal: unable to access 'https://git.example.org/': Could not resolve host: git.example.org", 1},
 	} {
 		f.git.lsErr = c.msg
 		if _, err := u.Check(ctx, ""); err != nil {
 			t.Fatal(err)
 		}
-		got := u.GitProblems()
+		got := u.GitProblems(ctx)
 		if len(got) != c.want {
 			t.Fatalf("%q: %+v", c.msg, got)
 		}
-		if c.want == 1 && (got[0].Project != "shop" || !strings.Contains(got[0].Why, "Authentication failed")) {
+		if c.want == 1 && (got[0].Project != "shop" || got[0].Dir != shopDir+"/app" || got[0].Unclear == strings.Contains(c.msg, "Authentication failed")) {
 			t.Errorf("%+v", got[0])
 		}
+	}
+	// Behoben, aber noch nicht neu nachgesehen: GitProblems fragt selbst.
+	f.git.lsErr = "fatal: Authentication failed"
+	if _, err := u.Check(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.git.lsErr = ""
+	if got := u.GitProblems(ctx); len(got) != 0 {
+		t.Fatalf("danach: %+v", got)
 	}
 }
 

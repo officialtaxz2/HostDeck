@@ -5,11 +5,12 @@ Versionen nach [SemVer](https://semver.org/lang/de/). Neueste oben.
 ## 1.12.0
 
 - **Neue Seite „Prüfung“:** HostDeck sucht jetzt auch nach Problemen, die schon lange da sind und erst später
-  wehtun, etwa nach dem nächsten Neustart des Servers. Es prüft elf Punkte: ob das Caddyfile lesbar und auch
-  geladen ist, ob Domains auf diesen Server und zu festen Adressen zeigen, ob Caddy, Docker und alle Container mit
-  dem Server starten, ob Compose-Dateien da und lesbar sind, ob Datenbanken an einem festen Ort speichern, ob Git
-  und die Projektdateien erreichbar sind und ob es alle Paketquellen noch gibt. Jede Nacht, nach jeder
-  Bestandsaufnahme, nach Änderungen an Domains und auf Knopfdruck; Prüfen ändert nichts.
+  wehtun, etwa nach dem nächsten Neustart des Servers. Es prüft elf Punkte: ob Caddy mit dem Caddyfile starten
+  kann und es auch geladen hat, ob Domains auf diesen Server und zu festen Adressen zeigen, ob Caddy, Docker und
+  alle Container mit dem Server starten, ob Compose-Dateien da und lesbar sind, ob Datenbanken an einem festen
+  Ort speichern, ob Git und die Projektdateien erreichbar sind und ob es alle Paketquellen noch gibt (auch, ob
+  Debian oder Ubuntu hier noch Updates bekommt). Jede Nacht, nach jeder Bestandsaufnahme, nach Änderungen an
+  Domains und auf Knopfdruck; Prüfen ändert nichts.
 - **Beheben per Knopf** geht bei fünf davon: Caddy neu laden, Dienst beim Serverstart einschalten, Neustart-Regel
   setzen, Rechte von Projektdateien richten, tote Paketquelle abschalten. Immer mit Vorschau und
   Leitstand-Passwort; antwortet nach dem Neuladen eine Seite schlechter, bekommt Caddy den alten Stand zurück, alles

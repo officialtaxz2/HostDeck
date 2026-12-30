@@ -73,43 +73,78 @@ func (s *Service) sure(ctx context.Context, bad func() (bool, error)) (bool, err
 	return false, errors.New("am Server arbeitet gerade etwas anderes")
 }
 
-func (s *Service) checkCaddyfile(ctx context.Context) ([]Finding, string, error) {
-	c, env, skip, err := s.caddyHere(ctx)
-	if c == nil {
-		return nil, skip, err
+// wontStart sagt, warum Caddy mit dem Caddyfile von der Platte nicht starten
+// würde; leer: Es würde. read: Schon das Übersetzen scheitert. env: Das
+// Caddyfile setzt Variablen ein, deren Werte HostDeck nicht kennt; dann
+// beweist ein Fehler nichts.
+func (s *Service) wontStart(ctx context.Context, c *caddy.Caddy) (why string, read, env bool, err error) {
+	config, err := c.Adapt(ctx, c.Config)
+	if err != nil {
+		return strings.TrimPrefix(err.Error(), "caddy adapt: "), true, false, ctx.Err()
 	}
-	why := ""
-	bad, err := s.sure(ctx, func() (bool, error) {
-		_, err := c.Adapt(ctx, c.Config)
-		if err != nil {
-			why = strings.TrimPrefix(err.Error(), "caddy adapt: ")
-		}
-		return err != nil, ctx.Err()
-	})
-	if err != nil || !bad {
-		return nil, "", err
+	env = bytes.Contains(config, []byte("{env."))
+	if err := c.Startable(ctx); errors.Is(err, caddy.ErrNoCheck) || ctx.Err() != nil {
+		return "", false, env, err
+	} else if err != nil {
+		return err.Error(), false, env, nil
 	}
-	if env {
-		return nil, envNote, nil
-	}
-	return []Finding{{
-		Key: RuleCaddyfile, Level: hinweise.Err, Subject: c.Config,
-		Title: "Das Caddyfile hat einen Fehler",
-		Text:  "Noch läuft Caddy mit dem alten Stand. Nach dem nächsten Neustart des Servers startet es so nicht, und alle Domains sind weg. Caddy meldet: " + clip(why, 300),
-		Steps: []Step{
-			{Text: "Die genannte Stelle berichtigen", Cmd: "sudo nano " + quote(c.Config)},
-			{Text: "Nachsehen, ob Caddy die Datei jetzt versteht", Cmd: "sudo caddy adapt --config " + quote(c.Config) + " > /dev/null"},
-		},
-	}}, "", nil
+	return "", false, env, nil
 }
 
-func (s *Service) checkLoaded(ctx context.Context) ([]Finding, string, error) {
+func (s *Service) checkCaddyfile(ctx context.Context) (verdict, error) {
 	c, env, skip, err := s.caddyHere(ctx)
 	if c == nil {
-		return nil, skip, err
+		return verdict{skip: skip}, err
 	}
-	if _, err := c.Adapt(ctx, c.Config); err != nil {
-		return nil, "das Caddyfile ist nicht lesbar", ctx.Err()
+	why, read := "", false
+	bad, err := s.sure(ctx, func() (bool, error) {
+		w, r, e, err := s.wontStart(ctx, c)
+		why, read, env = w, r, env || e
+		return w != "", err
+	})
+	if err != nil || !bad {
+		return verdict{}, err
+	}
+	if env {
+		return skipped(envNote)
+	}
+	f := Finding{
+		Key: RuleCaddyfile, Level: hinweise.Err, Subject: c.Config,
+		Title: "Caddy startet mit dem Caddyfile nicht",
+		Text:  "Noch läuft Caddy mit dem, was es zuletzt geladen hat. Nach dem nächsten Neustart des Servers startet es so nicht, und alle Domains sind weg. Caddy meldet: " + clipFront(why, 300),
+		Steps: []Step{
+			{Text: "Die genannte Datei am Server in Ordnung bringen. Bei „permission denied“ darf Caddy sie nicht lesen, bei „no such file“ fehlt sie."},
+			{Text: "Nachsehen, ob Caddy damit jetzt starten kann", Cmd: "sudo -u " + orRoot(c.User) + " " + c.Bin + " validate --adapter caddyfile --config " + quote(c.Config)},
+		},
+	}
+	if read {
+		f.Title = "Das Caddyfile hat einen Fehler"
+		f.Steps = []Step{
+			{Text: "Die genannte Stelle berichtigen", Cmd: "sudo nano " + quote(c.Config)},
+			{Text: "Nachsehen, ob Caddy die Datei jetzt versteht", Cmd: "sudo caddy adapt --config " + quote(c.Config) + " > /dev/null"},
+		}
+	}
+	return verdict{out: []Finding{f}}, nil
+}
+
+func orRoot(user string) string {
+	if user == "" {
+		return "root"
+	}
+	return user
+}
+
+func (s *Service) checkLoaded(ctx context.Context) (verdict, error) {
+	c, env, skip, err := s.caddyHere(ctx)
+	if c == nil {
+		return verdict{skip: skip}, err
+	}
+	why, read, uses, err := s.wontStart(ctx, c)
+	if err != nil && !errors.Is(err, caddy.ErrNoCheck) {
+		return verdict{}, err
+	}
+	if read || (why != "" && !env && !uses) {
+		return skipped("erst muss Caddy mit dem Caddyfile starten können")
 	}
 	var d *caddy.Drift
 	bad, err := s.sure(ctx, func() (bool, error) {
@@ -118,20 +153,20 @@ func (s *Service) checkLoaded(ctx context.Context) ([]Finding, string, error) {
 		return err == nil && !d.Same, err
 	})
 	if errors.Is(err, caddy.ErrNoAdmin) {
-		return nil, caddy.ErrNoAdmin.Error(), nil
+		return skipped(caddy.ErrNoAdmin.Error())
 	}
 	if err != nil || !bad {
-		return nil, "", err
+		return verdict{}, err
 	}
 	if env {
-		return nil, envNote, nil
+		return skipped(envNote)
 	}
-	return []Finding{{
+	return verdict{out: []Finding{{
 		Key: RuleLoaded, Subject: "Caddy",
 		Title: "Caddy läuft mit einem alten Stand",
 		Text:  "Das Caddyfile wurde geändert, aber nie geladen. " + driftText(d) + " Spätestens beim nächsten Neustart gilt die Datei.",
 		Fix:   "Neu laden …",
-	}}, "", nil
+	}}}, nil
 }
 
 func driftText(d *caddy.Drift) string {
@@ -208,23 +243,27 @@ func ipsOf(a dnscheck.Answer, typ string) []string {
 	return out
 }
 
-func (s *Service) checkDNS(ctx context.Context) ([]Finding, string, error) {
+func (s *Service) checkDNS(ctx context.Context) (verdict, error) {
 	if s.Lookup == nil || s.Sites == nil {
-		return nil, noCaddy, nil
+		return skipped(noCaddy)
 	}
 	if s.away() {
-		return nil, "die Domains dieses Servers zeigen absichtlich woanders hin", nil
+		return skipped("die Domains dieses Servers zeigen absichtlich woanders hin")
 	}
 	sites, _, err := s.Sites(ctx)
 	if errors.Is(err, caddy.ErrNotFound) {
-		return nil, noCaddy, nil
+		return skipped(noCaddy)
 	}
 	if err != nil {
-		return nil, "", err
+		return verdict{}, err
 	}
+	var v verdict
 	var hosts []string
 	for _, st := range sites {
 		if st.Kind == domains.KindOff || st.Elsewhere {
+			for _, h := range st.Hosts {
+				v.idle = append(v.idle, RuleDNS+":"+h)
+			}
 			continue
 		}
 		for _, h := range st.Hosts {
@@ -234,7 +273,7 @@ func (s *Service) checkDNS(ctx context.Context) ([]Finding, string, error) {
 		}
 	}
 	if len(hosts) == 0 {
-		return nil, "keine öffentliche Domain in Caddy", nil
+		return skipped("keine öffentliche Domain in Caddy")
 	}
 	ans := make([]dnscheck.Answer, len(hosts))
 	var wg sync.WaitGroup
@@ -253,16 +292,23 @@ func (s *Service) checkDNS(ctx context.Context) ([]Finding, string, error) {
 	wg.Wait()
 
 	mine4, mine6 := s.addresses(ans)
-	var out []Finding
-	unsure := 0
+	var silent []string
+	for i, h := range hosts {
+		if len(ans[i].Records) == 0 && !ans[i].Missing {
+			silent = append(silent, h)
+			v.unsure = append(v.unsure, RuleDNS+":"+h)
+		}
+	}
+	if len(silent) == len(hosts) {
+		return verdict{}, errors.New("das DNS antwortet nicht")
+	}
 	for i, h := range hosts {
 		a := ans[i]
 		if len(a.Records) == 0 {
 			if !a.Missing {
-				unsure++
 				continue
 			}
-			out = append(out, dnsFinding(h, h+" hat keinen DNS-Eintrag",
+			v.out = append(v.out, dnsFinding(h, h+" hat keinen DNS-Eintrag",
 				"Unter der Domain erreicht niemand diesen Server, und Caddy kann ihr Zertifikat nicht erneuern.", mine4))
 			continue
 		}
@@ -270,14 +316,24 @@ func (s *Service) checkDNS(ctx context.Context) ([]Finding, string, error) {
 		if onPurpose(a) {
 			continue
 		}
+		if len(v4) > 0 && len(mine4) == 0 {
+			// Ohne eigene Adresse kein Urteil. Fehlt sie nur, weil gerade
+			// eine Domain nicht antwortet, bleibt der alte Befund.
+			if len(silent) > 0 {
+				v.unsure = append(v.unsure, RuleDNS+":"+h)
+			} else {
+				v.idle = append(v.idle, RuleDNS+":"+h)
+			}
+			continue
+		}
 		bad4 := len(v4) > 0 && len(mine4) > 0 && !overlap(v4, mine4)
 		// Ohne eigene IPv6-Adresse kann ein AAAA-Eintrag nie hierher zeigen.
 		bad6 := len(v6) > 0 && !overlap(v6, mine6)
 		switch {
 		case bad4:
-			out = append(out, dnsFinding(h, h+" zeigt nicht auf diesen Server",
+			v.out = append(v.out, dnsFinding(h, h+" zeigt nicht auf diesen Server",
 				"Im DNS steht "+strings.Join(v4, ", ")+", dieser Server hat "+strings.Join(mine4, ", ")+". Besucher landen woanders, und Caddy kann das Zertifikat nicht erneuern.", mine4))
-		case bad6 && (len(v4) == 0 || len(mine4) > 0):
+		case bad6:
 			here := "hat keine öffentliche IPv6-Adresse"
 			if len(mine6) > 0 {
 				here = "hat " + strings.Join(mine6, ", ")
@@ -285,17 +341,18 @@ func (s *Service) checkDNS(ctx context.Context) ([]Finding, string, error) {
 			f := dnsFinding(h, h+" zeigt mit IPv6 woanders hin",
 				"Der AAAA-Eintrag ist "+strings.Join(v6, ", ")+", dieser Server "+here+". Wer mit IPv6 surft, landet woanders, und das Zertifikat kann daran scheitern.", nil)
 			f.Steps = []Step{{Text: "Beim Domain-Anbieter den AAAA-Eintrag von " + h + " löschen oder auf diesen Server ändern."}}
-			out = append(out, f)
+			v.out = append(v.out, f)
 		}
 	}
-	if unsure == len(hosts) {
-		return nil, "", errors.New("das DNS antwortet nicht")
+	var parts []string
+	if len(silent) > 0 {
+		parts = append(parts, "das DNS antwortet nicht für "+list(silent, 4))
 	}
-	skip := ""
 	if len(mine4) == 0 {
-		skip = "nur zum Teil: HostDeck kennt die öffentliche Adresse dieses Servers nicht (NAT)"
+		parts = append(parts, "HostDeck kennt die öffentliche Adresse dieses Servers nicht (NAT)")
 	}
-	return out, skip, nil
+	v.part = strings.Join(parts, "; ")
+	return v, nil
 }
 
 func dnsFinding(h, title, text string, mine []string) Finding {
@@ -353,24 +410,29 @@ func overlap(a, b []string) bool {
 
 // ---------- Ziele ----------
 
-func (s *Service) checkTargets(ctx context.Context) ([]Finding, string, error) {
+func (s *Service) checkTargets(ctx context.Context) (verdict, error) {
 	if s.Sites == nil || s.Docker == nil {
-		return nil, noCaddy, nil
+		return skipped(noCaddy)
 	}
 	sites, _, err := s.Sites(ctx)
 	if errors.Is(err, caddy.ErrNotFound) {
-		return nil, noCaddy, nil
+		return skipped(noCaddy)
 	}
 	if err != nil {
-		return nil, "", err
+		return verdict{}, err
 	}
 	list, err := s.Docker.List(ctx)
 	if err != nil {
-		return nil, "", err
+		return verdict{}, err
 	}
 	var out []Finding
+	var idle []string
 	for _, st := range sites {
-		if st.Kind == domains.KindOff || len(st.Hosts) == 0 {
+		if len(st.Hosts) == 0 {
+			continue
+		}
+		if st.Kind == domains.KindOff {
+			idle = append(idle, RuleTarget+":"+st.Hosts[0])
 			continue
 		}
 		for _, up := range st.Upstreams {
@@ -378,9 +440,11 @@ func (s *Service) checkTargets(ctx context.Context) ([]Finding, string, error) {
 			if ip == "" {
 				continue
 			}
+			nobody := true // etwa, weil der Container gestoppt ist
 			for _, c := range list {
 				loose := false
 				for _, n := range c.NetworkSettings.Networks {
+					nobody = nobody && n.IPAddress != ip
 					loose = loose || n.IPAddress == ip && (n.IPAMConfig == nil || n.IPAMConfig.IPv4Address != ip)
 				}
 				if !loose {
@@ -402,9 +466,12 @@ func (s *Service) checkTargets(ctx context.Context) ([]Finding, string, error) {
 					out = append(out, f)
 				}
 			}
+			if nobody {
+				idle = append(idle, RuleTarget+":"+st.Hosts[0])
+			}
 		}
 	}
-	return out, "", nil
+	return verdict{out: out, idle: idle}, nil
 }
 
 // published ist der Port auf dem Server, unter dem der Port port des

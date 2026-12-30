@@ -75,7 +75,7 @@ func TestAbnahme13_AmServerSelbst(t *testing.T) {
 		t.Errorf("Aufgaben:\n%s\nerwartet:\n%s", strings.Join(tasks, "\n"), strings.Join(wantTasks, "\n"))
 	}
 	for _, tk := range inv.Tasks {
-		if tk.Name == "hostdeck-sync.service" && (!tk.Enabled || tk.Timer != "hostdeck-sync.timer" || tk.Description != "Sync zum PC") {
+		if tk.Name == "hostdeck-sync.service" && (!tk.Enabled || tk.Timer != "hostdeck-sync.timer" || tk.Description != "Sync zum PC" || tk.Dir != "/opt/sync") {
 			t.Errorf("Timer-Aufgabe: %+v", tk)
 		}
 	}

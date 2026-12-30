@@ -30,6 +30,7 @@ type fakeServer struct {
 	gitRefused string
 	failPull   bool
 	dir        string // Projektordner; leer: shopDir
+	noCompose  bool   // das Compose-Plugin fehlt
 	configErr  string // „compose config“ scheitert mit dieser Meldung
 	// Eigener Befehl: was er tut, und die Läufe.
 	script func(f *fakeServer, spec CommandSpec, out io.Writer) (int, error)
@@ -213,6 +214,11 @@ func (f *fakeServer) compose(cmd string, rest []string, out io.Writer) ([]byte, 
 		return ""
 	}
 	switch cmd {
+	case "version":
+		if f.noCompose {
+			return nil, &RunError{Cmd: "docker compose", Msg: "docker: 'compose' is not a docker command.", Code: 1}
+		}
+		return []byte("Docker Compose version v2.40.0"), nil
 	case "config":
 		if f.configErr != "" {
 			return nil, &RunError{Cmd: "docker compose", Msg: f.configErr, Code: 15}

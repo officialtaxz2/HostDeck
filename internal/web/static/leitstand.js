@@ -6016,9 +6016,10 @@ window.hostdeckLeitstand = function (core) {
       const left = r.befunde.filter(f => f.regel === c.regel);
       const n = left.filter(f => !f.so_gelassen).length, kept = left.length - n;
       const [icon, cls, text] = n ? ['warn', left.some(f => !f.so_gelassen && f.stufe === 'err') ? 'err' : 'warn', plural(n, 'Problem', 'Probleme')]
-        : c.uebersprungen ? ['minus', 'off', 'nicht geprüft'] : ['done', 'ok', kept ? 'bewusst so gelassen' : 'in Ordnung'];
+        : c.uebersprungen ? ['minus', 'off', 'nicht geprüft'] : c.teilweise ? ['minus', 'off', 'nur zum Teil'] : ['done', 'ok', kept ? 'bewusst so gelassen' : 'in Ordnung'];
+      const why = c.uebersprungen || c.teilweise;
       return el('li', {}, el('span', { class: 'pr-ic ' + cls }, ic(icon, 16)),
-        el('span', {}, c.titel, c.uebersprungen ? el('small', {}, c.uebersprungen) : null), el('span', { class: 'pr-st ' + cls }, text));
+        el('span', {}, c.titel, why ? el('small', {}, why) : null), el('span', { class: 'pr-st ' + cls }, text));
     }));
   }
   function pagePruefung() {
@@ -6030,7 +6031,7 @@ window.hostdeckLeitstand = function (core) {
       sec(null, el('div', { class: 'ls-empty' }, ic('updates', 24), el('div', {}, el('b', {}, 'Auf diesem Server läuft noch eine ältere Version von HostDeck.'), el('p', {}, 'Sobald er dieselbe hat wie der Hauptserver, steht hier seine Prüfung.'), link('#/server', 'Zu den Servern'))))];
     if (!r) return liveWait(pr, 'pruefung', 'Prüfung');
     const list = prNew(r), kept = r.befunde.filter(f => f.so_gelassen);
-    const skipped = r.pruefungen.filter(c => c.uebersprungen).length;
+    const skipped = r.pruefungen.filter(c => c.uebersprungen || c.teilweise).length;
     const keptT = kept.length ? (kept.length === 1 ? ' Eins lässt du bewusst so.' : ' ' + kept.length + ' lässt du bewusst so.') : '';
     const h = r.laeuft ? 'HostDeck prüft gerade …'
       : !r.stand_von ? 'Noch nicht geprüft.'

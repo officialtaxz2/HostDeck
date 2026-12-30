@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,11 +51,12 @@ func Exec(ctx context.Context, env []string, name string, args ...string) ([]byt
 
 // Caddy ist ein Caddy auf diesem Server.
 type Caddy struct {
-	Bin     string // Programm, etwa /usr/bin/caddy
-	Config  string // das Caddyfile
-	Service string // systemd-Unit; leer: neu laden über caddy reload
-	User    string // Benutzer, unter dem Caddy läuft
-	Group   string // dessen Gruppe; bekommt Zugriff auf den Socket von HostDeck
+	Bin     string   // Programm, etwa /usr/bin/caddy
+	Config  string   // das Caddyfile
+	Service string   // systemd-Unit; leer: neu laden über caddy reload
+	User    string   // Benutzer, unter dem Caddy läuft
+	Group   string   // dessen Gruppe; bekommt Zugriff auf den Socket von HostDeck
+	Groups  []string // weitere Gruppen, die ihm die Unit gibt
 	Run     Runner
 	TempDir string // für validate; leer: os.TempDir
 }
@@ -65,7 +67,7 @@ func Find(ctx context.Context, run Runner) (*Caddy, error) {
 	if run == nil {
 		run = Exec
 	}
-	out, err := run(ctx, nil, "systemctl", "show", Unit, "--property=LoadState,ActiveState,User,Group,ExecStart")
+	out, err := run(ctx, nil, "systemctl", "show", Unit, "--property=LoadState,ActiveState,User,Group,SupplementaryGroups,ExecStart")
 	if err != nil {
 		return nil, ErrNotFound
 	}
@@ -73,7 +75,7 @@ func Find(ctx context.Context, run Runner) (*Caddy, error) {
 	if p["LoadState"] != "loaded" || p["ActiveState"] != "active" {
 		return nil, ErrNotFound
 	}
-	c := &Caddy{Service: Unit, User: p["User"], Group: p["Group"], Run: run}
+	c := &Caddy{Service: Unit, User: p["User"], Group: p["Group"], Groups: strings.Fields(p["SupplementaryGroups"]), Run: run}
 	c.Bin, c.Config = parseExecStart(p["ExecStart"])
 	if c.Bin == "" {
 		if b, err := exec.LookPath("caddy"); err == nil {
@@ -196,6 +198,102 @@ func (c *Caddy) ValidateFile(ctx context.Context, config string) error {
 		return fmt.Errorf("caddy validate: %s", orErr(short(out), err))
 	}
 	return nil
+}
+
+// ErrNoCheck: HostDeck konnte nicht nachsehen, ob Caddy starten würde.
+var ErrNoCheck = errors.New("HostDeck kann caddy nicht als Benutzer des Dienstes aufrufen")
+
+// Startable sieht nach, ob Caddy mit dem Caddyfile von der Platte starten
+// würde: caddy validate, aufgerufen als Benutzer des Dienstes. adapt prüft
+// nur die Schreibweise, und root darf auch lesen, was der Dienst nicht darf.
+// Als root ginge es auch deshalb nicht: validate legt Log-Dateien an.
+func (c *Caddy) Startable(ctx context.Context) error {
+	env, done, err := c.sandbox()
+	if err != nil {
+		return err
+	}
+	defer done()
+	name, args := c.Bin, []string{"validate", "--config", c.Config, "--adapter", "caddyfile"}
+	if c.User != "" && c.User != "root" {
+		who, err := c.account()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrNoCheck, err)
+		}
+		if err := os.Chown(strings.TrimPrefix(env[0], "HOME="), who.uid, who.gid); err != nil {
+			return fmt.Errorf("%w: %v", ErrNoCheck, err)
+		}
+		args = append([]string{"--reuid", strconv.Itoa(who.uid), "--regid", strconv.Itoa(who.gid), "--groups", who.groups, "--", name}, args...)
+		name = "setpriv"
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := c.Run(ctx, env, name, args...)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	msg := orErr(short(out), err)
+	if errors.Is(err, exec.ErrNotFound) || strings.HasPrefix(msg, "setpriv: ") {
+		return fmt.Errorf("%w: %s", ErrNoCheck, msg)
+	}
+	return errors.New(hideSecret(msg))
+}
+
+type account struct {
+	uid, gid int
+	groups   string // alle Gruppen, mit Komma
+}
+
+// account ist der Benutzer des Dienstes, mit denselben Gruppen wie dort.
+func (c *Caddy) account() (*account, error) {
+	u, err := user.Lookup(c.User)
+	if err != nil {
+		if u, err = user.LookupId(c.User); err != nil {
+			return nil, err
+		}
+	}
+	ids, err := u.GroupIds()
+	if err != nil {
+		return nil, err
+	}
+	gid := u.Gid
+	for i, n := range append([]string{c.Group}, c.Groups...) {
+		if n == "" {
+			continue
+		}
+		g, err := user.LookupGroup(n)
+		if err != nil {
+			if g, err = user.LookupGroupId(n); err != nil {
+				return nil, err
+			}
+		}
+		if i == 0 {
+			gid = g.Gid
+		}
+		ids = append(ids, g.Gid)
+	}
+	a := &account{groups: strings.Join(ids, ",")}
+	if a.uid, err = strconv.Atoi(u.Uid); err != nil {
+		return nil, err
+	}
+	a.gid, err = strconv.Atoi(gid)
+	return a, err
+}
+
+var (
+	secretWord = regexp.MustCompile(`(?i)token|secret|passw|credential`)
+	quoted     = regexp.MustCompile("'[^']*'|\"[^\"]*\"|`[^`]*`")
+)
+
+// hideSecret nimmt Werte in Anführungszeichen aus einer Meldung, in der es
+// um ein Geheimnis geht: Manche Module zitieren dort den Token selbst.
+func hideSecret(msg string) string {
+	if secretWord.MatchString(msg) {
+		return quoted.ReplaceAllString(msg, "'…'")
+	}
+	return msg
 }
 
 // Reload lädt Caddy neu. Schlägt das fehl, läuft Caddy mit der alten

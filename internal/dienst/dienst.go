@@ -733,9 +733,7 @@ func (d *Dienst) StartDiscover(why string) error {
 				f.Forget()
 			}
 			// Nach jeder Bestandsaufnahme, also auch jede Nacht.
-			if d.Check != nil {
-				d.Check.Kick()
-			}
+			d.kickCheck()
 		}
 	}()
 	return nil
@@ -795,6 +793,7 @@ func (d *Dienst) nightly(ctx context.Context) {
 				if _, err := d.Updates.Check(cctx, ""); err != nil {
 					d.logf("Nächtliches Nachsehen nach Updates: %v", err)
 				}
+				d.kickCheck() // sie liest daraus, wo Git nicht geht
 			}()
 		}
 		if d.Cleanup != nil {

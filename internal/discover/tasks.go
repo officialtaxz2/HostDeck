@@ -169,6 +169,7 @@ func (s *scan) systemdUnits() {
 		default:
 			if v := u["ExecStart"]; v != "" {
 				t.Command = redact(strings.TrimLeft(v, "-@+!:"))
+				t.Dir = strings.TrimPrefix(u["WorkingDirectory"], "-")
 			} else if v := u["What"]; v != "" {
 				t.Command = "bindet " + v + " ein"
 			}

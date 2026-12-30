@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/officialtaxz2/hostdeck/internal/caddy"
+	"github.com/officialtaxz2/hostdeck/internal/dockerapi"
 )
 
 // Jeder Knopf liest den Stand neu, bevor er etwas zeigt oder tut. Passt er
@@ -71,6 +73,12 @@ func (s *Service) planLoad(ctx context.Context) (Plan, doFunc, error) {
 	p := Plan{Title: "Caddy neu laden", OK: "Neu laden"}
 	if d.Same {
 		p.Problem = "Caddy läuft inzwischen mit dem Caddyfile von der Platte. Es gibt nichts zu tun."
+		return p, nil, nil
+	}
+	if why, _, env, err := s.wontStart(ctx, c); err != nil && !errors.Is(err, caddy.ErrNoCheck) {
+		return Plan{}, nil, err
+	} else if why != "" && !env {
+		p.Problem = "Mit diesem Caddyfile startet Caddy nicht: " + clipFront(why, 300)
 		return p, nil, nil
 	}
 	p.Steps = []string{
@@ -147,12 +155,16 @@ func (s *Service) undoBoot(d Done) (Plan, doFunc, error) {
 const goodPolicy = "unless-stopped"
 
 func (s *Service) planRestart(ctx context.Context, key string) (Plan, doFunc, error) {
-	m, err := s.looseContainers(ctx)
+	m, fresh, _, err := s.looseContainers(ctx)
 	if err != nil {
 		return Plan{}, nil, err
 	}
 	p := Plan{Title: "Neustart-Regel für " + key + " setzen", OK: "Setzen"}
 	cs := m[key]
+	if len(cs) == 0 && slices.Contains(fresh, key) {
+		p.Problem = "Die Container von " + key + " laufen noch keine Stunde. So lange wartet HostDeck, um Einmal-Aufträge nicht für dauerhaft zu halten. Versuch es danach noch einmal."
+		return p, nil, nil
+	}
 	if len(cs) == 0 {
 		p.Problem = "Alle Container von " + key + " haben inzwischen eine Neustart-Regel oder laufen nicht mehr. Es gibt nichts zu tun."
 		return p, nil, nil
@@ -173,14 +185,14 @@ func (s *Service) planRestart(ctx context.Context, key string) (Plan, doFunc, er
 		p.Notes = append(p.Notes, "Trag die Regel auch in der Compose-Datei bei diesen Diensten ein (restart: "+goodPolicy+"). Sonst fehlt sie wieder, sobald das Projekt neu angelegt wird.")
 	}
 	return p, func(ctx context.Context) (string, *Done, error) {
-		old := map[string]string{}
+		old := map[string]policyUndo{}
 		var fail error
 		for _, c := range cs {
 			if err := s.Docker.SetRestartPolicy(ctx, c.ID, goodPolicy); err != nil {
 				fail = errors.Join(fail, fmt.Errorf("%s: %w", c.Name, err))
 				continue
 			}
-			old[c.Name] = c.Policy
+			old[c.Name] = policyUndo{c.ID, c.Policy}
 		}
 		var d *Done
 		if len(old) > 0 {
@@ -193,39 +205,52 @@ func (s *Service) planRestart(ctx context.Context, key string) (Plan, doFunc, er
 	}, nil
 }
 
+// policyUndo ist die Regel von vorher an genau diesem Container.
+type policyUndo struct {
+	ID     string `json:"id"`
+	Policy string `json:"regel"`
+}
+
+// undoRestart fasst nur Container an, die noch so sind, wie HostDeck sie
+// hinterließ. Ist einer neu angelegt, gilt, was in der Compose-Datei steht.
 func (s *Service) undoRestart(ctx context.Context, d Done) (Plan, doFunc, error) {
-	old := map[string]string{}
+	old := map[string]policyUndo{}
 	if err := json.Unmarshal(d.Data, &old); err != nil {
 		return Plan{}, nil, err
 	}
 	if s.Docker == nil {
 		return Plan{}, nil, ErrNotFound
 	}
-	all, err := s.Docker.List(ctx)
-	if err != nil {
-		return Plan{}, nil, err
-	}
-	ids := map[string]string{}
-	for _, c := range all {
-		if _, ok := old[c.Name()]; ok {
-			ids[c.Name()] = c.ID
-		}
-	}
 	p := Plan{Title: "Zurücknehmen: " + d.Title, OK: "Zurücknehmen",
 		Steps:  []string{"HostDeck setzt bei diesen Containern die Regel von vorher. Sie laufen dabei weiter."},
 		Effect: "Nach einem Neustart des Servers bleiben sie wieder aus."}
-	if len(ids) == 0 {
-		p.Problem = "Diese Container gibt es nicht mehr. Es gibt nichts zurückzunehmen."
+	var names []string
+	for _, n := range sortedKeys(old) {
+		c, err := s.Docker.Inspect(ctx, old[n].ID)
+		if errors.Is(err, dockerapi.ErrNoSuchContainer) {
+			continue
+		}
+		if err != nil {
+			return Plan{}, nil, err
+		}
+		if c.HostConfig.RestartPolicy.Name != goodPolicy {
+			continue
+		}
+		names = append(names, n)
+		p.What = append(p.What, n+" ("+old[n].Policy+")")
+		p.seed += old[n].ID + " "
+	}
+	if len(names) == 0 {
+		p.Problem = "Diese Container sind inzwischen neu angelegt oder haben eine andere Regel. Es gibt nichts zurückzunehmen."
 		return p, nil, nil
 	}
-	for _, n := range sortedKeys(ids) {
-		p.What = append(p.What, n+" ("+old[n]+")")
-		p.seed += ids[n] + " "
+	if n := len(old) - len(names); n > 0 {
+		p.Notes = []string{many(n, "Ein Container ist inzwischen neu angelegt oder hat eine andere Regel. Er bleibt, wie er ist.", "%d Container sind inzwischen neu angelegt oder haben eine andere Regel. Sie bleiben, wie sie sind.")}
 	}
 	return p, func(ctx context.Context) (string, *Done, error) {
 		var fail error
-		for _, n := range sortedKeys(ids) {
-			if err := s.Docker.SetRestartPolicy(ctx, ids[n], old[n]); err != nil {
+		for _, n := range names {
+			if err := s.Docker.SetRestartPolicy(ctx, old[n].ID, old[n].Policy); err != nil {
 				fail = errors.Join(fail, fmt.Errorf("%s: %w", n, err))
 			}
 		}
@@ -252,7 +277,7 @@ func (s *Service) planRights(ctx context.Context, project string) (Plan, doFunc,
 	if !ok {
 		return Plan{}, nil, ErrNotFound
 	}
-	top, files, secrets, err := s.lockedFiles(ctx, dir)
+	top, files, secrets, err := s.lockedFiles(ctx, dir.Dir)
 	if err != nil {
 		return Plan{}, nil, err
 	}
@@ -323,15 +348,19 @@ const offSuffix = ".disabled" // diese Endung übergeht apt ohne Meldung
 
 func (s *Service) planApt(ctx context.Context, base string) (Plan, doFunc, error) {
 	p := Plan{Title: "Paketquelle " + base + " abschalten", OK: "Abschalten"}
-	files, err := s.deadApt(ctx)
+	files, unsure, err := s.deadApt(ctx)
 	if err != nil {
 		return Plan{}, nil, err
 	}
 	path := ""
 	for _, f := range files {
-		if filepath.Base(f.path) == base && f.all {
+		if filepath.Base(f.path) == base && f.all && !f.system() {
 			path = f.path
 		}
+	}
+	if slices.Contains(unsure, base) {
+		p.Problem = "Die Quelle antwortet gerade nicht. Ob es sie noch gibt, weiß HostDeck erst mit einer Antwort."
+		return p, nil, nil
 	}
 	if path == "" {
 		p.Problem = "Die Quelle geht inzwischen oder ist schon weg. Es gibt nichts zu tun."

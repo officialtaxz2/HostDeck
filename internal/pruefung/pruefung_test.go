@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,7 +51,14 @@ type fakeDocker struct {
 
 func (f *fakeDocker) List(context.Context) ([]dockerapi.OpsContainer, error) { return f.list, nil }
 func (f *fakeDocker) Inspect(_ context.Context, id string) (dockerapi.Container, error) {
-	return f.inspect[id], nil
+	if !slices.ContainsFunc(f.list, func(c dockerapi.OpsContainer) bool { return c.ID == id }) {
+		return dockerapi.Container{}, dockerapi.ErrNoSuchContainer
+	}
+	c := f.inspect[id]
+	if p := f.policy[id]; p != "" {
+		c.HostConfig.RestartPolicy.Name = p
+	}
+	return c, nil
 }
 func (f *fakeDocker) SetRestartPolicy(_ context.Context, id, p string) error {
 	if id == f.fail {
@@ -69,16 +77,27 @@ type fakeProjects struct {
 	git     []aktualisieren.GitProblem
 	files   []aktualisieren.TrackedFile
 	err     error
+	off     string // dieses Projekt ist aus
+	broken  string // in diesem Ordner geht Git nicht
 }
 
 func (f *fakeProjects) ComposeProblems(context.Context) ([]aktualisieren.ProjectProblem, error) {
 	return f.compose, f.err
 }
-func (f *fakeProjects) GitProblems() []aktualisieren.GitProblem { return f.git }
+func (f *fakeProjects) GitProblems(context.Context) []aktualisieren.GitProblem { return f.git }
 func (f *fakeProjects) Tracked(_ context.Context, dir string) (string, []aktualisieren.TrackedFile, error) {
+	if dir == f.broken {
+		return "", nil, errors.New("git: index beschädigt")
+	}
 	return dir, f.files, nil
 }
-func (f *fakeProjects) Dirs(context.Context) (map[string]string, error) { return f.dirs, nil }
+func (f *fakeProjects) Dirs(context.Context) (map[string]aktualisieren.ProjectDir, error) {
+	out := map[string]aktualisieren.ProjectDir{}
+	for n, d := range f.dirs {
+		out[n] = aktualisieren.ProjectDir{Dir: d, Running: n != f.off}
+	}
+	return out, nil
+}
 
 func newService(t *testing.T) *Service {
 	t.Helper()
@@ -101,7 +120,8 @@ type fakeCaddy struct {
 	config  string // Pfad des „Caddyfile“; sein Inhalt ist hier schon JSON
 	running string
 	loads   int
-	broken  bool // Neuladen geht nicht
+	broken  bool   // Neuladen geht nicht
+	why     string // validate scheitert damit
 	srv     *httptest.Server
 }
 
@@ -135,6 +155,9 @@ func newCaddy(t *testing.T, disk, running string) (*fakeCaddy, func(context.Cont
 			}
 			f.running = string(b)
 			return nil, nil
+		}
+		if args[0] == "validate" && f.why != "" {
+			return []byte("Error: " + f.why), errors.New("exit 1")
 		}
 		if !json.Valid(b) {
 			return []byte("Error: Caddyfile:3: unrecognized directive: revers_proxy"), errors.New("exit 1")
@@ -250,6 +273,35 @@ func TestCaddyfileKaputt(t *testing.T) {
 
 // Ändert ein anderer Lauf gerade Caddy, darf die Prüfung den Zwischenstand
 // nicht melden.
+// Die Schreibweise stimmt, aber Caddy könnte damit nicht starten: Das ist
+// ein Fehler, und „Neu laden“ bietet HostDeck dafür nicht an.
+func TestCaddyStartetNicht(t *testing.T) {
+	s := newService(t)
+	f, find := newCaddy(t, "a.de neu.de", "a.de")
+	s.Caddy, s.Probe = find, okProbe
+	run(t, s) // „alter Stand“, mit Knopf
+	f.why = "loading certificates: open /etc/ssl/neu.pem: no such file or directory"
+	if p, err := s.Plan(ctx, RuleLoaded); err != nil || !strings.Contains(p.Problem, "neu.pem") {
+		t.Fatalf("%+v %v", p, err)
+	}
+	ov := run(t, s)
+	if keys(ov.Findings) != RuleCaddyfile || ov.Findings[0].Level != hinweise.Err || ov.Findings[0].Fix != "" || !strings.Contains(ov.Findings[0].Text, "neu.pem") {
+		t.Fatalf("%+v", ov.Findings)
+	}
+	if ov.Checks[1].Skipped == "" {
+		t.Fatalf("%+v", ov.Checks[1])
+	}
+	// {env.NAME} kennt nur der Dienst; ohne ihn beweist ein Fehler nichts.
+	b, err := os.ReadFile(f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, strings.Replace(string(b), `"static_response"`, `"static_response","body":"{env.TOKEN}"`, 1))
+	if ov = run(t, s); keys(ov.Findings) != RuleLoaded || ov.Checks[0].Skipped != envNote {
+		t.Fatalf("%s %+v", keys(ov.Findings), ov.Checks[0])
+	}
+}
+
 func TestCaddyWaehrendEinesLaufs(t *testing.T) {
 	s := newService(t)
 	f, find := newCaddy(t, "a.de b.de", "a.de")
@@ -355,7 +407,7 @@ func TestDNSHinterNAT(t *testing.T) {
 	}
 	// Ohne Mehrheit weiß HostDeck es nicht und meldet nichts Falsches.
 	s = dnsService(t, []string{"10.0.0.4"}, map[string]dnscheck.Answer{"a.de": answer("203.0.113.10"), "c.de": answer("198.51.100.7")})
-	if ov := run(t, s); len(ov.Findings) != 0 || !strings.Contains(ov.Checks[2].Skipped, "NAT") {
+	if ov := run(t, s); len(ov.Findings) != 0 || !strings.Contains(ov.Checks[2].Partial, "NAT") {
 		t.Fatalf("ohne Mehrheit: %s %+v", keys(ov.Findings), ov.Checks[2])
 	}
 }
@@ -491,6 +543,173 @@ func TestNeustartRegel(t *testing.T) {
 	}
 }
 
+// Legt jemand den Container nach dem Beheben neu an (die Vorschau rät, die
+// Regel in die Compose-Datei zu schreiben), fasst Zurücknehmen ihn nicht an.
+func TestNeustartRegelZurueckNurAmSelbenContainer(t *testing.T) {
+	s, d := restartService(t)
+	run(t, s)
+	p, _ := s.Plan(ctx, "neustart:shop")
+	if _, err := s.Apply(ctx, "neustart:shop", p.Stand); err != nil {
+		t.Fatal(err)
+	}
+	for i := range d.list {
+		if d.list[i].ID == "id-shop-web" {
+			d.list[i].ID = "neu-shop-web"
+		}
+	}
+	key := s.Overview().Done[0].Key
+	u, err := s.Plan(ctx, key)
+	if err != nil || u.Problem != "" || strings.Join(u.What, " ") != "shop-db (on-failure)" || len(u.Notes) != 1 {
+		t.Fatalf("%+v %v", u, err)
+	}
+	// Hat jemand die Regel geändert, gilt seine.
+	d.policy["id-shop-db"] = "always"
+	if u, err = s.Plan(ctx, key); err != nil || u.Problem == "" {
+		t.Fatalf("%+v %v", u, err)
+	}
+}
+
+// Üblich ist eine Unit mit WorkingDirectory=/opt/shop und „docker compose
+// up -d“; der Befehl nennt das Projekt dann nicht.
+func TestNeustartRegelEigenerDienst(t *testing.T) {
+	s, _ := restartService(t)
+	inv := s.Inventory()
+	s.Inventory = func() *inventory.Inventory { return inv }
+	unit := inventory.Task{Kind: "dienst", Name: "shop.service", Enabled: true, Command: "/usr/bin/docker compose up -d", Dir: "/opt/shop/"}
+	inv.Tasks = append(inv.Tasks, unit)
+	if ov := run(t, s); keys(ov.Findings) != "neustart:allein" {
+		t.Fatalf("Befunde: %s", keys(ov.Findings))
+	}
+	// Ein Dienst, der nur im selben Ordner läuft, startet das Projekt nicht.
+	inv.Tasks[len(inv.Tasks)-1].Command = "/usr/bin/node server.js"
+	if ov := run(t, s); keys(ov.Findings) != "neustart:allein neustart:shop" {
+		t.Fatalf("Befunde: %s", keys(ov.Findings))
+	}
+}
+
+// „Bewusst so lassen“ verfällt nur, wenn HostDeck nachgesehen hat und alles
+// in Ordnung ist, nicht, wenn es gerade nichts sagen kann.
+func TestBewusstBleibt(t *testing.T) {
+	keep := func(t *testing.T, s *Service, key string) {
+		t.Helper()
+		run(t, s)
+		if _, err := s.Keep(key, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	still := func(t *testing.T, s *Service, key string) {
+		t.Helper()
+		ov := run(t, s)
+		for _, f := range ov.Findings {
+			if f.Key == key && f.Kept != nil {
+				return
+			}
+		}
+		t.Fatalf("%s zählt wieder: %+v", key, ov.Findings)
+	}
+	t.Run("Container", func(t *testing.T) {
+		old, fresh := time.Now().Add(-48*time.Hour), time.Now().Add(-time.Minute)
+		c := betrieb.Container{Name: "bot", RestartPolicy: "no", Running: true, Since: &old}
+		s := newService(t)
+		s.Docker = &fakeDocker{list: []dockerapi.OpsContainer{{ID: "1", Names: []string{"/bot"}}}}
+		s.States = func(context.Context) (betrieb.Snapshot, error) {
+			return betrieb.Snapshot{Containers: []betrieb.Container{c}}, nil
+		}
+		keep(t, s, "neustart:bot")
+		c.Since = &fresh // gerade neu gestartet
+		still(t, s, "neustart:bot")
+		if p, err := s.Plan(ctx, "neustart:bot"); err != nil || !strings.Contains(p.Problem, "keine Stunde") {
+			t.Fatalf("%+v %v", p, err)
+		}
+		c.Running = false
+		if ov := run(t, s); len(ov.Findings) != 0 {
+			t.Fatalf("gestoppt: %s", keys(ov.Findings))
+		}
+		c.Running, c.Since = true, &old
+		still(t, s, "neustart:bot")
+		// Regel gesetzt und wieder weg: Das ist neu.
+		c.RestartPolicy = "always"
+		run(t, s)
+		c.RestartPolicy = "no"
+		if ov := run(t, s); len(ov.Findings) != 1 || ov.Findings[0].Kept != nil {
+			t.Fatalf("%+v", ov.Findings)
+		}
+	})
+	t.Run("DNS", func(t *testing.T) {
+		dns := map[string]dnscheck.Answer{"b.de": answer("198.51.100.7"), "a.de": answer("203.0.113.10")}
+		s := dnsService(t, []string{"203.0.113.10"}, dns)
+		keep(t, s, "dns:b.de")
+		dns["b.de"] = dnscheck.Answer{Err: "Zeit um"}
+		still(t, s, "dns:b.de")
+		if c := s.Overview().Checks[2]; !strings.Contains(c.Partial, "b.de") || c.Skipped != "" {
+			t.Fatalf("%+v", c)
+		}
+	})
+	t.Run("Git", func(t *testing.T) {
+		s := newService(t)
+		pr := &fakeProjects{dirs: map[string]string{"a": "/opt/a", "b": "/opt/b"}, git: []aktualisieren.GitProblem{{Project: "a", Dir: "/opt/a", Why: "denied"}}}
+		s.Projects = pr
+		keep(t, s, "git:a")
+		pr.git[0].Unclear = true
+		still(t, s, "git:a")
+		pr.off, pr.git[0].Unclear = "a", false
+		if ov := run(t, s); len(ov.Findings) != 0 {
+			t.Fatalf("aus: %s", keys(ov.Findings))
+		}
+		pr.off = ""
+		still(t, s, "git:a")
+	})
+	t.Run("Rechte", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for p, m := range map[string]os.FileMode{".git/config": 0o644, "x.html": 0o600} {
+			if err := os.WriteFile(filepath.Join(dir, p), nil, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := newService(t)
+		pr := &fakeProjects{dirs: map[string]string{"a": dir, "b": "/opt/fehlt"}, files: []aktualisieren.TrackedFile{{Path: "x.html"}}}
+		s.Projects = pr
+		keep(t, s, "rechte:a")
+		pr.broken = dir
+		still(t, s, "rechte:a")
+	})
+	t.Run("Paketquelle", func(t *testing.T) {
+		code := http.StatusNotFound
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/gut/") {
+				return
+			}
+			w.WriteHeader(code)
+		}))
+		defer srv.Close()
+		s := newService(t)
+		s.AptDir = t.TempDir()
+		for n, suite := range map[string]string{"a.list": "weg", "b.list": "gut"} {
+			if err := os.WriteFile(filepath.Join(s.AptDir, n), []byte("deb "+srv.URL+" "+suite+" stable\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		keep(t, s, "paketquelle:a.list")
+		code = http.StatusBadGateway
+		still(t, s, "paketquelle:a.list")
+	})
+	t.Run("Caddy", func(t *testing.T) {
+		s := newService(t)
+		_, find := newCaddy(t, "a.de neu.de", "a.de")
+		s.Caddy, s.Probe = find, okProbe
+		keep(t, s, RuleLoaded)
+		s.Caddy = func(context.Context) (*caddy.Caddy, error) { return nil, caddy.ErrNotFound }
+		if ov := run(t, s); len(ov.Findings) != 0 {
+			t.Fatalf("Caddy aus: %s", keys(ov.Findings))
+		}
+		s.Caddy = find
+		still(t, s, RuleLoaded)
+	})
+}
+
 // Geht nur ein Teil, meldet HostDeck den Fehler, und der andere Teil bleibt
 // zurücknehmbar.
 func TestNeustartRegelNurZumTeil(t *testing.T) {
@@ -511,39 +730,82 @@ func TestComposeUndGit(t *testing.T) {
 	s := newService(t)
 	s.Projects = &fakeProjects{
 		dirs:    map[string]string{"a": "/opt/a"},
-		compose: []aktualisieren.ProjectProblem{{Project: "a", Dir: "/opt/a's", Missing: "/opt/a's/compose.yml"}, {Project: "b", Dir: "/opt/b", Why: "Der Fehler steht in Zeile 4."}},
+		compose: []aktualisieren.ProjectProblem{{Project: "a", Dir: "/opt/a's", Missing: "/opt/a's/compose.yml"}, {Project: "b", Dir: "/opt/b", Why: "Der Fehler steht in Zeile 4.", Running: true}},
 		git:     []aktualisieren.GitProblem{{Project: "a", Why: "Permission denied (publickey)"}, {Project: "laeuft-nicht", Why: "x"}},
 	}
 	ov := run(t, s)
 	if keys(ov.Findings) != "compose:a compose:b git:a" {
 		t.Fatalf("Befunde: %s", keys(ov.Findings))
 	}
-	if !strings.Contains(ov.Findings[1].Text, "Zeile 4") {
-		t.Fatalf("%+v", ov.Findings[1])
+	if !strings.Contains(ov.Findings[1].Text, "Zeile 4") || !strings.Contains(ov.Findings[0].Text, "gerade aus") {
+		t.Fatalf("%+v", ov.Findings)
+	}
+	// Ohne Compose zählt nur, ob die Dateien da sind, und die Seite sagt es.
+	pr := s.Projects.(*fakeProjects)
+	pr.compose, pr.err = []aktualisieren.ProjectProblem{pr.compose[0], {Project: "b", Running: true, Unclear: true}}, aktualisieren.ErrNoCompose
+	if ov = run(t, s); keys(ov.Findings) != "compose:a git:a" || ov.Checks[6].Partial == "" || ov.Checks[6].Skipped != "" {
+		t.Fatalf("ohne Compose: %s %+v", keys(ov.Findings), ov.Checks[6])
 	}
 }
 
+func mounts(running bool, ms ...dockerapi.MountPoint) dockerapi.Container {
+	return dockerapi.Container{State: dockerapi.ContainerState{Running: running}, Mounts: ms}
+}
+
 func TestDatenbanken(t *testing.T) {
+	anon := strings.Repeat("ab", 32)
+	db := func(e string) *inventory.DB { return &inventory.DB{Engine: e} }
 	inv := &inventory.Inventory{
 		Projects: []inventory.Project{{Key: "project:p", Name: "p", WorkingDir: "/opt/p"}},
-		Volumes:  []inventory.Volume{{Key: "volume:x", Name: "abc", Anonymous: true}, {Key: "volume:gut", Name: "gut"}},
 		Containers: []inventory.Container{
-			{Key: "1", Name: "p-db", Project: "project:p", Service: "db", Running: true, DB: &inventory.DB{Engine: "postgres", DataKey: "volume:x"}, Mounts: []inventory.Mount{{Destination: "/var/lib/postgresql/data", DataKey: "volume:x"}}},
-			{Key: "2", Name: "gut", Running: true, DB: &inventory.DB{Engine: "postgres", DataKey: "volume:gut"}},
-			{Key: "3", Name: "cache", Running: true, DB: &inventory.DB{Engine: "redis", DataKey: "volume:x"}},
-			{Key: "4", Name: "innen", Running: true, DB: &inventory.DB{Engine: "mariadb"}},
-			{Key: "5", Name: "aus", DB: &inventory.DB{Engine: "postgres", DataKey: "volume:x"}},
+			{Name: "p-db", Project: "project:p", Service: "db", DB: db("postgres")},
+			{Name: "gut", DB: db("postgres")},
+			{Name: "cache", DB: db("redis")},
+			{Name: "innen", DB: db("mariadb")},
+			{Name: "aus", DB: db("mysql")},
+			{Name: "weg", DB: db("postgres")},
+			{Name: "panel", DB: db("mysql"), ManagedBy: "panel"},
 		},
-		Findings: []inventory.Finding{{Level: inventory.LevelWarn, Code: "db-ohne-volume", Subject: "4"}},
+	}
+	const data = "/var/lib/postgresql/data"
+	d := &fakeDocker{inspect: map[string]dockerapi.Container{
+		"id-p-db":  mounts(true, dockerapi.MountPoint{Type: "volume", Name: anon, Destination: data}),
+		"id-gut":   mounts(true, dockerapi.MountPoint{Type: "volume", Name: "gut", Destination: data}, dockerapi.MountPoint{Type: "volume", Name: anon, Destination: "/sonst"}),
+		"id-innen": mounts(true, dockerapi.MountPoint{Type: "bind", Source: "/opt/x.cnf", Destination: "/etc/mysql/conf.d"}),
+		"id-aus":   mounts(false),
+	}}
+	for _, n := range []string{"p-db", "gut", "cache", "innen", "aus", "panel"} {
+		d.list = append(d.list, dockerapi.OpsContainer{ID: "id-" + n, Names: []string{"/" + n}})
 	}
 	s := newService(t)
+	s.Docker = d
 	s.Inventory = func() *inventory.Inventory { return inv }
 	ov := run(t, s)
-	if keys(ov.Findings) != "datenbank:p-db datenbank:innen" {
+	if keys(ov.Findings) != "datenbank:p-db datenbank:innen datenbank:aus" {
 		t.Fatalf("Befunde: %s", keys(ov.Findings))
 	}
-	if x := ov.Findings[0]; len(x.Steps) != 4 || !strings.Contains(x.Steps[1].Cmd, "-v abc:/von:ro") || !strings.Contains(x.Steps[2].Cmd, "/var/lib/postgresql/data") {
+	x := ov.Findings[0]
+	if len(x.Steps) != 4 || !strings.Contains(x.Steps[1].Cmd, "-v "+anon+":/von:ro") || !strings.Contains(x.Steps[2].Cmd, data) {
 		t.Fatalf("%+v", x)
+	}
+	// Scheitert ein Schritt, darf der nächste nicht laufen, und in ein
+	// Volume, in dem schon etwas liegt, kopiert der Befehl nie.
+	for _, l := range strings.Split(x.Steps[1].Cmd, "\n")[:2] {
+		if !strings.HasSuffix(l, "&&") {
+			t.Errorf("nicht verkettet: %s", l)
+		}
+	}
+	if !strings.Contains(x.Steps[1].Cmd, `[ -z "$(ls -A /nach)" ]`) {
+		t.Errorf("kopiert auch in ein volles Volume: %s", x.Steps[1].Cmd)
+	}
+	if !strings.Contains(ov.Findings[2].Text, "gestoppten") {
+		t.Errorf("%+v", ov.Findings[2])
+	}
+	// Die Handgriffe sind getan; die Bestandsaufnahme ist noch die alte.
+	d.inspect["id-p-db"] = mounts(true, dockerapi.MountPoint{Type: "volume", Name: "p-db-daten", Destination: data})
+	d.inspect["id-innen"] = mounts(true, dockerapi.MountPoint{Type: "volume", Name: "x", Destination: "/var/lib/mysql"})
+	if ov = run(t, s); keys(ov.Findings) != "datenbank:aus" {
+		t.Fatalf("danach: %s", keys(ov.Findings))
 	}
 }
 
@@ -703,7 +965,7 @@ func TestAutostart(t *testing.T) {
 func TestAptSources(t *testing.T) {
 	list := "# deb https://aus.example x main\ndeb [arch=amd64 signed-by=/k.gpg] https://d.example/linux/debian sid stable # Docker\ndeb-src http://f.example/repo ./\ndeb cdrom:[x]/ y z\n"
 	got := aptSources("a.list", []byte(list))
-	want := []aptSource{{"https://d.example/linux/debian", "sid"}, {"http://f.example/repo", "./"}, {}}
+	want := []aptSource{{uri: "https://d.example/linux/debian", suite: "sid"}, {uri: "http://f.example/repo", suite: "./"}, {}}
 	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Fatalf("%+v", got)
 	}
@@ -766,6 +1028,58 @@ func TestPaketquelle(t *testing.T) {
 	}
 	if b, err := os.ReadFile(dead); err != nil || !bytes.Contains(b, []byte("sid")) {
 		t.Fatal("Quelle nicht zurück", err)
+	}
+}
+
+// Läuft die Ausgabe von Debian oder Ubuntu aus, verschwindet sie vom Spiegel.
+// Dann darf HostDeck nie anbieten, die Quellen des Systems abzuschalten.
+func TestPaketquelleDesSystems(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/dists/lebt") {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	const key = "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
+	for _, c := range []struct {
+		name, file, body string
+		level, title     string
+		fix              bool
+	}{
+		{"ausgelaufen", "ubuntu.sources", "Types: deb\nURIs: URL/ubuntu/\nSuites: oracular oracular-updates oracular-backports\nComponents: main\n\nTypes: deb\nURIs: URL/ubuntu/\nSuites: oracular-security\nComponents: main\n", hinweise.Err, "keine Updates mehr", false},
+		{"Spiegel des Hosters", "hoster.sources", "Types: deb\nURIs: URL/pakete\nSuites: oracular\nComponents: main\n" + key, hinweise.Err, "keine Updates mehr", false},
+		{"nur Backports weg", "ubuntu.sources", "Types: deb\nURIs: URL/ubuntu/\nSuites: lebt oracular-backports\nComponents: main\n", hinweise.Warn, "Eine Paketquelle in ubuntu.sources", false},
+		{"alte Datei", "../sources.list", "deb URL/ubuntu oracular main universe\n", hinweise.Err, "keine Updates mehr", false},
+		{"unklar", "x.list", "deb URL/debian oracular main\n", hinweise.Warn, "Eine Paketquelle in x.list", false},
+		{"fremd", "fremd.list", "deb [signed-by=/etc/apt/keyrings/fremd.gpg] URL/linux/debian oracular stable\n", hinweise.Warn, "Die Paketquelle fremd.list gibt es nicht", true},
+		{"fremd mit contrib", "vbox.list", "deb [signed-by=/etc/apt/keyrings/fremd.gpg] URL/virtualbox/debian oracular contrib\n", hinweise.Warn, "Die Paketquelle vbox.list gibt es nicht", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newService(t)
+			etc := t.TempDir()
+			s.AptDir, s.OSRelease = filepath.Join(etc, "sources.list.d"), filepath.Join(etc, "os-release")
+			if err := os.Mkdir(s.AptDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(s.OSRelease, []byte("ID=ubuntu\nVERSION_CODENAME=oracular\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(s.AptDir, c.file), []byte(strings.ReplaceAll(c.body, "URL", srv.URL)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ov := run(t, s)
+			if len(ov.Findings) != 1 {
+				t.Fatalf("Befunde: %s", keys(ov.Findings))
+			}
+			f := ov.Findings[0]
+			if f.Level != c.level || !strings.Contains(f.Title, c.title) || (f.Fix != "") != c.fix {
+				t.Errorf("%+v", f)
+			}
+			p, _, err := s.planApt(ctx, filepath.Base(c.file))
+			if err != nil || (p.Problem == "") != c.fix {
+				t.Errorf("Vorschau: %+v %v", p, err)
+			}
+		})
 	}
 }
 

@@ -77,6 +77,8 @@ type Check struct {
 	Count int    `json:"befunde"`
 	// Skipped: warum HostDeck das hier nicht prüfen konnte.
 	Skipped string `json:"uebersprungen,omitempty"`
+	// Partial: was HostDeck dabei nicht beurteilen konnte.
+	Partial string `json:"teilweise,omitempty"`
 }
 
 // Done ist etwas, das HostDeck behoben hat und zurücknehmen kann.
@@ -135,9 +137,9 @@ type Docker interface {
 // Projects ist der Teil von aktualisieren.Updater, den die Prüfung braucht.
 type Projects interface {
 	ComposeProblems(ctx context.Context) ([]aktualisieren.ProjectProblem, error)
-	GitProblems() []aktualisieren.GitProblem
+	GitProblems(ctx context.Context) []aktualisieren.GitProblem
 	Tracked(ctx context.Context, dir string) (string, []aktualisieren.TrackedFile, error)
-	Dirs(ctx context.Context) (map[string]string, error)
+	Dirs(ctx context.Context) (map[string]aktualisieren.ProjectDir, error)
 }
 
 // Service prüft und behebt. Eine Regel, deren Quelle fehlt (nil), wird
@@ -157,6 +159,7 @@ type Service struct {
 	Inventory func() *inventory.Inventory
 	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
 	AptDir    string // leer: /etc/apt/sources.list.d
+	OSRelease string // leer: /etc/os-release
 	HTTP      *http.Client
 
 	// Away: Dieser Server ist eine Probe-Kopie oder abgelöst. Seine Domains
@@ -194,12 +197,30 @@ type state struct {
 // maxDone: so viele Rückwege hebt die Prüfung auf.
 const maxDone = 10
 
-// rule ist eine Regel. skip: hier gibt es nichts zu prüfen, mit Grund. err:
-// es ging gerade nicht; dann bleibt stehen, was die Regel zuletzt fand.
+// verdict ist das Urteil einer Regel. Was sie geprüft und für gut befunden
+// hat, steht nirgends darin; nur dafür verfällt ein „bewusst so lassen“.
+type verdict struct {
+	out []Finding
+	// skip: Hier gibt es nichts zu prüfen, mit Grund.
+	skip string
+	// part: Einen Teil konnte die Regel nicht beurteilen, mit Grund.
+	part string
+	// unsure sind Schlüssel, die sie gerade nicht beurteilen konnte: Der alte
+	// Befund bleibt stehen.
+	unsure []string
+	// idle sind Schlüssel, um die es gerade nicht geht, etwa ein gestoppter
+	// Container: Der Befund geht, „bewusst so lassen“ bleibt.
+	idle []string
+}
+
+func skipped(why string) (verdict, error) { return verdict{skip: why}, nil }
+
+// rule ist eine Regel. Ein Fehler heißt: Es ging gerade gar nicht; dann
+// bleibt stehen, was die Regel zuletzt fand.
 type rule struct {
 	id, topic, title string
 	many             string // Titel des Hinweises bei mehreren Befunden, %d die Zahl
-	run              func(s *Service, ctx context.Context) (out []Finding, skip string, err error)
+	run              func(s *Service, ctx context.Context) (verdict, error)
 }
 
 // Regeln, in der Reihenfolge der Seite.
@@ -218,7 +239,7 @@ const (
 )
 
 var rules = []rule{
-	{RuleCaddyfile, hinweise.TopicDomains, "Caddyfile ist lesbar", "", (*Service).checkCaddyfile},
+	{RuleCaddyfile, hinweise.TopicDomains, "Caddy kann mit dem Caddyfile starten", "", (*Service).checkCaddyfile},
 	{RuleLoaded, hinweise.TopicDomains, "Caddy läuft mit dem Caddyfile von der Platte", "", (*Service).checkLoaded},
 	{RuleDNS, hinweise.TopicDomains, "Domains zeigen auf diesen Server", "%d Domains zeigen nicht hierher", (*Service).checkDNS},
 	{RuleTarget, hinweise.TopicDomains, "Domains führen zu festen Adressen", "%d Domains führen zu einer wechselnden Adresse", (*Service).checkTargets},
@@ -328,14 +349,10 @@ func (s *Service) CheckNow(ctx context.Context) error {
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	type result struct {
-		out  []Finding
-		skip string
-		err  error
-	}
-	res := make([]result, len(rules))
+	res := make([]verdict, len(rules))
+	errs := make([]error, len(rules))
 	for i, r := range rules {
-		res[i].out, res[i].skip, res[i].err = r.run(s, ctx)
+		res[i], errs[i] = r.run(s, ctx)
 	}
 
 	now := s.now()
@@ -358,18 +375,26 @@ func (s *Service) CheckNow(ctx context.Context) error {
 		since[f.Key] = f.Since
 	}
 	st.Findings, st.Checks = nil, nil
+	open := map[string]bool{} // Regeln, die hier nichts beurteilt haben
+	stay := map[string]bool{} // Schlüssel, deren „bewusst so lassen“ bleibt
 	for i, r := range rules {
-		out, skip := res[i].out, res[i].skip
-		if err := res[i].err; err != nil {
-			skip = "ging gerade nicht: " + clip(err.Error(), 200)
-			out = nil
-			for _, f := range old {
-				if f.Rule == r.id {
-					out = append(out, f)
-				}
+		v := res[i]
+		if err := errs[i]; err != nil {
+			v = verdict{skip: "ging gerade nicht: " + clip(err.Error(), 200)}
+		}
+		open[r.id] = v.skip != ""
+		out := v.out
+		for _, f := range old {
+			has := slices.ContainsFunc(out, func(x Finding) bool { return x.Key == f.Key })
+			if f.Rule == r.id && !has && (errs[i] != nil || slices.Contains(v.unsure, f.Key)) {
+				out = append(out, f)
 			}
 		}
+		for _, k := range v.idle {
+			stay[k] = true
+		}
 		for _, f := range out {
+			stay[f.Key] = true
 			f.Rule, f.Topic, f.Kept = r.id, r.topic, nil
 			if f.Level == "" {
 				f.Level = hinweise.Warn
@@ -380,12 +405,13 @@ func (s *Service) CheckNow(ctx context.Context) error {
 			}
 			st.Findings = append(st.Findings, f)
 		}
-		st.Checks = append(st.Checks, Check{Rule: r.id, Topic: r.topic, Title: r.title, Count: len(out), Skipped: skip})
+		st.Checks = append(st.Checks, Check{Rule: r.id, Topic: r.topic, Title: r.title, Count: len(out), Skipped: v.skip, Partial: v.part})
 	}
-	// Was weg ist, gilt nicht mehr als bewusst gelassen: Tritt es neu auf,
-	// meldet es sich wieder.
+	// Was HostDeck geprüft hat und nicht mehr findet, gilt nicht mehr als
+	// bewusst gelassen: Tritt es neu auf, meldet es sich wieder.
 	for k := range st.Kept {
-		if !slices.ContainsFunc(st.Findings, func(f Finding) bool { return f.Key == k }) {
+		id, _, _ := strings.Cut(k, ":")
+		if !stay[k] && !open[id] {
 			delete(st.Kept, k)
 		}
 	}
@@ -643,6 +669,15 @@ func clip(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > n {
 		return string(r[:n]) + " …"
+	}
+	return s
+}
+
+// clipFront kürzt vorn: Bei Meldungen von Caddy steht der Grund am Ende.
+func clipFront(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return "… " + string(r[len(r)-n:])
 	}
 	return s
 }

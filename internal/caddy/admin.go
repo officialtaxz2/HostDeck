@@ -168,7 +168,11 @@ func (c *Caddy) Drift(ctx context.Context) (*Drift, error) {
 func (a *Applier) LoadDisk(ctx context.Context, d *Drift) error {
 	before := a.probeAll(ctx, d.Kept)
 	if err := a.Caddy.Reload(ctx); err != nil {
-		// Caddy läuft dann mit der alten Konfiguration weiter.
+		// Caddy läuft dann mit der alten Konfiguration weiter. systemd nennt
+		// den Grund nicht; validate schon.
+		if why := a.Caddy.Startable(ctx); why != nil && !errors.Is(why, ErrNoCheck) && ctx.Err() == nil {
+			err = why
+		}
 		return &ErrUndone{Step: StepReload, Err: err}
 	}
 	bad := a.compare(ctx, d.Kept, before)

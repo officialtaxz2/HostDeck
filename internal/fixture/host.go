@@ -92,7 +92,7 @@ func buildHost(t testing.TB, root string) {
 
 	// systemd: eigener Dienst mit Timer, Docker-Anpassung, snapd-Unit, Verweis
 	write("/etc/systemd/system/hostdeck-sync.service", "[Unit]\nDescription=Sync zum PC\n[Service]\nType=oneshot\n"+
-		"Environment=TOKEN=geheim-sync\nExecStart=/usr/local/bin/hostdeck-sync --token geheim-flag /opt\n", 0o644)
+		"Environment=TOKEN=geheim-sync\nWorkingDirectory=-/opt/sync\nExecStart=/usr/local/bin/hostdeck-sync --token geheim-flag /opt\n", 0o644)
 	write("/etc/systemd/system/hostdeck-sync.timer", "[Unit]\nDescription=Sync nachts\n[Timer]\nOnCalendar=*-*-* 02:30:00\n[Install]\nWantedBy=timers.target\n", 0o644)
 	link("/etc/systemd/system/hostdeck-sync.timer", "/etc/systemd/system/timers.target.wants/hostdeck-sync.timer")
 	write("/etc/systemd/system/snap-core22-1234.mount", "[Mount]\nWhat=/var/lib/snapd/snaps/core22_1234.snap\n", 0o644)
