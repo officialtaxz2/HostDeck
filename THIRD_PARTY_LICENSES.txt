@@ -7,7 +7,7 @@ in internal/web/static/fonts. restic lädt HostDeck bei Bedarf als eigenes
 Programm von GitHub (BSD-2-Clause), es steckt nicht in HostDeck.
 
 ------------------------------------------------------------------------
-Go (Standardbibliothek und Laufzeit) go1.27.4
+Go (Standardbibliothek und Laufzeit) go1.27.5
 ------------------------------------------------------------------------
 
 Copyright 2009 The Go Authors.
